@@ -1711,6 +1711,8 @@ static bool LoadModel(const std::string &name, std::string &error) {
 // it): the text boxes found by their colour, and the grey picture (in g_greyPool, or malloc'd with owned set;
 // nullptr on failure).
 static u64 g_boxSearchMs[2] = {0, 0};  // the last ScreenGrey's text-box search, per screen
+static size_t g_boxSearchShort[2] = {0, 0};  // its piece of working memory that couldn't be had (0: none short)
+static bool g_boxSearchLent[2] = {false, false};  // it ran in the recognizer's memory
 
 static uint8_t *ScreenGrey(int i, std::vector<kt::TextBox> &boxes, bool &owned, bool wantBoxes = true) {
     owned = false;
@@ -1733,7 +1735,23 @@ static uint8_t *ScreenGrey(int i, std::vector<kt::TextBox> &boxes, bool &owned, 
     }
     const u64 tb = osGetTime();
     boxes.clear();
-    if (wantBoxes) boxes = kt::findTextBoxes(rgb, W, 240, 3, !g_fastMode);
+    g_boxSearchShort[i] = 0;
+    g_boxSearchLent[i] = false;
+    if (wantBoxes) {
+        // its ~260-320 KB of working memory in the recognizer's block (idle until the lines are read; the
+        // socket service is stopped and the spotter isn't running): from the heap it often wasn't to be had,
+        // and the search then found no box without a word (alpha log 2026-11-29: every read under ~350 KB free)
+        kt::BoxSearchMemory mem;
+        void *block;
+        size_t blockBytes;
+        if (g_localOcr.scratch(block, blockBytes) && blockBytes >= kt::textBoxMemoryBytes(W, 240)) {
+            mem.p = block;
+            mem.bytes = blockBytes;
+            g_boxSearchLent[i] = true;
+        }
+        boxes = kt::findTextBoxes(rgb, W, 240, 3, !g_fastMode, &mem);
+        g_boxSearchShort[i] = mem.shortBytes;
+    }
     g_boxSearchMs[i] = osGetTime() - tb;
     uint8_t *grey = nullptr;
     if (g_greyPool && (size_t)W * 240 <= (i == 0 ? kGreyTopBytes : kGreyPoolBytes - kGreyTopBytes)) {
@@ -1782,9 +1800,15 @@ static bool ReadOneScreen(int s, const uint8_t *grey, const std::vector<kt::Text
         return ok;
     }
     const bool ok = kt::localReadScreen(g_localOcr, grey, ScreenW(s), 240, boxes, paras, err, LocalProgress);
-    LogOcr(Utils::Format("%s reader: %s %lu ms + box search %lu ms (%u boxes%s)", g_fastMode ? "fast" : "box",
+    LogOcr(Utils::Format("%s reader: %s %lu ms + box search %lu ms (%u boxes%s%s)", g_fastMode ? "fast" : "box",
                          s == 0 ? "top" : "touchscreen", (unsigned long)(osGetTime() - tc0), (unsigned long)g_boxSearchMs[s],
-                         (unsigned)boxes.size(), boxes.empty() ? ", read whole" : ""));
+                         (unsigned)boxes.size(), boxes.empty() ? ", read whole" : "",
+                         g_boxSearchLent[s] ? ", in the recognizer's memory" : ""));
+    if (g_boxSearchShort[s])
+        LogOcr(Utils::Format("box search: %s: no %lu KB of working memory (heap free %lu KB, largest %lu KB): "
+                             "no box looked for, the whole screen read instead",
+                             s == 0 ? "top" : "touchscreen", (unsigned long)((g_boxSearchShort[s] + 1023) / 1024),
+                             (unsigned long)(HeapFree() / 1024), (unsigned long)LargestFreeKB()));
     return ok;
 }
 

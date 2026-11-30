@@ -18,12 +18,37 @@ static const int kGrowTolerance = 96;  // per channel, how far the shading may d
 static const unsigned kSpanCap = 8192;   // fill stack entries (32 KB); a whole screen of one colour needs ~500
 
 namespace {
-// Working memory, from malloc so that running short gives "no box" (the whole screen is read
-// then) instead of the abort a failed std::vector allocation is in the plugin.
+// Working memory: taken from the caller's block when one is given (BoxSearchMemory: the
+// recognizer's, idle while boxes are searched), else from malloc, so that running short gives
+// "no box" (the whole screen is read then) instead of the abort a failed std::vector allocation
+// is in the plugin. Pieces from the block are handed out and given back last in, first out (each
+// Buf lives in a scope inside the one before it).
+struct Arena {
+    uint8_t *p = nullptr;
+    size_t cap = 0, used = 0;
+    size_t *shortBytes = nullptr;  // the first piece that couldn't be had, for the caller's log
+};
 struct Buf {
     void *p = nullptr;
-    explicit Buf(size_t bytes) : p(malloc(bytes ? bytes : 1)) {}
-    ~Buf() { free(p); }
+    Arena *a = nullptr;
+    size_t mark = 0;
+    Buf(Arena &ar, size_t bytes) {
+        if (!bytes) bytes = 1;
+        const size_t at = (ar.used + 15) & ~(size_t)15;
+        if (ar.p && at <= ar.cap && bytes <= ar.cap - at) {
+            a = &ar;
+            mark = ar.used;
+            ar.used = at + bytes;
+            p = ar.p + at;
+            return;
+        }
+        p = malloc(bytes);
+        if (!p && ar.shortBytes && !*ar.shortBytes) *ar.shortBytes = bytes;
+    }
+    ~Buf() {
+        if (a) a->used = mark;
+        else free(p);
+    }
     Buf(const Buf &) = delete;
     Buf &operator=(const Buf &) = delete;
 };
@@ -70,15 +95,30 @@ bool scanFill(unsigned sx, unsigned sy, unsigned W, unsigned H, uint32_t *stk, O
 }
 }  // namespace
 
-std::vector<TextBox> findTextBoxes(const uint8_t *rgb, unsigned w, unsigned h, unsigned maxBoxes, bool growShaded) {
+size_t textBoxMemoryBytes(unsigned w, unsigned h) {
+    const size_t n = (size_t)w * h, r = 16;  // each piece rounded up to 16 at most
+    const size_t colours = 32768 * sizeof(uint16_t) + r;
+    const size_t boxes = (n + r) + (n * sizeof(uint16_t) + r) + (kSpanCap * sizeof(uint32_t) + r) + (3 * 256 + r) + (n + r);
+    return colours > boxes ? colours : boxes;
+}
+
+std::vector<TextBox> findTextBoxes(const uint8_t *rgb, unsigned w, unsigned h, unsigned maxBoxes, bool growShaded,
+                                   BoxSearchMemory *mem) {
     std::vector<TextBox> out;
+    Arena ar;
+    if (mem) {
+        mem->shortBytes = 0;
+        ar.p = (uint8_t *)mem->p;
+        ar.cap = mem->p ? mem->bytes : 0;
+        ar.shortBytes = &mem->shortBytes;
+    }
     const unsigned n = w * h;
     if (!rgb || n == 0 || w > 0xFFFF || h > 0xFFFF) return out;
     // 1. the most common colours (5 bits per channel). 16-bit counts, held at 65535: at most one
     //    colour of a screen can get there, and it is the most common either way.
     std::vector<uint32_t> top;
     {
-        Buf hb(32768 * sizeof(uint16_t));
+        Buf hb(ar, 32768 * sizeof(uint16_t));
         uint16_t *H = (uint16_t *)hb.p;
         if (!H) return out;
         memset(H, 0, 32768 * sizeof(uint16_t));
@@ -105,7 +145,7 @@ std::vector<TextBox> findTextBoxes(const uint8_t *rgb, unsigned w, unsigned h, u
         }
     }
     // which of those colours each pixel is close to: one bit per colour, all in one pass
-    Buf nearBuf(n), labelBuf((size_t)n * sizeof(uint16_t)), stackBuf(kSpanCap * sizeof(uint32_t));
+    Buf nearBuf(ar, n), labelBuf(ar, (size_t)n * sizeof(uint16_t)), stackBuf(ar, kSpanCap * sizeof(uint32_t));
     uint8_t *near = (uint8_t *)nearBuf.p;
     uint16_t *label = (uint16_t *)labelBuf.p;
     uint32_t *stk = (uint32_t *)stackBuf.p;
@@ -119,7 +159,7 @@ std::vector<TextBox> findTextBoxes(const uint8_t *rgb, unsigned w, unsigned h, u
     // per channel and value: the colours within the tolerance on that channel; a pixel is near the
     // colours all three of its channels are
     {
-        Buf lb(3 * 256);  // R, G, B (on the heap: gcc then keeps its address in a register)
+        Buf lb(ar, 3 * 256);  // R, G, B (on the heap: gcc then keeps its address in a register)
         uint8_t *L = (uint8_t *)lb.p;
         if (!L) return out;
         memset(L, 0, 3 * 256);
@@ -297,7 +337,7 @@ std::vector<TextBox> findTextBoxes(const uint8_t *rgb, unsigned w, unsigned h, u
             if (fill < 0.45f || bw < 80 || bh < 24 || (bw >= w - 20 && bh >= h * 5 / 6)) continue;
             // 3. the letters: pixels inside the box that aren't its colour and aren't connected to
             //    the outside of the box (a flood fill from the edge of its rectangle)
-            Buf ob((size_t)bw * bh);
+            Buf ob(ar, (size_t)bw * bh);
             uint8_t *outside = (uint8_t *)ob.p;
             if (!outside) return std::vector<TextBox>();
             memset(outside, 0, (size_t)bw * bh);

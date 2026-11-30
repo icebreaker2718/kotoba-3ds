@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
     TextSpotter spot;
     if (!spot.load(sf, e)) { printf("SPOTTER FAILED: %s\n", e.c_str()); return 3; }
     spot.setParallel(workers, workers > 1 ? runThreads : nullptr);
-    // as the plugin: the spotter works in the recognizer's workers' memory (KT_LEND=0: its own, as before);
+    // as the plugin: the spotter and the box search work in the recognizer's workers' memory (KT_LEND=0: their own);
     // KT_POISON=1 fills that memory with junk before every mode, to show nothing relies on what was left there
     void *scratch = nullptr;
     size_t scratchBytes = 0;
@@ -88,7 +88,11 @@ int main(int argc, char **argv) {
             std::vector<std::string> paras;
             g_fixed = 0;
             if (m == 'f' || m == 's') {
-                std::vector<TextBox> boxes = findTextBoxes(rgb, w, h, 3, m == 's');
+                // as the plugin: the box search works in the recognizer's memory too (KT_LEND=0: malloc)
+                BoxSearchMemory mem;
+                if (lend && scratch && scratchBytes >= textBoxMemoryBytes(w, h)) mem.p = scratch, mem.bytes = scratchBytes;
+                std::vector<TextBox> boxes = findTextBoxes(rgb, w, h, 3, m == 's', &mem);
+                if (mem.shortBytes) printf("  %c box search: no %zu bytes\n", m, mem.shortBytes);
                 for (const TextBox &b : boxes)
                     printf("  %c box %u,%u %ux%u%s ink %u,%u %ux%u\n", m, b.x, b.y, b.w, b.h, b.shaded ? " shaded" : "", b.inkX,
                            b.inkY, b.inkW, b.inkH);

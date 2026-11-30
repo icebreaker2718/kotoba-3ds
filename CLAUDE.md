@@ -581,6 +581,27 @@ works on the code.
   `alpha` only. The owner's card: default.3gx = the reverted alpha; `/luma/plugins/00040000001CA900/` (stub folder,
   couldn't be deleted from the session) holds a copy of the same alpha build, and `/luma/plugins/stubs/` the two stubs
   (Luma never looks there): the owner may delete both folders.
+- **Dropped (owner, 2026-11-29): the Bowser's Inside Story DX (00040000001CA900) crash.** Not to be worked on; the
+  investigation stays parked on `alpha-bisdx-crash` (575bcaf) with the findings above.
+- On `alpha` (2026-11-29, owner's choice): **the box search works in the recognizer's memory**. Owner: bottom-screen
+  reads in Text boxes only ("fast", `fast=1` in their settings.txt) found nothing where a bubble clearly had text
+  (Bowser's Inside Story DX). Cause: findTextBoxes takes ~263 KB (touchscreen) / ~321 KB (top) per read from the heap
+  (label map 2 B/pixel, colour bits, fill stack, inside-the-box map) and, by design, gives "no box" when malloc fails;
+  since the dictionary features ~299 KB was free before a read, so every fast read in that session logged "box search
+  3-4 ms (0 boxes, read whole)" (normally 20-40 ms), and the whole-screen line finder missed text in these bubbles (on
+  the PC too). Over the whole log: every box/fast read under ~350 KB free found no box (31), above it boxes (65). On the
+  PC the same screenshots gave the right boxes and text. Fix: `findTextBoxes(..., BoxSearchMemory *mem)` hands its
+  pieces out of a caller's block last-in-first-out (`Arena` / `Buf`, 16-byte aligned; malloc when it doesn't fit),
+  `textBoxMemoryBytes(w, h)` = the most it takes at once (top 400x240: ~417 KB); main.cpp `ScreenGrey` passes the
+  recognizer's block (`g_localOcr.scratch`, 564 KB with 3 workers: idle until the lines are read; the socket service is
+  stopped before the read and the spotter only uses it inside find()). Log: the reader line ends ", in the recognizer's
+  memory"; "box search: top/touchscreen: no N KB of working memory (heap free, largest): no box looked for, the whole
+  screen read instead" when a piece couldn't be had either way (`mem.shortBytes`). Backtest: all 502 screenshots in
+  shots/, fast and shaded, boxes and text byte-identical to before (junk written into the block before each read,
+  bench_cli KT_POISON=1; bench_cli now lends the block to the box search too, KT_LEND=0 for malloc); ASan/UBSan clean;
+  test_core / test_ui / test_ocr_core / test_wrap pass. Default mode: the code's default was already the spotter
+  (`g_fastMode = false`); the owner's card had `fast=1` saved by the menu (Left/Right on that row also flips it), set
+  back to `fast=0` on the card.
 - Known issue (owner, 2026-11-01; not new): game audio is sometimes silent after a lookup closes, for a few seconds or
   until the game gets input. Likely the game's sound engine after CTRPF's pause froze all its threads (the DSP plays out
   its queued buffers meanwhile); the screenshot write right after resume (75-400 ms of SD writes) is a smaller suspect.
