@@ -90,6 +90,54 @@ check([p.kind for p in names] == [y.P_GROUP, y.P_SENSE, y.P_SENSE, y.P_PLAIN], f
 check(names[0].items[0] == ("chip", (y.TAG_OTHER, "surname", "surname", "family or surname")), "a tag's description from the tag bank")
 check(names[1].plain() == "1. いちのせ" and names[3].items[0][0] == "chip", "a single definition gets its tag on its line")
 
+# a dictionary's stylesheet, for layout only: room between text becomes a space, display none / block honoured
+def sc(tag, content, cls=None, **kw):
+    n = {"tag": tag, "content": content}
+    if cls:
+        n["data"] = {"class": cls}
+    n.update(kw)
+    return n
+
+
+css = """/* a comment { margin: 9em } */
+[data-sc-class~="label"] { margin-right: 0.5em; opacity: 0.6 }
+[data-sc-class~="romaji"], [data-sc-class~="source"] { margin-left: 0.5em; }
+[data-sc-class~="row"] > [data-sc-class~="label"] { margin: 0; }
+[data-sc-class~="row"] { display: flex; gap: 0.4em; }
+[data-sc-class~="col"] { display: flex; flex-direction: column; gap: 1em; }
+[data-sc-class~="hide"] { display: none; }
+span[data-sc-class~="own-line"] { display: block; }
+[data-sc-class~="sib"] + [data-sc-class~="sib"] { margin-left: 2em; }
+.some-yomitan-class { margin-left: 1em; }
+[data-sc-class~="pill"] { padding: 0 0.4em; }
+[data-sc-class~="tight"] { margin-left: 0; }"""
+st = y.styler(css)
+g = {"type": "structured-content", "content": [
+    sc("div", [sc("span", "あげる", "headword"), sc("span", "1", "sense"), sc("span", "ageru", "romaji"),
+               sc("span", "Basic pp. 73", "source")]),
+    sc("div", [sc("span", "Meaning", "label"), sc("span", "Someone gives something.")]),
+    sc("div", [sc("span", "(a)", "label"), sc("span", "大野さん")], "row"),
+    sc("div", [sc("span", "A"), sc("span", "B")], "col"),
+    sc("div", ["見える", sc("span", "隠す", "hide"), "テキスト"]),
+    sc("div", ["前", sc("span", "別の行", "own-line"), "後"]),
+    sc("div", [sc("span", "x", "sib"), sc("span", "y", "sib")]),
+    sc("div", ["Key Sentences", sc("span", "4", "pill")]),
+    sc("div", ["no", sc("span", "room", "romaji tight")]),
+    sc("div", ["in", sc("span", "line", style={"marginLeft": "0.3em"})]),
+    sc("table", [sc("thead", [sc("tr", [sc("th", "Non-past"), sc("th", "Past")])]),
+                 sc("tbody", [sc("tr", [sc("td", "だ"), sc("td", "だった")])])])]}
+got = [p.plain() for p in y.generic_paragraphs([g], sty=st)]
+want = ["あげる1 ageru Basic pp. 73", "Meaning Someone gives something.", "(a) 大野さん", "A", "B", "見えるテキスト",
+        "前", "別の行", "後", "xy", "Key Sentences 4", "noroom", "in line", "Non-past  Past", "だ  だった"]
+check(got == want, f"stylesheet: margins, padding, flex gap, column, none, block, later margin 0, sibling and class "
+      f"rules ignored, inline style, thead / tbody rows ({got})")
+check([p.plain() for p in y.generic_paragraphs([g])][:3] == ["あげる1ageruBasic pp. 73",
+                                                            "MeaningSomeone gives something.", "(a)大野さん"],
+      "without a stylesheet: as before (text run together)")
+check(y.styler("") is None and y.styler(".x { color: red }") is None, "no stylesheet / no rule it uses: none")
+check(all(isinstance(p.items[-1], tuple) and not p.items[-1][2].endswith(" ") for p in y.generic_paragraphs([g], sty=st)
+          if p.items and p.items[-1][0] == "text"), "no space left at a paragraph's end")
+
 # --- encoding
 tags = b.TagTable()
 runs = b.encode_runs(paras, tags)

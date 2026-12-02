@@ -602,6 +602,24 @@ works on the code.
   test_core / test_ui / test_ocr_core / test_wrap pass. Default mode: the code's default was already the spotter
   (`g_fastMode = false`); the owner's card had `fast=1` saved by the menu (Left/Right on that row also flips it), set
   back to `fast=0` on the card.
+- On `alpha` (2026-12-01, owner's choice of the general fix): **a dictionary's stylesheet read for layout**
+  (tools/yomitan.py `Styler` / `styler(css)`, build_dict.py passes the zip's styles.css to `rows_paragraphs`). Found
+  with the owner's **DOJG v2** (日本語文法辞典, Makino & Tsutsui; a Yomitan term dictionary, 738 rows -> 634 entries, 3.2
+  MB .ktd): its labels, romaji, page numbers and counts are separate spans spaced only by CSS, so the 3DS showed
+  "MeaningSomeone gives", "あげる1ageruv. (Gr. 2)Basic pp. 73-74". Now, in the generic converter only (not Jitendex's
+  path; Jitendex and JMnedict give byte-identical `jitendex.ktd`, `jmnedict.ktd` and `dict.bin`, checked by rebuilding
+  both ways): rules keyed on structured content's own attributes (`[data-sc-x~=...]`, tag names, descendant and `>`;
+  classes, ids, pseudo-classes and sibling selectors ignored), cascade by specificity then order (a later `margin: 0`
+  beats an earlier `margin-right`), and the element's own style last. Margin or padding at an element's left / right
+  -> a space before / after it (`Para.pend`, paid by the next text, never at a paragraph's start or end); a flex /
+  grid row's gap -> a space between its items; `flex-direction: column` -> each item on its own line; `display: none`
+  hidden; `display: block` etc. a paragraph of its own, `inline` etc. inline. Also (pre-existing, same symptom):
+  `thead` / `tbody` / `tfoot` are blocks now, so a table with them is a row per line instead of one run (DOJG's
+  conjugation tables). Not supported: text added by CSS (`::before` / `content:`), images (DOJG has 14). Checks:
+  test_display_runs.py's new stylesheet case; test_mine.py and test_ocr.py pass; DOJG: 7,199 of 56,998 paragraphs
+  changed, every entry laid out (most rows 372 of 384, box-font estimate). DOJG is the owner's copy (book content):
+  not in the repo, not built by CI. On the card as `dicts/jk-dojg.ktd` (owner: after Jitendex, before JMnedict; the
+  plugin orders dicts/ by file name, and the first is the one reads use).
 - Known issue (owner, 2026-11-01; not new): game audio is sometimes silent after a lookup closes, for a few seconds or
   until the game gets input. Likely the game's sound engine after CTRPF's pause froze all its threads (the DSP plays out
   its queued buffers meanwhile); the screenshot write right after resume (75-400 ms of SD writes) is a smaller suspect.

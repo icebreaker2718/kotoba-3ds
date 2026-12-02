@@ -231,15 +231,36 @@ def _clean(s):
 class Para:
     """One paragraph: kind, indent level, items. Items: ("text", style, str), ("ruby", style, base, reading),
     ("chip", (category, code, label, description)), ("hang",) = later rows start where this item is."""
-    __slots__ = ("kind", "indent", "items")
+    __slots__ = ("kind", "indent", "items", "pend")
 
     def __init__(self, kind, indent=0):
         self.kind, self.indent, self.items = kind, indent, []
+        self.pend = False  # a space owed before the next text (the stylesheet's margins / gaps; Styler)
+
+    def gap(self, style):
+        """Pays a pending space, unless the paragraph is empty or already ends with white space."""
+        if not self.pend:
+            return
+        self.pend = False
+        if not self.items:
+            return
+        last = self.items[-1]
+        if last[0] == "text" and last[2][-1:].isspace():
+            return
+        if last[0] == "text" and last[1] == style:
+            self.items[-1] = ("text", style, last[2] + " ")
+        else:
+            self.items.append(("text", style, " "))
 
     def text(self, style, s):
         s = _clean(s)
         if not s:
             return
+        if self.pend:
+            if s[:1].isspace():
+                self.pend = False
+            else:
+                self.gap(style)
         if self.items and self.items[-1][0] == "text" and self.items[-1][1] == style:
             self.items[-1] = ("text", style, self.items[-1][2] + s)
         else:
@@ -263,8 +284,10 @@ def _is_chip(node):
     return isinstance(node, dict) and _data(node, "content") in _TAG_KINDS
 
 
-def _inline(node, p, style):
-    """Appends a node's text to paragraph p: ruby kept, example keywords and links styled, chips as chips."""
+def _inline(node, p, style, sty=None, anc=()):
+    """Appends a node's text to paragraph p: ruby kept, example keywords and links styled, chips as chips.
+    sty: the dictionary's stylesheet (Styler) for the room it puts around and between elements; anc: the
+    node's ancestors (outermost first), for its selectors."""
     if node is None:
         return
     if isinstance(node, str):
@@ -272,7 +295,7 @@ def _inline(node, p, style):
         return
     if isinstance(node, list):
         for n in node:
-            _inline(n, p, style)
+            _inline(n, p, style, sty, anc)
         return
     if not isinstance(node, dict):
         return
@@ -280,8 +303,16 @@ def _inline(node, p, style):
     kind = _data(node, "content")
     if tag in ("rt", "rp", "img") or kind in ("attribution", "attribution-footnote", "graphic"):
         return
+    lay = sty.layout(node, anc) if sty else None
+    if lay and lay.hidden:
+        return
+    if lay and lay.before:
+        p.pend = True
     if _is_chip(node):
+        p.gap(style)
         p.items.append(("chip", _chip(node)))
+        if lay and lay.after:
+            p.pend = True
         return
     if tag == "br":
         p.text(style, " ")
@@ -291,9 +322,12 @@ def _inline(node, p, style):
         reading = "".join(text_of(c, skip_rt=False) for c in _children(node)
                           if isinstance(c, dict) and c.get("tag") == "rt")
         if base and reading:
+            p.gap(style)
             p.items.append(("ruby", style, _clean(base), _clean(reading)))
         else:
             p.text(style, base)
+        if lay and lay.after:
+            p.pend = True
         return
     small = style & S_SMALL
     if kind == "example-keyword":
@@ -302,8 +336,13 @@ def _inline(node, p, style):
         style = S_LINK | small
     elif isinstance(node.get("style"), dict) and node["style"].get("fontWeight") in ("bold", 700, "700"):
         style = S_KEYWORD | small
-    for c in _children(node):
-        _inline(c, p, style)
+    inner = anc + (node,) if sty else anc
+    for k, c in enumerate(_children(node)):
+        if k and lay and (lay.between or lay.stack):  # inside a line, a column's items get a space too
+            p.pend = True
+        _inline(c, p, style, sty, inner)
+    if lay and lay.after:
+        p.pend = True
 
 
 def _extra_box(box, out, indent):
@@ -388,19 +427,246 @@ def jitendex_paragraphs(glossary):
     return out
 
 
-def generic_paragraphs(glossary, max_paras=200):
-    """Any dictionary's structured content: a paragraph per block element, list items numbered or bulleted
-    (nested lists indented), tables a row per paragraph, ruby, bold and links kept."""
-    out = []
+# ---------------------------------------------------------------------------
+# A dictionary's styles.css, read only for layout: what it hides, what it shows as a block or inline, and
+# where it puts room between pieces of text (margins and padding at an element's sides, gaps in a row). The
+# 3DS draws no CSS, so that room becomes a space; without it some dictionaries' text runs together
+# ("MeaningSomeone gives", DOJG). Rules on Yomitan's own page (classes) and anything else are ignored.
+# ---------------------------------------------------------------------------
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+_CSS_ATTR = re.compile(r'\[\s*([\w-]+)\s*(?:([~|^$*]?=)\s*(?:"([^"]*)"|\'([^\']*)\'|([^\]\s]+))\s*)?\]')
+_CSS_LEN = re.compile(r"^(-?[\d.]+)(em|rem|px|ex|ch|pt|%|vw|vh)?$")
+_CSS_BLOCK = {"block", "flex", "grid", "list-item", "table", "flow-root"}
+_CSS_INLINE = {"inline", "inline-block", "inline-flex", "inline-grid", "contents", "ruby"}
 
-    def walk(node, cur, indent):
+
+def _css_room(v):
+    """True if a margin / padding / gap value leaves room (a positive length)."""
+    m = _CSS_LEN.match(v.strip())
+    return bool(m) and float(m.group(1)) > 0
+
+
+def _css_sides(v):
+    """A margin / padding shorthand -> (left, right) values."""
+    p = v.split()
+    if not p:
+        return None, None
+    if len(p) == 1:
+        return p[0], p[0]
+    if len(p) <= 3:
+        return p[1], p[1]
+    return p[3], p[1]
+
+
+class _Layout:
+    __slots__ = ("hidden", "display", "before", "after", "between", "stack")
+
+    def __init__(self):
+        self.hidden = False
+        self.display = None   # True: a block of its own; False: inline; None: as its tag
+        self.before = self.after = self.between = False
+        self.stack = False    # a column (flex-direction: column): each child on its own line
+
+
+def _attr_of(node, name):
+    if name.startswith("data-sc-"):
+        key = name[8:]
+        d = node.get("data") if isinstance(node.get("data"), dict) else {}
+        for k, v in d.items():  # Yomitan writes data keys as data-sc-<key>, camelCase to kebab-case
+            if re.sub(r"([A-Z])", lambda m: "-" + m.group(1).lower(), k) == key:
+                return str(v)
+        return None
+    v = node.get(name)
+    return None if v is None or isinstance(v, (dict, list)) else str(v)
+
+
+def _attr_ok(have, op, want):
+    if have is None:
+        return False
+    if not op:
+        return True
+    if op == "=":
+        return have == want
+    if op == "~=":
+        return want in have.split()
+    if op == "^=":
+        return have.startswith(want)
+    if op == "$=":
+        return have.endswith(want)
+    if op == "*=":
+        return want in have
+    return have == want or have.startswith(want + "-")  # |=
+
+
+def _compound(text):
+    """'span[data-sc-class~="x"]' -> (tag or None, [(attr, op, value)]), or None when it has something this
+    reader can't check (classes, ids, pseudo-classes / -elements)."""
+    attrs = []
+    rest = _CSS_ATTR.sub(lambda m: attrs.append((m.group(1), m.group(2), next(
+        (g for g in m.group(3, 4, 5) if g is not None), None))) or "", text)
+    if not rest or rest == "*":
+        return None, attrs
+    if re.fullmatch(r"[a-zA-Z][\w-]*", rest):
+        return rest.lower(), attrs
+    return None
+
+
+def _matches_compound(c, node):
+    tag, attrs = c
+    if tag and node.get("tag") != tag:
+        return False
+    return all(_attr_ok(_attr_of(node, a), op, v) for a, op, v in attrs)
+
+
+class Styler:
+    """A dictionary's stylesheet, for layout only (see above). layout(node, ancestors) -> _Layout."""
+
+    def __init__(self, css):
+        self.rules = []  # (specificity, order, [compounds], [combinators], {property: value})
+        for n, (sel_text, body) in enumerate(re.findall(r"([^{}]+)\{([^{}]*)\}", _CSS_COMMENT.sub("", css or ""))):
+            props = {}
+            for decl in body.split(";"):
+                if ":" in decl:
+                    k, v = decl.split(":", 1)
+                    props[k.strip().lower()] = re.sub(r"\s*!important\s*$", "", v.strip())
+            props = {k: v for k, v in props.items() if k in _LAYOUT_PROPS}
+            if not props:
+                continue
+            for sel in sel_text.split(","):
+                parsed = self._selector(sel.strip())
+                if parsed:
+                    comps, combs = parsed
+                    spec = (sum(len(c[1]) for c in comps), sum(1 for c in comps if c[0]))
+                    self.rules.append((spec, n, comps, combs, props))
+        self.rules.sort(key=lambda r: (r[0], r[1]))
+        self._memo = {}
+
+    @staticmethod
+    def _selector(sel):
+        if not sel or sel.startswith("@") or re.search(r"[#:.](?![^\[]*\])", sel):
+            return None  # ids, classes, pseudo-classes / -elements: not in structured content, or not checkable
+        parts = re.findall(r'(?:\[[^\]]*\]|[^\s>+~\[]+)+|[>+~]', sel)
+        comps, combs, want = [], [], " "
+        for t in parts:
+            if t in (">", "+", "~"):
+                if t != ">":
+                    return None  # sibling selectors: not checked
+                want = ">"
+                continue
+            c = _compound(t)
+            if c is None:
+                return None
+            if comps:
+                combs.append(want)
+            comps.append(c)
+            want = " "
+        return (comps, combs) if comps else None
+
+    @staticmethod
+    def _matches(comps, combs, node, anc):
+        if not _matches_compound(comps[-1], node):
+            return False
+        i = len(anc) - 1
+        for c, comb in zip(reversed(comps[:-1]), reversed(combs)):
+            if comb == ">":
+                if i < 0 or not _matches_compound(c, anc[i]):
+                    return False
+                i -= 1
+            else:
+                while i >= 0 and not _matches_compound(c, anc[i]):
+                    i -= 1
+                if i < 0:
+                    return False
+                i -= 1
+        return True
+
+    def forget(self):
+        """Empties the per-node memo (it holds the nodes: one entry at a time)."""
+        self._memo.clear()
+
+    def layout(self, node, anc):
+        key = (id(node), len(anc))
+        hit = self._memo.get(key)
+        if hit is not None and hit[0] is node:
+            return hit[1]
+        props, seq = {}, {}  # property -> value, and when it was set (a later setting wins, shorthand or not)
+        n = 0
+        for _spec, _n, comps, combs, p in self.rules:
+            if self._matches(comps, combs, node, anc):
+                for k, v in p.items():
+                    n += 1
+                    props[k], seq[k] = v, n
+        st = node.get("style") if isinstance(node.get("style"), dict) else {}
+        for k, v in st.items():  # the element's own style (structured content: camelCase keys) comes last
+            k = re.sub(r"([A-Z])", lambda m: "-" + m.group(1).lower(), k)
+            if k in _LAYOUT_PROPS:
+                n += 1
+                props[k], seq[k] = str(v), n
+        lay = _Layout()
+        disp = props.get("display", "").split()
+        if "none" in disp:
+            lay.hidden = True
+        elif any(d in _CSS_BLOCK for d in disp):
+            lay.display = True
+        elif any(d in _CSS_INLINE for d in disp):
+            lay.display = False
+        def side(box, which):  # the latest of the shorthand and the side's own properties
+            best, val = 0, None
+            if box in props:
+                best, val = seq[box], _css_sides(props[box])[0 if which == "left" else 1]
+            for k in (f"{box}-{which}", f"{box}-inline-{'start' if which == 'left' else 'end'}"):
+                if k in props and seq[k] > best:
+                    best, val = seq[k], props[k]
+            return bool(val) and _css_room(val)
+
+        lay.before = side("margin", "left") or side("padding", "left")
+        lay.after = side("margin", "right") or side("padding", "right")
+        flex = any(d in ("flex", "inline-flex", "grid", "inline-grid") for d in disp)
+        lay.stack = flex and "column" in props.get("flex-direction", "")
+        g = props.get("column-gap") or (props.get("gap", "").split() or [""])[-1]
+        lay.between = flex and not lay.stack and bool(g) and _css_room(g)
+        self._memo[key] = (node, lay)
+        return lay
+
+
+_LAYOUT_PROPS = {"display", "margin", "margin-left", "margin-right", "margin-inline-start", "margin-inline-end",
+                 "padding", "padding-left", "padding-right", "padding-inline-start", "padding-inline-end",
+                 "gap", "column-gap", "flex-direction"}
+
+
+def styler(css):
+    """A Styler for a dictionary's styles.css, or None when it has no rules this reader uses."""
+    st = Styler(css) if css else None
+    return st if st and st.rules else None
+
+
+def generic_paragraphs(glossary, max_paras=200, sty=None):
+    """Any dictionary's structured content: a paragraph per block element, list items numbered or bulleted
+    (nested lists indented), tables a row per paragraph, ruby, bold and links kept. sty: the dictionary's
+    stylesheet (Styler): what it hides or shows as a block, and spaces where it puts room between text."""
+    out = []
+    if sty:
+        sty.forget()
+
+    def is_block(node, anc):
+        if not isinstance(node, dict):
+            return False
+        if sty and node.get("tag") not in ("br", "ol", "ul", "tr"):
+            d = sty.layout(node, anc).display
+            if d is not None:
+                return d
+        return node.get("tag") in _BLOCK
+
+    def walk(node, cur, indent, anc=()):
         """cur: the open paragraph (or None). Returns the paragraph open after the node."""
         if node is None:
             return cur
-        if isinstance(node, (str, list)) or (isinstance(node, dict) and node.get("tag") not in _BLOCK):
+        if isinstance(node, (str, list)) or not is_block(node, anc):
             if isinstance(node, list):
                 for n in node:
-                    cur = walk(n, cur, indent)
+                    cur = walk(n, cur, indent, anc)
+                return cur
+            if sty and isinstance(node, dict) and sty.layout(node, anc).hidden:
                 return cur
             if cur is None:
                 cur = Para(P_PLAIN, indent)
@@ -412,11 +678,15 @@ def generic_paragraphs(glossary, max_paras=200):
                         out.append(cur)
                     cur.text(S_TEXT, part)
             else:
-                _inline(node, cur, S_TEXT)
+                _inline(node, cur, S_TEXT, sty, anc)
             return cur
         tag = node.get("tag")
         if _data(node, "content") in ("attribution",):
             return cur
+        lay = sty.layout(node, anc) if sty else None
+        if lay and lay.hidden:
+            return cur
+        inner = anc + (node,) if sty else anc
         if tag == "br":
             return None
         if tag in ("ol", "ul"):
@@ -433,9 +703,9 @@ def generic_paragraphs(glossary, max_paras=200):
                         p.text(S_DIM, mark + " ")
                         p.items.append(("hang",))
                     out.append(p)
-                    walk(_children(li), p, indent + 1)
+                    walk(_children(li), p, indent + 1, inner + (li,) if sty else anc)
                 else:
-                    walk(li, None, indent)
+                    walk(li, None, indent, inner)
             return None
         if tag == "tr":
             p = Para(P_PLAIN, indent)
@@ -443,11 +713,15 @@ def generic_paragraphs(glossary, max_paras=200):
             for k, cell in enumerate(_children(node)):
                 if k:
                     p.text(S_TEXT, "  ")
-                _inline(cell, p, S_DIM if isinstance(cell, dict) and cell.get("tag") == "th" else S_TEXT)
+                _inline(cell, p, S_DIM if isinstance(cell, dict) and cell.get("tag") == "th" else S_TEXT, sty, inner)
             return None
         cur = None  # div, p, table, details ...: a paragraph of their own
-        for c in _children(node):
-            cur = walk(c, cur, indent)
+        for k, c in enumerate(_children(node)):
+            if k and lay and lay.stack:  # a column: each item on its own line
+                cur = None
+            elif k and cur is not None and lay and lay.between:  # a row with room between its items (flex gap)
+                cur.pend = True
+            cur = walk(c, cur, indent, inner)
         return None
 
     for item in _items(glossary):
@@ -472,9 +746,9 @@ def tag_chips(names, tags):
     return out
 
 
-def rows_paragraphs(rows, tags):
+def rows_paragraphs(rows, tags, sty=None):
     """Several term rows of one entry (other dictionaries than Jitendex: a row per definition), each with its
-    definition tags as chips over its content. rows: [(def_tags, glossary)]."""
+    definition tags as chips over its content. rows: [(def_tags, glossary)]. sty: the zip's stylesheet (Styler)."""
     out, seen = [], set()
     for def_tags, glossary in rows:
         key = json.dumps(glossary, ensure_ascii=False, sort_keys=True)
@@ -482,7 +756,7 @@ def rows_paragraphs(rows, tags):
             continue
         seen.add(key)
         chips = tag_chips(def_tags, tags)
-        paras = display_paragraphs(glossary)
+        paras = display_paragraphs(glossary, sty)
         if chips:
             if paras and paras[0].kind in (P_PLAIN, P_SENSE) and not any(i[0] == "hang" for i in paras[0].items):
                 paras[0].items[:0] = chips  # on the definition's first line
@@ -494,9 +768,9 @@ def rows_paragraphs(rows, tags):
     return out
 
 
-def display_paragraphs(glossary):
+def display_paragraphs(glossary, sty=None):
     """-> [Para]: what the 3DS shows for one entry's glossary. Several definitions of plain text are numbered, as
-    Yomitan lists them."""
+    Yomitan lists them. sty: the dictionary's stylesheet (Styler; not used for Jitendex's own layout)."""
     if is_jitendex_like(glossary):
         return jitendex_paragraphs(glossary)
     items = _items(glossary)
@@ -509,10 +783,10 @@ def display_paragraphs(glossary):
             p.text(S_TEXT, text)
             out.append(p)
         return out
-    return generic_paragraphs(glossary)
+    return generic_paragraphs(glossary, sty=sty)
 
 
-_BLOCK = {"div", "li", "ol", "ul", "p", "tr", "table", "details", "summary", "br"}
+_BLOCK = {"div", "li", "ol", "ul", "p", "tr", "table", "thead", "tbody", "tfoot", "details", "summary", "br"}
 
 
 def plain_lines(glossary, max_lines=14):

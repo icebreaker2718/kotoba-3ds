@@ -417,6 +417,7 @@ def load_yomitan(path, freq=None, keep_display=False):
     import yomitan
     title = yomitan.read_index(path).get("title", os.path.basename(path))
     tags = yomitan.read_tags(path) if keep_display else {}
+    sty = yomitan.styler(yomitan.read_styles(path)) if keep_display else None  # room between text (spaces)
     groups = {}
     order = []
     for expr, reading, def_tags, rules, score, glossary, seq, term_tags in yomitan.iter_terms(path):
@@ -455,7 +456,7 @@ def load_yomitan(path, freq=None, keep_display=False):
             if yomitan.is_jitendex_like(glossary):
                 e.paras = yomitan.display_paragraphs(glossary)
             else:  # every definition row, its tags as chips
-                e.paras = yomitan.rows_paragraphs([(r[2], r[5]) for r in content_rows], tags)
+                e.paras = yomitan.rows_paragraphs([(r[2], r[5]) for r in content_rows], tags, sty)
         if yomitan.is_jitendex_like(glossary):
             e.senses = yomitan.jitendex_senses(glossary)
             if e.senses and rule_codes and not pos_mask(c for s in e.senses for c in s[0]):
