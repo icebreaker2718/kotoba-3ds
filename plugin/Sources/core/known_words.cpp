@@ -54,6 +54,14 @@ bool KnownWords::openFile(Reader *r, size_t blockBytes) {
     std::string carry, prev;  // a line cut by the chunk's end; the last word in order
     bool havePrev = false;
     uint32_t lineStart = 0, maxBlock = 0;
+    auto startBlock = [&](uint32_t at, const char *key, size_t kn, bool after) {
+        if (!blockStart_.empty()) maxBlock = std::max(maxBlock, at - blockStart_.back());
+        blockStart_.push_back(at);
+        keyOff_.push_back((uint32_t)keys_.size());
+        keys_.append(key, kn);
+        if (after) keys_.push_back('\x01');  // just after that word: it stays in the block before
+        keys_.push_back('\0');
+    };
     auto line = [&](const char *s, size_t n, uint32_t at) {
         const char *w;
         size_t wn;
@@ -65,19 +73,16 @@ bool KnownWords::openFile(Reader *r, size_t blockBytes) {
             if (c < 0) {         // out of order: in memory
                 if (spill_.size() < kMaxSpill) spill_.emplace_back(w, wn);
                 else spillDropped_++;
+                // a long run of them (an unsorted list, many cards' words appended) still ends blocks, so no block
+                // grows past ~blockBytes: its key is just after the last word in order, which the run doesn't change
+                if (at - blockStart_.back() >= blockBytes) startBlock(at, prev.data(), prev.size(), true);
                 return;
             }
         }
         prev.assign(w, wn);
         havePrev = true;
         fileCount_++;
-        if (blockStart_.empty() || at - blockStart_.back() >= blockBytes) {
-            if (!blockStart_.empty()) maxBlock = std::max(maxBlock, at - blockStart_.back());
-            blockStart_.push_back(at);
-            keyOff_.push_back((uint32_t)keys_.size());
-            keys_.append(w, wn);
-            keys_.push_back('\0');
-        }
+        if (blockStart_.empty() || at - blockStart_.back() >= blockBytes) startBlock(at, w, wn, false);
     };
     for (uint32_t off = 0; off < size;) {
         const uint32_t n = std::min<uint32_t>((uint32_t)chunk.size(), size - off);
@@ -106,6 +111,9 @@ bool KnownWords::openFile(Reader *r, size_t blockBytes) {
     keyOff_.shrink_to_fit();
     keys_.shrink_to_fit();
     spill_.shrink_to_fit();
+    // a block is ~blockBytes plus its last line; a list with a line this long isn't one (and the block buffer must
+    // never be a big allocation: in the 5 MiB heap a failed one aborts the plugin)
+    if (maxBlock > kMaxBlockBytes) { clear(); return false; }
     block_.resize(maxBlock);
     file_ = r;
     fileSize_ = size;
@@ -138,7 +146,8 @@ bool KnownWords::hasInFile(const char *w) const {
         size_t ln;
         lineWord(p, le - p, lw, ln);
         if (ln && cmpWord(lw, ln, w) == 0) return true;
-        p = le + 1;
+        if (!nl) break;
+        p = nl + 1;
     }
     return false;
 }

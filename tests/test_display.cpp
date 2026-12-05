@@ -182,6 +182,22 @@ int main(int argc, char **argv) {
           "every dict.bin sense found here, in order (" + std::to_string(senseCountDiffer) + " entries differ)");
     check(noRuns2 == 0, "display runs made for every dict.bin entry");
     check(noRuns3 == 0 && badRuns == 0, "display runs read and parse for every entry (" + std::to_string(badRuns) + " bad)");
+    {   // an entry bigger than the room for it: its first whole paragraphs, marked cut (not nothing)
+        size_t cutOk = 0, cutBad = 0, tried = 0;
+        for (uint32_t id = 0; id < d3.entryCount() && tried < 2000; id++) {
+            uint32_t full = 0;
+            if (!d3.display(id, buf, sizeof(buf), full) || full < 600) continue;
+            tried++;
+            uint32_t len = 0;
+            bool wasCut = false;
+            size_t p = 0;
+            const bool ok = d3.display(id, buf, 400, len, &wasCut);
+            if (ok && wasCut && len > 0 && len <= 400 && (uint8_t)buf[0] == RUN_PARA && parses(buf, len, d3, p)) cutOk++;
+            else cutBad++;
+        }
+        check(tried > 0 && cutBad == 0, "long entries in a small room: their first paragraphs, cut (" +
+                                            std::to_string(cutOk) + " ok, " + std::to_string(cutBad) + " not)");
+    }
 
     // every entry laid out at both panel widths (top screen 376, touchscreen 296): nothing cut short, every span
     // inside the panel (but for a word too long for a row), rows in order; the most memory any entry needs

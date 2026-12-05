@@ -620,6 +620,39 @@ works on the code.
   changed, every entry laid out (most rows 372 of 384, box-font estimate). DOJG is the owner's copy (book content):
   not in the repo, not built by CI. On the card as `dicts/jk-dojg.ktd` (owner: after Jitendex, before JMnedict; the
   plugin orders dicts/ by file name, and the first is the one reads use).
+- On `alpha` (2026-12-05, owner's request: fix what an outside audit of alpha found real; the audit was checked
+  claim by claim first). Fixed:
+  - Lookup: Select on a read with no word in it (punctuation only) read `blocks_[-1]` (buildEntry now returns with no
+    selection). Select before the idle prefetch had split the text: the rest was split and known-checked in the other
+    dictionary; now `splitAll()` before leaving the first dictionary and `setOnHomeDictionary()` pauses known checks
+    while another is open. Y / A / undo used match 1 whatever L/R showed: `formsOf(..., pick)` takes the match on
+    screen (and reads the entry without senses).
+  - Saving from other dictionaries than Jitendex wrote an empty definition: `sensesFromRuns` falls back to P_PLAIN
+    paragraphs (at most 14 lines, as dict.bin's plain_lines) when an entry has no P_SENSE. `.ktm` files now open with
+    dict.bin too. An entry bigger than the layout's room showed nothing: `Dictionary::display(..., &cut)` reads it as
+    far as it fits, ends at its last whole paragraph, and the view says the rest doesn't fit. A ruby run with no end
+    could underflow the reading's length (entry_layout, runsAsText). `keyAt` checks its read. Meta lookups: no
+    temporary string; a second try with the reading in hiragana (old .ktm files still found as before).
+  - SD card: `WriteWholeFile` writes path.tmp then `ReplaceFile` (old kept as .bak until the new one is in place;
+    `RecoverFile` at start for mined.tsv, known.txt, marked.txt, settings.txt, areas.txt). mined.tsv is never read whole
+    any more: `ForEachLine` (4 KB at a time), `RewriteMined(keep(index, line))` for undo, Saved words' delete and Make
+    Anki cards' removal (by line index, everything else kept); `SavedLines(&first)` holds the newest 256 KB only (the
+    old 1 MiB read could both abort the plugin and, rewritten, drop everything past 1 MiB). known.tmp is only created
+    when the download succeeded, and goes in through ReplaceFile. Unmarking Y keeps a saved word known (`SavedAny`).
+    known.txt: a run of out-of-order words ends blocks too (key = the last word in order + "\x01"), so no block grows
+    with appended / unsorted words; a list with blocks over 64 KB is refused instead of an abort. Screenshot: the
+    write's end (`ShotDone`) also after the no-thread fallback; `OnProcessExit` raises a writing thread to the game's
+    priority and waits up to 3 s. (The audit's "deferred screenshot never written": Watcher already starts it on wake.)
+  - Converter: every row's rules for non-Jitendex entries (deinflection); `_css_rules` keeps only top-level and
+    @media screen/all rules (other at-rules dropped whole); .ktm readings in hiragana, "HLL" pitch patterns kept.
+  - mem_hooks.s saves d0-d7 and FPSCR around KotobaMemHookAdjust; HookMemoryQuestions refuses (all or nothing, as
+    before) when a direct b/bl lands on the instruction after a patched svc. Not covered: indirect jumps there, a
+    literal-pool word that looks like a patchable svc.
+  - Tests: test_ui (punctuation + Select, L/R forms, other dictionary pauses known checks, unsorted known.txt, plain
+    senses, broken ruby), test_display (cut long entries: 1,260 Jitendex entries at 400 bytes), test_display_runs.py
+    (HLL / hiragana readings, @media, rows' rules), test_memhooks_arm under qemu. Locally test_meta needs
+    ASAN_OPTIONS=alloc_dealloc_mismatch=0 (pre-existing: stable_sort's buffer vs the test's malloc counting).
+  - Not changed (audit items judged not bugs): MemoArena's abort on malloc failure (same as the default allocator).
 - Known issue (owner, 2026-11-01; not new): game audio is sometimes silent after a lookup closes, for a few seconds or
   until the game gets input. Likely the game's sound engine after CTRPF's pause froze all its threads (the DSP plays out
   its queued buffers meanwhile); the screenshot write right after resume (75-400 ms of SD writes) is a smaller suspect.

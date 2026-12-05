@@ -155,14 +155,46 @@ int MetaSet::count(MetaFile::Kind k) const {
 
 bool MetaSet::find(int i, const std::string &expression, const std::string &reading, char *out, size_t cap) {
     if (i < 0 || i >= count_ || expression.empty()) return false;
-    for (int pass = 0; pass < 2; pass++) {  // the pair, then the expression for any reading
-        const std::string &rd = pass == 0 ? reading : std::string();
-        if (pass == 0 && reading.empty()) continue;
-        const size_t n = expression.size() + 1 + rd.size();
-        if (n >= sizeof(key_)) return false;
+    const size_t head = expression.size() + 1;
+    if (head >= sizeof(key_)) return false;
+    // 1: the pair as the dictionary spells it; 2: its reading in hiragana (build_dict.py writes readings so since
+    // テレビ / てれび mixed up lookups; older files have the source's own); 3: the expression for any reading
+    for (int pass = 0; pass < 3; pass++) {
+        if (pass < 2 && reading.empty()) continue;
         memcpy(key_, expression.data(), expression.size());
         key_[expression.size()] = '\t';
-        memcpy(key_ + expression.size() + 1, rd.data(), rd.size());
+        size_t n = head;
+        if (pass == 0) {
+            if (n + reading.size() >= sizeof(key_)) continue;
+            memcpy(key_ + n, reading.data(), reading.size());
+            n += reading.size();
+        } else if (pass == 1) {
+            bool changed = false;
+            for (size_t j = 0; j < reading.size();) {
+                uint32_t cp = utf8Next(reading.data(), reading.size(), j);
+                if (cp >= 0x30A1 && cp <= 0x30F6) {  // katakana with a hiragana twin
+                    cp -= 0x60;
+                    changed = true;
+                }
+                if (n + 4 >= sizeof(key_)) { changed = false; break; }
+                if (cp < 0x80) {
+                    key_[n++] = (char)cp;
+                } else if (cp < 0x800) {
+                    key_[n++] = (char)(0xC0 | (cp >> 6));
+                    key_[n++] = (char)(0x80 | (cp & 0x3F));
+                } else if (cp < 0x10000) {
+                    key_[n++] = (char)(0xE0 | (cp >> 12));
+                    key_[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+                    key_[n++] = (char)(0x80 | (cp & 0x3F));
+                } else {
+                    key_[n++] = (char)(0xF0 | (cp >> 18));
+                    key_[n++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+                    key_[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+                    key_[n++] = (char)(0x80 | (cp & 0x3F));
+                }
+            }
+            if (!changed) continue;  // already hiragana: pass 0 asked for it
+        }
         if (files_[i].find(key_, n, out, cap, seg_, segCap_, block_)) return true;
     }
     return false;

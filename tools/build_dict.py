@@ -452,6 +452,10 @@ def load_yomitan(path, freq=None, keep_display=False):
         main = max(content_rows, key=lambda r: len(json.dumps(r[5], ensure_ascii=False)))
         glossary, rules = main[5], main[3]
         rule_codes = rules.split()
+        if not yomitan.is_jitendex_like(glossary):
+            # every row's rules (one row may say vs or v5 while the longest says nothing): what deinflection follows
+            for r in content_rows:
+                rule_codes += [c for c in r[3].split() if c not in rule_codes]
         if keep_display:
             if yomitan.is_jitendex_like(glossary):
                 e.paras = yomitan.display_paragraphs(glossary)
@@ -554,11 +558,15 @@ def meta_values(path):
         if mode != kind or not isinstance(expr, str) or not expr:
             continue
         reading = data.get("reading", "") if isinstance(data, dict) else ""
-        reading = reading if isinstance(reading, str) else ""
+        # readings in hiragana (テレビ's may be written テレビ or てれび): the plugin asks with the entry's reading,
+        # then with it in hiragana
+        reading = normalize_key(reading) if isinstance(reading, str) else ""
         vals = out.setdefault((expr, reading), [])
         if kind == "pitch":
             for p in (data.get("pitches") or []) if isinstance(data, dict) else []:
                 pos = p.get("position") if isinstance(p, dict) else None
+                if isinstance(pos, str) and re.fullmatch(r"[HL]+", pos):  # "LHHL": the downstep after the last H
+                    pos = next((i for i in range(1, len(pos)) if pos[i - 1] == "H" and pos[i] == "L"), 0)
                 if isinstance(pos, int) and 0 <= pos < 64 and pos not in vals:
                     vals.append(pos)
         else:

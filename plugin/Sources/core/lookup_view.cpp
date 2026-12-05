@@ -189,6 +189,7 @@ void LookupView::setText(const std::vector<std::string> &blocks) {
     scrollY_ = 0;
     hidden_ = false;
     selBlock_ = -1;
+    onHomeDict_ = true;  // a lookup starts in the first dictionary
     so_ = SearchOutput();
     layout_.clear(kTopMargin, entryW() - 2 * kTopMargin);
     cache_.clear();
@@ -318,6 +319,15 @@ void LookupView::dictionaryChanged() {
     }
 }
 
+void LookupView::splitAll() {
+    for (size_t b = 0; b < blocks_.size(); b++) stops(b);
+}
+
+void LookupView::setOnHomeDictionary(bool home) {
+    if (home == onHomeDict_) return;
+    onHomeDict_ = home;
+}
+
 // Where words start in block b (greedy longest dictionary match, as chunkText splits it).
 const std::vector<size_t> &LookupView::stops(size_t b) const {
     if (!stopsReady_[b]) {
@@ -413,6 +423,7 @@ void LookupView::buildEntry() {
     topScroll_ = 0;
     const int W = entryW() - 2 * kTopMargin;
     layout_.clear(kTopMargin, W);
+    if (selBlock_ < 0 || selBlock_ >= (int)blocks_.size()) return;  // nothing selected (no word in the text)
     const std::string &t = blocks_[selBlock_];
     size_t i = selByte_;
     utf8Next(t, i);
@@ -659,12 +670,16 @@ static std::string toKatakana(const std::string &s) {
 // Written in kanji: the kanji spellings. Written in kana: the kana (a card for 帰る doesn't make
 // every かえる green), and, for hiragana of two characters or more, the word's kanji spelling.
 void LookupView::formsOf(const SearchOutput &so, std::vector<std::string> &forms, size_t &len, bool *kanjiSurface,
-                         size_t word) {
+                         size_t word, const Result *pick) {
     forms.clear();
     len = 0;
     const Result *r = nullptr;
-    for (const Result &x : so.results)
-        if (!x.prefixOnly && (word ? x.surface.size() == word && !r : !r || x.surface.size() > r->surface.size())) r = &x;
+    if (pick) {
+        if (!pick->prefixOnly) r = pick;
+    } else {
+        for (const Result &x : so.results)
+            if (!x.prefixOnly && (word ? x.surface.size() == word && !r : !r || x.surface.size() > r->surface.size())) r = &x;
+    }
     if (kanjiSurface) *kanjiSurface = false;
     if (!r) return;
     len = r->surface.size();
@@ -672,7 +687,7 @@ void LookupView::formsOf(const SearchOutput &so, std::vector<std::string> &forms
         if (!f.empty() && std::find(forms.begin(), forms.end(), f) == forms.end()) forms.push_back(f);
     };
     Entry e;
-    const bool haveEntry = dict_.entry(r->entryId, e);
+    const bool haveEntry = dict_.entry(r->entryId, e, false);  // the forms only: no sense lines
     if (hasKanji(r->surface)) {
         if (kanjiSurface) *kanjiSurface = true;
         if (haveEntry) {
@@ -691,7 +706,8 @@ void LookupView::formsOf(const SearchOutput &so, std::vector<std::string> &forms
 
 // Checks one more word stop against the known words. False when all are checked.
 bool LookupView::checkKnown() {
-    if (!known_) return false;
+    // only in the first dictionary: another one (Select) would split the text and spell the words its own way
+    if (!known_ || !onHomeDict_) return false;
     for (size_t b = 0; b < blocks_.size(); b++) {
         if (!stopsReady_[b]) { stops(b); return true; }
         for (Mark &m : marks_[b]) {
@@ -721,7 +737,7 @@ bool LookupView::checkKnown() {
 std::vector<std::string> LookupView::selectedForms() {
     std::vector<std::string> forms;
     size_t len;
-    if (selBlock_ >= 0) formsOf(so_, forms, len);
+    if (selBlock_ >= 0) formsOf(so_, forms, len, nullptr, 0, result());  // the match on screen (L/R)
     return forms;
 }
 
@@ -790,7 +806,7 @@ void LookupView::markSaved(const std::string &tag) {
     // the word is known now: wherever else it is in the text, it turns green too
     std::vector<std::string> forms;
     size_t len;
-    formsOf(so_, forms, len);
+    formsOf(so_, forms, len, nullptr, 0, result());  // the match that was saved (L/R)
     if (forms.empty()) return;
     for (const std::string &f : forms) known_->add(f);
     for (std::vector<Mark> &ms : marks_)

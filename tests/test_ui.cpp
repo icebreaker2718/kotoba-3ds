@@ -448,6 +448,82 @@ int main(int argc, char **argv) {
             check(v2.cellKnown(cellOf(v2, "天")) && v2.cellKnown(cellOf(v2, "食")) && !v2.cellKnown(cellOf(v2, "今")),
                   "known words searched on the card are green");
         }
+        {   // an unsorted list (or many card words appended): blocks stay small, every word still found
+            std::string text;
+            std::vector<std::string> words;
+            for (int i = 2999; i >= 0; i--) {  // in reverse order: all but the first out of order
+                words.push_back("w" + std::to_string(100000 + i));
+                text += words.back() + "\n";
+            }
+            text += "zz1\nzz2\n";  // in order again after the run
+            MemReader file(text);
+            KnownWords ku;
+            const bool opened = ku.openFile(&file, 256);
+            check(opened && ku.fileBlocks() > text.size() / 512,
+                  "an unsorted known.txt: still cut into small blocks (" + std::to_string(ku.fileBlocks()) + ")");
+            bool all = ku.has("zz1") && ku.has("zz2") && !ku.has("w0") && !ku.has("zz");
+            for (const std::string &w : words) all = all && ku.has(w);
+            check(all, "an unsorted known.txt: every word found, nothing else");
+            MemReader huge(std::string(100 * 1024, 'a') + "\n");
+            KnownWords kh;
+            check(!kh.openFile(&huge, 2048), "a known.txt with a 100 KB line is refused, not read into one big block");
+        }
+    }
+    {   // display runs: plain paragraphs (dictionaries other than Jitendex) give mined.tsv its definition
+        std::vector<std::string> senses;
+        const std::string plain = std::string("\x01\x01\x01") + "a meaning" + "\x01\x01\x01" + "another";
+        sensesFromRuns(dict, plain.data(), plain.size(), senses);
+        check(senses.size() == 2 && senses[0] == "1. a meaning" && senses[1] == "2. another",
+              "plain paragraphs are the senses when there are no others: " + (senses.empty() ? "" : senses[0]));
+        const std::string mixed = std::string("\x01\x03\x01") + "the sense" + "\x01\x01\x01" + "a plain line";
+        sensesFromRuns(dict, mixed.data(), mixed.size(), senses);
+        check(senses.size() == 1 && senses[0] == "1. the sense", "with real senses, plain lines stay out (Jitendex)");
+        // a broken ruby run (no end, the reading's mark last): nothing read past the runs
+        const std::string ruby = std::string("\x01\x01\x01") + "x\x05" + "\xe6\xbc\xa2" + "\x06";
+        char text[64];
+        runsAsText(ruby.data(), ruby.size(), dict, text, sizeof(text));
+        BoxFont font;
+        TextRenderer rr(font);
+        EntryLayout lay(rr);
+        lay.reserve();
+        lay.clear(12, 376);
+        lay.addRuns(ruby.data(), ruby.size(), dict);
+        check(std::string(text).find("x") == 0, "a ruby run cut short: no read past its end");
+    }
+    {   // text with no word in it: Select (another dictionary) has nothing to look up again
+        LookupView v(dict, tr);
+        v.setText({"「…！」"});
+        v.dictionaryChanged();
+        v.setDictionaryPlace(1, 2);
+        check(!v.result() && v.selectedForms().empty(), "punctuation only: Select doesn't crash, nothing selected");
+    }
+    {   // L/R: Y and A act on the match on screen, not the first one
+        LookupView v(dict, tr);
+        v.setText({"今日は"});
+        const std::vector<std::string> first = v.selectedForms();
+        bool paged = v.page(1);
+        const Result *r = v.result();
+        const std::vector<std::string> other = v.selectedForms();
+        check(paged && r && !first.empty() && !other.empty() && first != other &&
+                  std::find(other.begin(), other.end(), r->surface) != other.end(),
+              "the forms follow the match on screen: " + (other.empty() ? std::string() : other[0]));
+    }
+    {   // another dictionary open (Select): known words wait for the first one to come back
+        KnownWords kw;
+        const char list[] = "天気\n";
+        kw.load(list, sizeof(list) - 1);
+        LookupView v(dict, tr);
+        v.setKnown(&kw);
+        v.setText({"今日はいい天気だから\nケーキを食べた"});
+        v.splitAll();
+        v.setOnHomeDictionary(false);
+        int guard = 0;
+        while (v.prefetch() && guard++ < 1000) {}
+        check(!v.cellKnown(cellOf(v, "天")), "known words aren't checked while another dictionary is open");
+        v.setOnHomeDictionary(true);
+        guard = 0;
+        while (v.prefetch() && guard++ < 1000) {}
+        check(v.cellKnown(cellOf(v, "天")), "...and are once the first one is back");
     }
     {   // hotkeys: names, and one that is part of another waits for it
         check(keyComboName(keys::ZL | keys::ZR) == "ZL + ZR" && keyComboName(0) == "Off" &&

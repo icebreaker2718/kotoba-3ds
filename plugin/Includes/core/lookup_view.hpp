@@ -78,6 +78,12 @@ public:
     // Another dictionary file is open (Select): the lookups are done again in it, from the same character.
     // Where words start, and the known-word marks, stay as the first dictionary split the text.
     void dictionaryChanged();
+    // Before switching away from the first dictionary: the whole text split into words now, while it is the
+    // one open (the Circle Pad steps between these word starts in every dictionary).
+    void splitAll();
+    // Whether the dictionary open is the first one: known words are only checked in it (the marks found so far
+    // stay while another is open, the rest wait until the first is back).
+    void setOnHomeDictionary(bool home);
     // Shown after the dictionary's name: "2/3 · Select" when there are others to switch to (count > 1).
     void setDictionaryPlace(int index, int count);
     // Pitch accent and frequency files shown under the word (nullptr: none).
@@ -171,8 +177,10 @@ private:
     bool redraw_ = false;
     bool checkKnown();
     // word: the length of the match to take (0: the longest)
+    // pick: that match (the one on screen) instead of the longest
     void formsOf(const SearchOutput &so, std::vector<std::string> &forms, size_t &len, bool *kanjiSurface = nullptr,
-                 size_t word = 0);
+                 size_t word = 0, const Result *pick = nullptr);
+    bool onHomeDict_ = true;
     bool isKnown(const Cell &c) const;
 
     void layout();

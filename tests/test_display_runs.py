@@ -182,6 +182,17 @@ with tempfile.TemporaryDirectory() as tmp:
     check(b.decode_runs(r, rows)[1][2] == "1. to eat", "the record's runs")
     d2 = open(out2, "rb").read()
     check(d2[4:8] == struct.pack("<I", 2) and len(d2) > 64, "dict.bin from the same entries is still version 2")
+    # another dictionary's rows of one word: every row's rules count for deinflection, not only the longest's
+    z2 = os.path.join(tmp, "rows.zip")
+    with zipfile.ZipFile(z2, "w") as zf:
+        zf.writestr("index.json", json.dumps({"title": "Rows", "format": 3, "revision": "1"}))
+        zf.writestr("term_bank_1.json", json.dumps([
+            ["勉強", "べんきょう", "", "", 0, ["study; a rather long first definition, longer than the other"], 0, ""],
+            ["勉強", "べんきょう", "", "vs", 0, ["to study"], 0, ""]], ensure_ascii=False))
+    rows_e = list(b.load_yomitan(z2, keep_display=True))
+    codes = [c for s_ in rows_e[0].senses for c in s_[0]] if rows_e else []
+    check(len(rows_e) == 1 and "vs" in codes and b.pos_mask(codes) != 0,
+          f"rows of one word: the shorter row's rules (vs) kept ({codes})")
     # JMdict-style entries (no structured content): paragraphs from the senses
     e = b.Entry(1)
     e.kana = [("は", [], [], False)]
@@ -230,10 +241,26 @@ with tempfile.TemporaryDirectory() as tmp:
     check(h[2] == b.META_FREQ and recs == {"食べる\tたべる": "184, 13390 (kana)", "たべる\t": "500", "見る\tみる": "77"},
           f"frequency file: display values, ㋕ as (kana), a row without a reading for any reading ({recs})")
     check(title == "JPDBv2", f"title without ㋕ ({title})")
+    lz = meta_zip("l.zip", "Pitch HL", [
+        ["箸", "pitch", {"reading": "はし", "pitches": [{"position": "HLL"}]}],
+        ["テレビ", "pitch", {"reading": "テレビ", "pitches": [{"position": 1}]}],
+        ["端", "pitch", {"reading": "はし", "pitches": [{"position": "LHH"}]}]])
+    b.build_meta(lz, os.path.join(tmp, "l.ktm"))
+    h, recs = ktm_records(os.path.join(tmp, "l.ktm"))
+    check(recs == {"箸\tはし": "1", "端\tはし": "0", "テレビ\tてれび": "1"},
+          f"pitch file: \"HLL\" patterns as positions, readings in hiragana ({recs})")
     many = meta_zip("m.zip", "Many", [[f"語{i:06d}", "freq", i + 1] for i in range(40000)])
     b.build_meta(many, os.path.join(tmp, "m.ktm"))
     h, recs = ktm_records(os.path.join(tmp, "m.ktm"))
     check(len(recs) == 40000 and h[5] > 64 and h[10] == (h[5] + 63) // 64, f"many records: {h[5]} blocks in {h[10]} groups")
+
+# --- stylesheets: at-rules
+st = y.Styler('@charset "utf-8"; @media print { [data-sc-content="a"] { display: none } } '
+              '[data-sc-content="b"] { display: block } @media screen { [data-sc-content="c"] { margin-left: 1em } } '
+              '@media (prefers-color-scheme: dark) { [data-sc-content="d"] { display: none } } '
+              '@supports (display: grid) { @media screen { [data-sc-content="e"] { display: none } } }')
+got = sorted(r[2][0][1][0][2] for r in st.rules)
+check(got == ["b", "c"], f"stylesheet: @media print / other queries / @supports left out, @media screen kept ({got})")
 
 print("FAILED" if fails else "all passed")
 sys.exit(1 if fails else 0)

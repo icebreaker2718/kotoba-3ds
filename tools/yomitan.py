@@ -518,12 +518,53 @@ def _matches_compound(c, node):
     return all(_attr_ok(_attr_of(node, a), op, v) for a, op, v in attrs)
 
 
+def _css_rules(css):
+    """-> [(selectors, declarations)] of the rules that apply on a screen: top-level ones and those inside
+    @media screen / all (nested); other at-rules (@media print, (prefers-color-scheme ...), @supports, @font-face,
+    @keyframes ...) are left out whole, braces counted, so their inner rules don't leak out as unconditional ones."""
+    out = []
+
+    def block_end(i):  # css[i] == "{": the index of its matching "}" (or the end)
+        depth = 0
+        for j in range(i, len(css)):
+            if css[j] == "{":
+                depth += 1
+            elif css[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    return j
+        return len(css)
+
+    def walk(i, end):
+        while i < end:
+            b = css.find("{", i, end)
+            semi = css.find(";", i, end)
+            prelude_end = b if b != -1 else end
+            if semi != -1 and semi < prelude_end and css[i:semi].strip().startswith("@"):
+                i = semi + 1  # @import ...; @charset ...;
+                continue
+            if b == -1:
+                return
+            prelude = css[i:b].strip()
+            close = block_end(b)
+            if prelude.startswith("@"):
+                m = re.match(r"@media\s+(.*)$", prelude, re.S | re.I)
+                if m and re.fullmatch(r"(only\s+)?(screen|all)", m.group(1).strip(), re.I):
+                    walk(b + 1, close)
+            elif prelude and "}" not in prelude:
+                out.append((prelude, css[b + 1:close]))
+            i = close + 1
+
+    walk(0, len(css))
+    return out
+
+
 class Styler:
     """A dictionary's stylesheet, for layout only (see above). layout(node, ancestors) -> _Layout."""
 
     def __init__(self, css):
         self.rules = []  # (specificity, order, [compounds], [combinators], {property: value})
-        for n, (sel_text, body) in enumerate(re.findall(r"([^{}]+)\{([^{}]*)\}", _CSS_COMMENT.sub("", css or ""))):
+        for n, (sel_text, body) in enumerate(_css_rules(_CSS_COMMENT.sub("", css or ""))):
             props = {}
             for decl in body.split(";"):
                 if ":" in decl:

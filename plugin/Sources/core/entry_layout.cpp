@@ -297,12 +297,14 @@ bool EntryLayout::addEntry(Dictionary &d, uint32_t entryId) {
     if (!pool_) return false;
     uint32_t len = 0;
     const uint32_t off = poolUsed_;
-    if (!d.display(entryId, pool_ + off, kPoolBytes - off, len)) {
+    bool cut = false;
+    if (!d.display(entryId, pool_ + off, kPoolBytes - off, len, &cut)) {
         truncated_ = true;
         return false;
     }
     poolUsed_ += len;
     layoutPool(off, len, d);
+    if (cut) truncated_ = true;  // only its first paragraphs fitted: the caller says the rest doesn't
     return !truncated_;
 }
 
@@ -369,9 +371,11 @@ void EntryLayout::layoutPool(uint32_t off, size_t len, const Dictionary &d) {
             hangX_ = x_;
         } else if (c == RUN_RUBY) {
             const char *mid = (const char *)memchr(r + i, RUN_RUBY_MID, end - i);
-            if (mid) {
+            // the reading ends before RUN_RUBY_END (missing in a cut or broken record: at the run's end)
+            const char *rEnd = end > i + 1 && (uint8_t)r[end - 1] == RUN_RUBY_END ? r + end - 1 : r + end;
+            if (mid && mid + 1 <= rEnd) {
                 const uint32_t bOff = off + (uint32_t)(i + 1), rOff = off + (uint32_t)(mid + 1 - r);
-                const size_t bLen = mid - (r + i + 1), rLen = (r + end - 1) - (mid + 1);
+                const size_t bLen = mid - (r + i + 1), rLen = rEnd - (mid + 1);
                 int bw = 0, rw = 0;
                 for (size_t k = 0; k < bLen;) bw += tr_.advance(next(r + i + 1, bLen, k), size);
                 for (size_t k = 0; k < rLen;) rw += tr_.advance(next(mid + 1, rLen, k), kRuby);
@@ -434,10 +438,11 @@ void runsAsText(const char *runs, size_t n, const Dictionary &d, char *out, size
             put("]", 1);
         } else if (c == RUN_RUBY) {
             const char *mid = (const char *)memchr(runs + i, RUN_RUBY_MID, end - i);
-            if (mid) {
+            const char *rEnd = end > i + 1 && (uint8_t)runs[end - 1] == RUN_RUBY_END ? runs + end - 1 : runs + end;
+            if (mid && mid + 1 <= rEnd) {
                 put(runs + i + 1, mid - (runs + i + 1));
                 put("(", 1);
-                put(mid + 1, runs + end - 1 - (mid + 1));
+                put(mid + 1, rEnd - (mid + 1));
                 put(")", 1);
             }
         } else if (c >= 0x20) {

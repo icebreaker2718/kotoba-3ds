@@ -153,7 +153,8 @@ public:
     bool entry(uint32_t entryId, Entry &out, bool withSenses = true);
     // The entry as display runs, written into buf (no memory taken): a version 3 file's own, or for older files
     // made from the sense lines. False when it can't be read or doesn't fit (len is then 0).
-    bool display(uint32_t entryId, char *buf, uint32_t cap, uint32_t &len);
+    // cut (optional): set when the entry was bigger than buf, so only its first paragraphs are there
+    bool display(uint32_t entryId, char *buf, uint32_t cap, uint32_t &len, bool *cut = nullptr);
     uint32_t version() const { return version_; }
     const std::string &title() const { return title_; }  // the dictionary's name (version 3), else empty
     uint32_t tagCount() const { return (uint32_t)tags_.size(); }
@@ -236,6 +237,7 @@ private:
     std::string tagPool_, title_;
     std::vector<Tag> tags_;
     bool readRecord(uint32_t id, char *buf, uint32_t cap, uint32_t &len);
+    bool displayRuns(uint32_t id, char *buf, uint32_t cap, uint32_t &len, bool *cut);
 };
 
 // Where the run starting at runs[i] ends (the next code or text): a code's operands are any byte, so runs are

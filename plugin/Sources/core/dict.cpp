@@ -240,7 +240,10 @@ std::string Dictionary::cstrAt(uint32_t off) {
 
 std::string Dictionary::keyAt(uint32_t i, uint32_t *entryId) {
     uint8_t rec[12];
-    readAt(keyIdxOff_ + i * keyRec_, rec, keyRec_);
+    if (!readAt(keyIdxOff_ + i * keyRec_, rec, keyRec_)) {  // SD card error: no key, no entry (never a made-up one)
+        if (entryId) *entryId = UINT32_MAX;
+        return std::string();
+    }
     if (entryId) {
         *entryId = le32(rec + 4);
         if (keyRec_ >= 12) {  // version 2: the entry's part-of-speech mask comes with it
@@ -455,18 +458,14 @@ static bool put(char *buf, uint32_t cap, uint32_t &len, const char *s, size_t n)
 }
 static bool putByte(char *buf, uint32_t cap, uint32_t &len, uint8_t b) { return put(buf, cap, len, (const char *)&b, 1); }
 
-bool Dictionary::display(uint32_t id, char *buf, uint32_t cap, uint32_t &len) {
+bool Dictionary::display(uint32_t id, char *buf, uint32_t cap, uint32_t &len, bool *cut) {
     uint32_t n = 0;
     len = 0;
+    if (cut) *cut = false;
+    if (version_ >= 3) return displayRuns(id, buf, cap, len, cut);
     if (!readRecord(id, buf, cap, n)) return false;
     const char *nl = (const char *)memchr(buf, '\n', n);
     if (!nl) return false;
-    if (version_ >= 3) {  // the runs after the machine line, moved to the front
-        const uint32_t from = (uint32_t)(nl + 1 - buf);
-        memmove(buf, buf + from, n - from);
-        len = n - from;
-        return true;
-    }
     // dict.bin: its sense lines ("1. (v1,vt) to eat") as runs. They're moved to the back of buf first, and the runs
     // written from the front (never more bytes than the lines they come from, +6 a line: they don't overtake).
     const char *nl2 = (const char *)memchr(nl + 1, '\n', buf + n - (nl + 1));
@@ -509,6 +508,45 @@ bool Dictionary::display(uint32_t id, char *buf, uint32_t cap, uint32_t &len) {
     return true;
 }
 
+static const size_t kPlainSenseLines = 14;
+
+// Version 3: the runs after the machine line. An entry bigger than buf is read as far as it fits and ends at its
+// last whole paragraph (*cut set), so a long entry shows its beginning instead of nothing.
+bool Dictionary::displayRuns(uint32_t id, char *buf, uint32_t cap, uint32_t &len, bool *cut) {
+    len = 0;
+    if (!reader_ || id >= entryCount_ || !cap) return false;
+    uint8_t rec[12];
+    if (!readAt(entryIdxOff_ + id * 8, rec, 12)) return false;
+    const uint32_t start = le32(rec), end = le32(rec + 8);
+    if (end <= start) return false;
+    uint32_t n = std::min(end - start, cap);
+    bool shortened = n < end - start;
+    if (!readAt(start, buf, n)) return false;
+    if (shortened && end - start - n == 1) {  // only the NUL after the record left out
+        uint8_t z = 1;
+        if (readAt(start + n, &z, 1) && z == 0) shortened = false;
+    }
+    if (!shortened)
+        while (n > 0 && buf[n - 1] == '\0') n--;
+    const char *nl = (const char *)memchr(buf, '\n', n);
+    if (!nl) return false;
+    const uint32_t from = (uint32_t)(nl + 1 - buf);
+    memmove(buf, buf + from, n - from);
+    len = n - from;
+    if (shortened) {
+        // the last paragraph that starts after the first; without one, everything before the last (cut) run
+        size_t lastPara = 0, lastRun = 0;
+        for (size_t i = 0; i < len;) {
+            if ((uint8_t)buf[i] == RUN_PARA && i > 0) lastPara = i;
+            lastRun = i;
+            i = runEnd(buf, i, len);
+        }
+        len = (uint32_t)(lastPara ? lastPara : lastRun);
+        if (cut) *cut = true;
+    }
+    return true;
+}
+
 size_t runEnd(const char *runs, size_t i, size_t n) {
     switch ((uint8_t)runs[i]) {
     case RUN_PARA: case RUN_CHIP: return std::min(n, i + 3);
@@ -523,9 +561,9 @@ size_t runEnd(const char *runs, size_t i, size_t n) {
     }
 }
 
-void sensesFromRuns(const Dictionary &d, const char *runs, size_t n, std::vector<std::string> &senses) {
-    // As build_dict.py's entry_blob writes them: "N. (" + part of speech when it changed + the other tags + ") " +
-    // glosses, and notes after them as "; (note)". A group's tags apply to each of its senses.
+// plain: P_PLAIN paragraphs count as senses too (dictionaries other than Jitendex write their definitions so)
+static void sensesFromRunsAs(const Dictionary &d, const char *runs, size_t n, std::vector<std::string> &senses,
+                             bool plain) {
     senses.clear();
     std::string groupPos, groupMisc, pos, misc, text, prevPos;
     bool havePrev = false;
@@ -561,8 +599,9 @@ void sensesFromRuns(const Dictionary &d, const char *runs, size_t n, std::vector
                 groupPos.clear();
                 groupMisc.clear();
             }
-            if (kind == P_SENSE) inSense = true;
-            part = kind == P_SENSE ? kSense : kind == P_NOTE && inSense ? kNote : kNone;
+            const bool senseKind = kind == P_SENSE || (plain && kind == P_PLAIN);
+            if (senseKind) inSense = true;
+            part = senseKind ? kSense : kind == P_NOTE && inSense ? kNote : kNone;
             noteStarted = false;
             beforeHang = false;  // a sense's number, up to the hang, isn't part of its text
             for (size_t j = i + 3; part == kSense && j < n && (uint8_t)runs[j] != RUN_PARA; j = runEnd(runs, j, n))
@@ -604,6 +643,17 @@ void sensesFromRuns(const Dictionary &d, const char *runs, size_t n, std::vector
         i = next;
     }
     finish();
+}
+
+void sensesFromRuns(const Dictionary &d, const char *runs, size_t n, std::vector<std::string> &senses) {
+    // As build_dict.py's entry_blob writes them: "N. (" + part of speech when it changed + the other tags + ") " +
+    // glosses, and notes after them as "; (note)". A group's tags apply to each of its senses.
+    sensesFromRunsAs(d, runs, n, senses, false);
+    if (!senses.empty()) return;
+    // no senses (Jitendex's kind): the plain paragraphs other dictionaries write, at most as many lines as
+    // build_dict.py's plain_lines keeps for dict.bin
+    sensesFromRunsAs(d, runs, n, senses, true);
+    if (senses.size() > kPlainSenseLines) senses.resize(kPlainSenseLines);
 }
 
 const std::vector<Radical> &Dictionary::radicals() {
