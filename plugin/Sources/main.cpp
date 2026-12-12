@@ -68,6 +68,7 @@ enum ReadMode { kReadTop = 0, kReadBottom = 1, kReadBoth = 2, kModes = 3 };
 static const char *const kModeNames[kModes] = {"Read the top screen", "Read the touchscreen", "Read both screens"};
 static u32 g_combo[kModes] = {Key::ZL | Key::ZR, 0, 0};
 static bool g_kanjiForm = true;  // saved words in their kanji form (or as the game wrote them)
+static bool g_showKnown = true;  // words the player has already drawn green in lookups
 static bool g_fastMode = false;  // "Text boxes only" (settings key fast=): flat-colour boxes, no spotter
 static bool g_textOnTop = false;  // the touchscreen was read: show its text on the top screen
 enum HideMode { kHideSeeThrough = 0, kHideHidden = 1, kHideCycle = 2 };
@@ -174,10 +175,10 @@ static bool ForEachLine(const char *path, F fn) {
 
 static void SaveSettings() {
     WriteWholeFile(kSettingsPath, Utils::Format("key_top=%lu\nkey_bottom=%lu\nkey_both=%lu\ntext_on_top=%d\nhide=%d\n"
-                                                "kanji_form=%d\nfast=%d\nserver=",
+                                                "kanji_form=%d\nfast=%d\nknown_green=%d\nserver=",
                                                 (unsigned long)g_combo[0], (unsigned long)g_combo[1],
                                                 (unsigned long)g_combo[2], g_textOnTop ? 1 : 0, g_hideMode,
-                                                g_kanjiForm ? 1 : 0, g_fastMode ? 1 : 0) +
+                                                g_kanjiForm ? 1 : 0, g_fastMode ? 1 : 0, g_showKnown ? 1 : 0) +
                                       g_server + "\n");
 }
 
@@ -218,6 +219,8 @@ static void LoadSettings() {
     if (!v.empty()) g_kanjiForm = v != "0";
     v = SettingValue(s, "fast");
     if (!v.empty()) g_fastMode = v == "1";
+    v = SettingValue(s, "known_green");
+    if (!v.empty()) g_showKnown = v != "0";
     g_server = SettingValue(s, "server");
 }
 
@@ -2068,6 +2071,7 @@ static void OpenLookup(const std::vector<std::string> &blocks, bool textOnTop) {
     v.setTextOnTop(textOnTop);
     LoadKnown();
     v.setKnown(&g_known);
+    v.setShowKnown(g_showKnown);
     v.setText(blocks);
     RunLookupView(v);
     DropView();
@@ -2656,8 +2660,8 @@ static void Settings() {
     kt::MenuView m(Text());
     m.setTitle("Kotoba3DS");
     m.setButtons({" Choose", " Close"});
-    enum Row { kKeyTop, kKeyBottom, kKeyBoth, kTextWhere, kHide, kSpelling, kFast, kArea, kLast, kSaved, kCards,
-               kKnown, kPc, kHelp, kRows };
+    enum Row { kKeyTop, kKeyBottom, kKeyBoth, kTextWhere, kHide, kGreen, kSpelling, kFast, kArea, kLast, kSaved,
+               kCards, kKnown, kPc, kHelp, kRows };
     FinishScreenshot();  // "Make Anki cards" may send it
     LoadAreas();
     // the paused game, as it is, for the reading-area editor (before anything is drawn on it)
@@ -2690,6 +2694,12 @@ static void Settings() {
             "What X (or Hide) does to the screen that was read: see-through shows the text over the game, "
             "hidden shows the game alone. Both: the first press see-through, the second hidden.\n\n"
             "A,  or : change.";
+        items[kGreen].label = "Known words in green";
+        items[kGreen].value = g_showKnown ? "on" : "off";
+        items[kGreen].help =
+            "On: in a lookup, words you have already (the words of your Anki cards, the words you saved, the words "
+            "you marked known with Y) are drawn in green. Off: all text is drawn alike; the list is still kept, "
+            "and a word you save in a lookup still shows green there.\n\nA,  or : change.";
         items[kSpelling].label = "Saved words are written";
         items[kSpelling].value = g_kanjiForm ? "in kanji" : "as in the game";
         items[kSpelling].help =
@@ -2741,6 +2751,9 @@ static void Settings() {
             SaveSettings();
         } else if (row == kHide) {
             g_hideMode = (g_hideMode + (dir < 0 ? 2 : 1)) % 3;
+            SaveSettings();
+        } else if (row == kGreen) {
+            g_showKnown = !g_showKnown;
             SaveSettings();
         } else if (row == kSpelling) {
             g_kanjiForm = !g_kanjiForm;

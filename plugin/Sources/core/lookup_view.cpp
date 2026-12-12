@@ -707,7 +707,7 @@ void LookupView::formsOf(const SearchOutput &so, std::vector<std::string> &forms
 // Checks one more word stop against the known words. False when all are checked.
 bool LookupView::checkKnown() {
     // only in the first dictionary: another one (Select) would split the text and spell the words its own way
-    if (!known_ || !onHomeDict_) return false;
+    if (!known_ || !onHomeDict_ || !showKnown_) return false;
     for (size_t b = 0; b < blocks_.size(); b++) {
         if (!stopsReady_[b]) { stops(b); return true; }
         for (Mark &m : marks_[b]) {
@@ -754,7 +754,7 @@ void LookupView::refreshKnown() {
 }
 
 bool LookupView::isKnown(const Cell &c) const {
-    if ((size_t)c.block >= marks_.size()) return false;
+    if (!showKnown_ || (size_t)c.block >= marks_.size()) return false;
     for (const Mark &m : marks_[c.block])
         if (m.state == 2 && c.byte >= m.byte && c.byte < m.byte + m.len) return true;
     return false;

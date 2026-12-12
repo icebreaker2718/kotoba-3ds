@@ -140,7 +140,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
   a word whose screenshot is gone becomes a card without it; 8 s exit wait (also for a screenshot put off by a lid
   close); limits on header-driven sizes in `.ktd` / `.ktm` / known.txt; long entries cut instead of refused; the
   `ocr_log.txt` rotation; converter fallbacks (Jitendex adds 19 explanation-only words such as 々 and こじらせ女子;
-  every other Jitendex and all JMnedict entries unchanged); `mine.py setup` saves the Kotoba3DS note type's fields.
+  every other Jitendex and all JMnedict entries unchanged); `mine.py setup` saves the Kotoba3DS note type's fields;
+  the *Known words in green* setting (`known_green`, on by default; off skips the known-word checks and the green,
+  saves still go to known.txt).
 
 ## Still to do
 

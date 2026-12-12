@@ -178,6 +178,7 @@ the area.
 | *Read the top screen* / *Read the touchscreen* / *Read both screens* | set each one's hotkey: hold the button(s) you want, then let go (or *Turn off*) |
 | *Touchscreen text shows on* | where the text of a touchscreen read goes: the touchscreen (tap the words) or the top screen (the entry then goes on the touchscreen) |
 | *Hide (X)* | what X does: see-through, hidden, or see-through then hidden |
+| *Known words in green* | on / off: whether words you already have (Anki cards, saved, marked with Y) show in green in lookups |
 | *Saved words are written* | in kanji (the word's usual spelling, even if the game used kana: ちょっと → 一寸) or as in the game (たべた → たべる) |
 | *Text boxes only* | on / off (see the reading modes above) |
 | *Reading area* | set or clear this game's reading area |

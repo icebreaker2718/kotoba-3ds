@@ -526,6 +526,22 @@ int main(int argc, char **argv) {
         check(here && otherFree && same && otherDict && !v.savedTag() && !v.anySaved(),
               "saves are per match and dictionary; undo uses the spellings saved");
     }
+    {   // "Known words in green" off: nothing looked for, nothing green
+        KnownWords kw;
+        const char list[] = "天気\n";
+        kw.load(list, sizeof(list) - 1);
+        LookupView v(dict, tr);
+        v.setKnown(&kw);
+        v.setShowKnown(false);
+        v.setText({"今日はいい天気だから"});
+        int guard = 0;
+        while (v.prefetch() && guard++ < 1000) {}
+        const bool off = !v.cellKnown(cellOf(v, "天"));
+        v.setShowKnown(true);
+        guard = 0;
+        while (v.prefetch() && guard++ < 1000) {}
+        check(off && v.cellKnown(cellOf(v, "天")), "known words in green can be turned off (and on again)");
+    }
     {   // another dictionary open (Select): known words wait for the first one to come back
         KnownWords kw;
         const char list[] = "天気\n";

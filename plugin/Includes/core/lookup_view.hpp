@@ -44,6 +44,8 @@ public:
     // Words the player has already (Anki cards, saved words) show in green; prefetch() finds them.
     // markSaved() adds the saved word to it. nullptr: none.
     void setKnown(KnownWords *known) { known_ = known; }
+    // Off: words the player has already aren't looked for or drawn green (saves still update the list)
+    void setShowKnown(bool on) { showKnown_ = on; }
     // True once since prefetch() found a known word (the screens should be drawn again).
     bool takeRedraw() { bool r = redraw_; redraw_ = false; return r; }
     void setRedraw() { redraw_ = true; }  // ask again (not drawn yet)
@@ -185,6 +187,7 @@ private:
     void formsOf(const SearchOutput &so, std::vector<std::string> &forms, size_t &len, bool *kanjiSurface = nullptr,
                  size_t word = 0, const Result *pick = nullptr);
     bool onHomeDict_ = true;
+    bool showKnown_ = true;
     bool isKnown(const Cell &c) const;
 
     void layout();
