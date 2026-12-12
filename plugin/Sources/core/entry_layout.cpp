@@ -99,7 +99,7 @@ void EntryLayout::markBreak(uint32_t span, uint32_t cut) {
 
 // Something that can't start a row doesn't fit at its end: the row ends where it last could, and what came after
 // that point (the word the punctuation belongs to) starts the next row. Nothing to do when there was no such point
-// (a word longer than the row): then it runs over, as before.
+// (a word longer than the row): then it runs over.
 void EntryLayout::breakAtLast() {
     if (!brkValid_ || brkSpan_ < rowFirst_ || brkSpan_ > spanCount_) return;
     uint32_t m = brkSpan_;

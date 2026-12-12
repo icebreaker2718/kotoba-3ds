@@ -33,7 +33,7 @@ struct Plan {
     bool limits = false;                              // the commit limit and current values hold it
 };
 
-// How many answers were changed, per call (for the log).
+// How many answers were changed, per call (the tests check them).
 struct Counts {
     uint32_t systemInfo = 0, processInfo = 0, limitValues = 0, currentValues = 0;
 };

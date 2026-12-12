@@ -68,7 +68,7 @@ enum ReadMode { kReadTop = 0, kReadBottom = 1, kReadBoth = 2, kModes = 3 };
 static const char *const kModeNames[kModes] = {"Read the top screen", "Read the touchscreen", "Read both screens"};
 static u32 g_combo[kModes] = {Key::ZL | Key::ZR, 0, 0};
 static bool g_kanjiForm = true;  // saved words in their kanji form (or as the game wrote them)
-static bool g_fastMode = false;  // "Text boxes only" (was "Fast mode"; settings key fast=): flat-colour boxes, no spotter
+static bool g_fastMode = false;  // "Text boxes only" (settings key fast=): flat-colour boxes, no spotter
 static bool g_textOnTop = false;  // the touchscreen was read: show its text on the top screen
 enum HideMode { kHideSeeThrough = 0, kHideHidden = 1, kHideCycle = 2 };
 static int g_hideMode = kHideHidden;  // what X does to the screen(s) that were read
@@ -208,7 +208,7 @@ static void LoadSettings() {
                                    Key::Start | Key::Select, 0};
         std::string v = SettingValue(s, "hotkey");
         int h = v.empty() ? 0 : atoi(v.c_str());
-        if (h >= 0 && h < 5) g_combo[0] = kOld[h] & kt::keys::Usable;  // Select now opens the menu
+        if (h >= 0 && h < 5) g_combo[0] = kOld[h] & kt::keys::Usable;  // Select is the menu's button
     }
     std::string v = SettingValue(s, "text_on_top");
     if (!v.empty()) g_textOnTop = v == "1";
@@ -598,12 +598,11 @@ struct Picture {
 static Picture *g_picPtr[2] = {nullptr, nullptr};
 static Picture &Pic(int i) { return Leaky(g_picPtr[i]); }
 
-// The pictures' memory: one block, taken once while the plugin's memory is still in one piece and
-// kept for the session. Taking ~300 KB and freeing it again on every read stopped working after a
-// long session (no block for it, so no game behind the lookup, nothing for X to show and no
-// screenshot), though as much was free. Room for both screens at 2 bytes a pixel, which is more
-// than the top screen alone at 3; a read's colour copy (ScreenGrey) goes in it first. In use until
-// the screenshot thread is done (FinishScreenshot): only ReadScreens and Settings use it, both after.
+// The pictures' memory: one block, taken once while the plugin's memory is still in one piece and kept for the
+// session (~300 KB taken and freed each read could no longer be had in one piece after a long session). Room for
+// both screens at 2 bytes a pixel, more than the top screen alone at 3; a read's colour copy (ScreenGrey) goes in
+// it first. In use until the screenshot thread is done (FinishScreenshot): only ReadScreens and Settings use it,
+// both after.
 static const size_t kPicPoolBytes = (size_t)(400 + 320) * 240 * 2;  // 345,600 >= 400 * 240 * 3
 static u8 *g_picPool = nullptr;
 
@@ -618,9 +617,8 @@ static void ReservePictures() {
 }
 
 // The OCR's grey copies of the screens (top 400x240, touchscreen 320x240), kept for the session from the first read
-// on, beside the pictures: a both-screens read took 94 KB + 75 KB each time, and after ~25 reads in one session the
-// heap (~93% in use, its free memory in hundreds of small pieces) no longer had the second one (alpha log
-// 2026-11-07). Short of memory at the first read, they are taken each read as before.
+// on, beside the pictures: taken each read (94 KB + 75 KB), the heap's free memory was soon too scattered for the
+// second. Short of memory at the first read, they are taken each read.
 static const size_t kGreyTopBytes = (size_t)400 * 240;
 static const size_t kGreyPoolBytes = kGreyTopBytes + (size_t)320 * 240;  // 172,800
 static u8 *g_greyPool = nullptr;
@@ -848,8 +846,8 @@ static void SplitTabs(const std::string &line, std::vector<std::string> &cols) {
     }
 }
 
-// mined.tsv written again through mined.tsv.tmp, line by line: keep(index, line) says which lines stay (index
-// counted as SavedLines counts them, from the file's first line). Lines it isn't asked about all stay.
+// mined.tsv written again through mined.tsv.tmp, line by line: keep(index, line) says which lines stay (index:
+// the line's place among the file's non-empty lines, from 0, as ForEachLine counts them).
 template <typename F>
 static bool RewriteMined(F keep) {
     const std::string tmp = std::string(kLogPath) + ".tmp";
@@ -925,7 +923,7 @@ static std::vector<std::string> FileLines(const char *path) {
 static const char *kKnownTmpPath = "/3ds/kotoba3ds/known.tmp";
 
 // "Get them from my PC": the PC's answer ("KNOWN1\n" + the list) written to known.tmp as it arrives, through a
-// 16 KB buffer: nothing the size of the list in memory (a big Anki collection's list used to be held whole first).
+// 16 KB buffer: nothing the size of the list in memory.
 struct KnownFileSink : kt::ReplySink {
     File f;
     bool opened = false, oldServer = false, failed = false;
@@ -1783,9 +1781,8 @@ static unsigned OcrWorkers() {  // as many as this console has: New 3DS 2 or 3, 
 }
 
 // The spotter's working memory (~208 KB: the top screen's, enough for the touchscreen's too), kept from the first
-// read on, beside the model and the pictures, whatever the mode (Text boxes only and reading areas need ~10-20 KB of
-// their own): taken each read, or again after being given back, it was often no longer to be had in one piece
-// ("not enough memory to look for text", alpha logs 2026-11-07/08).
+// read on, whatever the mode (Text boxes only and reading areas need ~10-20 KB of their own): taken each read, it
+// was often not to be had in one piece ("not enough memory to look for text").
 static void KeepSpotterMemory(bool wanted) {
     static int logged = 0;  // 1 kept, -1 couldn't: logged once per change
     if (!wanted || g_spotter.keptBytes()) return;
@@ -1812,8 +1809,8 @@ static void KeepSpotterMemory(bool wanted) {
 }
 
 // The recognizer's workers' memory (one block, idle between reads) lent to the socket service for Make Anki cards /
-// Get known words, instead of a networking block kept for the session (128 KB). Before the first read loads the
-// model there is none: netStart then takes a block of the moment and gives it back.
+// Get known words. Before the first read loads the model there is none: netStart then takes a block of the moment
+// and gives it back.
 static void LendReaderMemory() {
     static bool lent = false;
     if (lent) return;
@@ -1903,7 +1900,7 @@ static uint8_t *ScreenGrey(int i, std::vector<kt::TextBox> &boxes, bool &owned, 
     if (wantBoxes) {
         // its ~260-320 KB of working memory in the recognizer's block (idle until the lines are read; the
         // socket service is stopped and the spotter isn't running): from the heap it often wasn't to be had,
-        // and the search then found no box without a word (alpha log 2026-11-29: every read under ~350 KB free)
+        // and the search then found no box without a word
         kt::BoxSearchMemory mem;
         void *block;
         size_t blockBytes;
@@ -1999,7 +1996,7 @@ static bool ReadScreens(int mode, std::vector<std::string> &blocks, std::string 
     ReservePictures();  // kept from the first read on, beside the model
     ReserveGreys();     // and the grey copies, next to them
     // the spotter (model and working memory) taken at the first read whatever the mode, and kept: given back while
-    // another mode read, its block was soon in pieces and couldn't be had again (alpha log 2026-11-08)
+    // another mode read, its block was soon in pieces and couldn't be had again
     const bool spotterHere = LoadSpotter();
     const bool spot = !g_fastMode && spotterHere;
     if (spotterHere) g_spotter.setParallel(OcrWorkers(), RunOnCores);  // its rows on every core (the same boxes)
@@ -3019,9 +3016,9 @@ static void GiveGameItsMemory() {
 }
 
 void OnProcessExit(void) {
-    // A screenshot still being written (its thread runs below the game, which may have starved it): let it finish
-    // at the game's priority rather than leave a cut-off .qoi that mined.tsv names. Nothing freed or logged here:
-    // the plugin's memory may already be going away.
+    // A screenshot still to write or being written (its thread runs below the game, which may have starved it): let
+    // it finish at the game's priority rather than lose the picture mined.tsv names. Nothing freed here: the
+    // plugin's memory may already be going away.
     if (g_shotDeferred) {  // put off by a lid close and not started yet
         g_shotDeferred = false;
         StartScreenshotThread();
@@ -3062,8 +3059,6 @@ int main(void) {
     LoadSettings();
     LogOcr(Utils::Format("start: game %s, plugin heap %lu KB, heap free %lu KB", TitleIdHex().c_str(),
                          (unsigned long)(__ctru_heap_size / 1024), (unsigned long)(HeapFree() / 1024)));
-    // no networking block kept any more: after the first read the socket service borrows the recognizer's memory
-    // (LendReaderMemory); before it, netStart takes a block of the moment while the heap is still in one piece
     {   // CTRPF's own screenshot hotkey stays off: the plugin makes its screenshots itself
         bool *enabled = nullptr;
         u32 *hotkey = nullptr;

@@ -77,7 +77,7 @@ public:
     bool headGate() const { return gate_; }
     bool twoLevel() const { return twoLevel_; }
     // With a fixer, each line's uncertain characters are passed to it (see fixOcrLine in correct.hpp).
-    void setFixer(LineFixer fixer, void *user) { fixer_ = fixer; fixerUser_ = user; }  // how many the last read used
+    void setFixer(LineFixer fixer, void *user) { fixer_ = fixer; fixerUser_ = user; }
     const std::string &modelInfo() const { return info_; }
 
     // grey: w*h bytes (row-major), grey = (77 R + 150 G + 29 B) >> 8 as the model expects.

@@ -12,9 +12,8 @@
 namespace kt {
 
 // Memory for the dictionary's recent-answer caches: one fixed block taken once, handed out from the front and
-// taken back all at once when a cache is emptied (reset). Their nodes, keys and answers (hundreds of small
-// pieces that stayed between reads) no longer scatter through the plugin's heap. When the block is full, or
-// couldn't be had, pieces come from malloc as before (and go back with free).
+// taken back all at once when a cache is emptied (reset), so their hundreds of small pieces don't scatter through
+// the plugin's heap. When the block is full, or couldn't be had, pieces come from malloc (and go back with free).
 struct MemoArena {
     char *base = nullptr;
     size_t cap = 0, used = 0, peak = 0, overflow = 0;  // peak / overflow: for the tests and the log
@@ -169,14 +168,11 @@ private:
     // The first levels of the binary search over the keys are the same for every lookup: their
     // keys are kept in memory once read (about 30 KB), so a lookup reads ~3 blocks instead of ~20.
     enum : uint32_t { kMemoLevels = 12 };
-    // The recent-answer caches below are emptied (their block reset) when this full. They stay for the session, so
-    // they come out of the reader's room: at 512 / 512 / 4096 in malloc'd pieces they took ~100-170 KB in a long
-    // session and a top-screen read ran out of memory (owner, Mario & Luigi, 2026-11-04, 36 reads); 128 / 128 / 1024
-    // after that. Back at full size (2026-11-08) now that they live in fixed blocks (144 KB, taken at open()) and the
-    // reader's other memory is kept for the session: ~11% fewer dictionary reads.
+    // The recent-answer caches below are emptied (their block reset) when this full. They stay for the session in
+    // fixed blocks (144 KB, taken at open()); smaller caches would mean ~11% more dictionary reads.
     enum : size_t { kExactMemoMax = 512, kPrefixMemoMax = 512, kMaskMemoMax = 4096 };
-    // Kept in one fixed block each (MemoArena), keys as views of bytes copied into it: the same maps and the same
-    // emptying as before (what is remembered changes which masks posMask() answers with), only the memory moved.
+    // Kept in one fixed block each (MemoArena), keys as views of bytes copied into it. What is remembered changes
+    // which masks posMask() answers with, so the emptying rule above is part of the results.
     typedef std::vector<uint32_t, MemoAlloc<uint32_t>> MemoIds;
     typedef std::unordered_map<std::string_view, MemoIds, std::hash<std::string_view>, std::equal_to<std::string_view>,
                                MemoAlloc<std::pair<const std::string_view, MemoIds>>> ExactMemo;
