@@ -97,7 +97,71 @@ works on the code.
   them, and diff the `PARAGRAPH`/`FAILED` lines. About 320 screens so far, mostly Mario & Luigi:
   Dream Team, plus Pokémon Sun/Moon and Ace Attorney.
 
-## Status (2026-10-29)
+## Open items (checked against the code and the owner's ocr_log.txt, 2026-12-12)
+
+This list is the current one; the dated history under "Status" below keeps notes as they were written, and some
+items it calls open or untried were settled later (see the end of this section). `main` = `test` = **1.2.0**
+(plgInfo and PluginMenu both 1.2.0); `alpha` = 1.2.0 + full dictionaries, pitch / frequency files and the audit
+fixes, last on the owner's console 85a4ed7 (2026-12-05 to 12-12, Bowser's Inside Story DX only, no errors).
+
+Bugs and gaps (confirmed in the code):
+- **Make Anki cards on the console can get stuck on a word whose screenshot is gone.** `SendWordToPc` fails the
+  word ("screenshot ... is missing") when the PC asks NEED_SHOT and shots/<name> can't be opened, so it stays in
+  mined.tsv and fails every time; and `MakeCards` stops after 3 failures with nothing sent (`failed >= 3 && sent +
+  already == 0`), so three such words at the front block every later word. A screenshot goes missing when the game
+  closes before the background write ends, or a failed write is removed (`ShotDone`). mine.py (ftpd / SD) only
+  prints "not found" and makes the card without it.
+- **The wait for a screenshot at game exit is 3 s** (`OnProcessExit`); the first screenshot of a session took
+  1.1-3.5 s on the owner's console (log, Nov-Dec), later ones ~0.4 s (shots/ holds ~650 files).
+- **`mine.py setup` with note_type "Kotoba3DS"** creates the note type and sets `a["fields"] = KOTOBA_FIELDS` in
+  memory only: main() never writes config.json back, so imports keep the default (Lapis) field names, which the
+  Kotoba3DS note type doesn't have (AnkiConnect then has an empty first field), and a second `setup` exits with
+  "has no field(s)". Only the undocumented path: README's setup uses Lapis.
+- **ocr_log.txt has no size limit** (`WriteLog` appends, nothing trims it): 1.15 MB on the owner's card. Costs SD
+  space only.
+- **One screen of a both-screens read can fail silently**: `ReadScreens` skips a screen whose grey copy is missing
+  ("not enough memory for the picture") when the other screen read; firstError is only shown when neither did. Rare
+  since the grey copies are kept (`g_greyPool`).
+- **A failed allocation aborts the plugin** anywhere, not only in the upload: `-fno-exceptions`, no operator new
+  override, so bad_alloc -> terminate. The upload path's own allocations are small (16 KB send chunk; replies a few
+  bytes, reserve capped at 256 KB), so it is a low risk there now that the socket buffer lives in the recognizer's
+  block.
+- **`readScreenScored` (option 1) is unused**: declared and defined in core/local_ocr, called nowhere (tests
+  included).
+- **Not built by CI** (build.yml makes jitendex.ktd, jmnedict.ktd, jpdb.ktm only): the owner's NHK 2016, Kanjium,
+  BCCWJ .ktm and DOJG .ktd are built by hand from their zips; after converter changes (e.g. 85a4ed7: hiragana
+  readings, "HLL" pitch, every row's rules, @media) they need rebuilding to pick them up (old files still work).
+- **Release prep not done for the dictionary work**: README and CHANGELOG don't mention dicts/, .ktd / .ktm, Select
+  switching or pitch / frequency; the version is still 1.2.0; the SD zip and test build carry dict.bin only.
+
+Not checkable in the code:
+- Game audio sometimes silent after a lookup closes (owner, 2026-11-01): see the Status note; not fixed.
+- The laptop's copy of `tools/` may be behind (build_dict.py, yomitan.py changed in 85a4ed7): ask where it is.
+- On the console still to try on 85a4ed7: a normal-memory game (the memory patch with the VFP save and the new
+  branch check never ran: BIS DX is a large-memory game, "memory left as it is"), Y / A after L/R, Select early in a
+  lookup, saving from DOJG (definition), a long entry cut short.
+
+No longer an issue (the notes below say otherwise):
+- RE Revelations' slow box search (148-158 ms median, 2026-10-27): probably gone (box search sped up since), but the
+  log has only two fast-mode RE reads after that (21 and 14 ms, no box found): too few to be sure; recheck if it's played.
+- socInit with 128 KB / in the lent block, and a card upload with little free memory: confirmed on the console
+  (2026-11-07 / 11-08; Make Anki cards worked with 86 KB free).
+- Every "alpha-only diagnostic, remove before `test`": removed 2026-11-09; none of DiagWatch, KT_ALPHA_DIAG,
+  HeapReport, heap_walk, SpotterMemFail, KT_STUB is in the code.
+- "Get them from my PC" holding the whole list in memory: streamed since 2026-11-08 (`netPostToSink`).
+- Fixed storage for the dictionary caches: done (`MemoArena`). Whether Select changes the searched dictionary: yes
+  (owner). How long a switch takes: ~100 ms. A long session and saving words on the .ktd build: done many times.
+  "Switching dictionaries on the console" (ideas list): built.
+- Branches: `alpha-10mib` and `alpha-bisdx-crash` (and memshare, speed3, symb12) have been deleted by the owner, so
+  the notes that point to them are history only. Still on GitHub: bootlog, freq, heap, mem-fix, release-1.1.0
+  (superseded), speed2, symbolize, ui-overhaul, ui-speed.
+
+Owner decisions pending: what the release ships (dict.bin, .ktd, both: +57 MB); one release tag per version;
+saying so when one screen of a both-screens read fails; splitting NHK's "聞く，聴く" terms; every core on each line;
+the default reading mode for games with no area (the code's default is the spotter); an easier dictionary builder or
+prebuilt dictionaries; a workflow diagram in the README.
+
+## Status (history, newest last; started 2026-10-29)
 
 - `main` = **1.1.0**, released 2026-10-29 (merge of `test`, confirmed by the owner on hardware). `test` is
   the same; new work starts there again. CHANGELOG.md / UPDATING.md are the user-facing record; what went
@@ -618,5 +682,4 @@ works on the code.
   must do more than replace the plugin; the owner reviews them before the merge to main. The old
   `release-1.1.0` branch (drafted on items 1-2 only) is superseded and can be deleted.
 - Ideas the owner was offered but hasn't decided on: an easier dictionary builder or prebuilt
-  dictionaries in releases; switching dictionaries on the console; a workflow diagram in the
-  README.
+  dictionaries in releases; a workflow diagram in the README. (Switching dictionaries on the console: built.)
