@@ -67,6 +67,8 @@ public:
     void markSaved(const std::string &tag = "");
     // The selected word was saved in this lookup: its tag (the Save button then reads Undo).
     const std::string *savedTag() const;
+    // the spellings the save shown now was made with (made known by it), or null
+    const std::vector<std::string> *savedForms() const;
     void unmarkSaved();                           // takes the selection's save back
     bool anySaved() const { return !saved_.empty(); }
     // The spellings the selected word is known under (for marking it known by hand); empty if
@@ -157,7 +159,9 @@ private:
     void drawTextPanel(Canvas &c, Panel p);
     void drawEntryPanel(Canvas &c, Panel p, bool bandShaded);
     void drawButtons(Canvas &c);
-    struct Saved { int block; size_t byte, len; std::string tag; };
+    // a save is of one match (L/R) of one dictionary (Select) at one place in the text
+    struct Saved { int block; size_t byte, len; int dict; uint32_t entryId; std::string tag; std::vector<std::string> forms; };
+    const Saved *savedHere() const;
     std::vector<Saved> saved_;
     std::string status_;
     int dictIndex_ = 0, dictCount_ = 1;

@@ -12,7 +12,6 @@ class SystemFont : public kt::GlyphSource {
 public:
     SystemFont();
     bool ok() const { return ok_; }
-    std::string describe() const;  // for the log
     int cellWidth() const override { return cellW_; }
     int cellHeight() const override { return cellH_; }
     bool metrics(uint32_t cp, kt::GlyphInfo &info) override;

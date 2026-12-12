@@ -142,12 +142,6 @@ public:
                 std::vector<std::pair<uint32_t, std::string>> &out);
 
     uint32_t posMask(uint32_t entryId);
-    // How full the recent-answer caches are (for the read log: they hold on to memory between reads).
-    void cacheCounts(size_t &exact, size_t &prefix, size_t &mask) const {
-        exact = exactMemo_.size();
-        prefix = prefixMemo_.size();
-        mask = maskMemo_.size();
-    }
     // withSenses: the plain sense lines too (for saving the word; from a version 3 file they're worked out from
     // the display runs).
     bool entry(uint32_t entryId, Entry &out, bool withSenses = true);
@@ -199,16 +193,6 @@ private:
     void dropMask();
     std::string_view memoKey(MemoArena &a, const std::string &key);  // key's bytes copied into a
 public:
-    // How the caches' blocks are used (for tests / the log): high-water marks and pieces that didn't fit.
-    // [0] exact, [1] prefix, [2] mask
-    void memoArenaStats(size_t peakBytes[3], size_t capBytes[3], size_t overflows[3]) const {
-        const MemoArena *a[3] = {&exactArena_, &prefixArena_, &maskArena_};
-        for (int i = 0; i < 3; i++) {
-            peakBytes[i] = a[i]->peak;
-            capBytes[i] = a[i]->cap;
-            overflows[i] = a[i]->overflow;
-        }
-    }
     ~Dictionary();
 private:
     // version 2: every fenceStep_-th key in memory (fencePool_ from fenceAt_[i] to fenceAt_[i + 1])

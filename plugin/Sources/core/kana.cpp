@@ -33,12 +33,6 @@ void utf8Append(std::string &out, uint32_t cp) {
     }
 }
 
-std::vector<uint32_t> utf8Decode(const std::string &s) {
-    std::vector<uint32_t> v;
-    for (size_t i = 0; i < s.size();) v.push_back(utf8Next(s, i));
-    return v;
-}
-
 size_t utf8Length(const std::string &s) {
     size_t n = 0;
     for (unsigned char c : s) if ((c & 0xC0) != 0x80) n++;

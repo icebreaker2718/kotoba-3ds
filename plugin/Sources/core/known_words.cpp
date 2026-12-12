@@ -101,6 +101,8 @@ bool KnownWords::openFile(Reader *r, size_t blockBytes) {
             lineStart = off + (uint32_t)s;
         }
         carry.append(chunk.data() + s, n - s);
+        // a line longer than any block may be means it isn't a word list: refused before it fills the memory
+        if (carry.size() > kMaxBlockBytes) { clear(); return false; }
         off += n;
     }
     if (!carry.empty()) line(carry.data(), carry.size(), lineStart);

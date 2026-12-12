@@ -349,13 +349,25 @@ def run_known(cfg, args):
     return 0
 
 
-def setup_anki(cfg):
+def save_anki_fields(path, fields):
+    """Writes anki.fields into config.json, leaving the rest of the file as the user has it."""
+    with open(path, encoding="utf-8") as f:
+        raw = json.load(f)
+    raw.setdefault("anki", {})["fields"] = dict(fields)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(raw, f, ensure_ascii=False, indent=2)
+
+
+def setup_anki(cfg, config_path):
     a = cfg["anki"]
+    if a["note_type"] == "Kotoba3DS" and set(a["fields"]) != set(KOTOBA_FIELDS):
+        # the note type this tool makes has its own fields: the defaults (Lapis's) would leave every card empty
+        a["fields"] = dict(KOTOBA_FIELDS)
+        save_anki_fields(config_path, KOTOBA_FIELDS)
+        print("Set anki.fields in config.json to the Kotoba3DS note type's fields.")
     fields = list(a["fields"].keys())
     if a["note_type"] not in anki(cfg, "modelNames"):
         if a["note_type"] == "Kotoba3DS":
-            fields = list(KOTOBA_FIELDS)
-            a["fields"] = dict(KOTOBA_FIELDS)
             anki(cfg, "createModel", modelName="Kotoba3DS", inOrderFields=fields, css=NOTE_CSS,
                  isCloze=False, cardTemplates=[{"Name": "Recognition", "Front": NOTE_FRONT, "Back": NOTE_BACK}])
             print('Created note type "Kotoba3DS".')
@@ -891,7 +903,7 @@ def main():
         cfg["ocr"]["engine"] = "none"
     try:
         if args.command == "setup":
-            setup_anki(cfg)
+            setup_anki(cfg, args.config)
             return 0
         if args.command == "known":
             return run_known(cfg, args)

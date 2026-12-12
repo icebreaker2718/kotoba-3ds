@@ -49,15 +49,14 @@ public:
     void clear(int left, int width);  // rows start at x = left, at most width wide
 
     // A row of spans side by side, no wrapping (the headword line); spans are added with add().
-    void beginRow(int height, int size);
+    void beginRow(int height);
     void add(const char *text, size_t len, int size, Color c, uint8_t deco = 0);
     // Starts a new row at the left edge when w more pixels don't fit on the row being built (a row from beginRow).
     void fitOrWrap(int w, int height);
-    int x() const { return x_; }
     bool atRowStart() const { return !open_ || x_ <= rowStartX_; }
     void endRow();
     // Text wrapped to the width, one row per line, in one size and colour.
-    void addWrapped(const char *text, size_t len, int size, int rowHeight, Color c);
+    void addWrapped(const char *text, size_t len, int size, Color c);
     // The entry: the dictionary writes its display runs into the pool (Dictionary::display), they're laid out.
     // False if the entry can't be read (nothing added) or didn't fit (truncated() then).
     bool addEntry(Dictionary &d, uint32_t entryId);
@@ -69,7 +68,6 @@ public:
     const Span &span(int i) const { return spans_[i]; }
     const char *text(const Span &s) const { return pool_ + s.off; }
     bool truncated() const { return truncated_; }
-    bool ready() const { return pool_ != nullptr; }
     uint32_t poolUsed() const { return poolUsed_; }
 
 private:

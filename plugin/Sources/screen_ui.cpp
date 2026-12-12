@@ -30,11 +30,6 @@ SystemFont::SystemFont() {
     ok_ = cellW_ > 0 && cellH_ > 0 && perRow_ > 0 && perSheet_ > 0 && (sheetW_ & 7) == 0;
 }
 
-std::string SystemFont::describe() const {
-    return Utils::Format("font %s: cell %dx%d, format %d, sheet %dx%d, %d per sheet", ok_ ? "ok" : "unusable", cellW_,
-                         cellH_, fmt_, sheetW_, sheetH_, perSheet_);
-}
-
 int SystemFont::glyphIndex(uint32_t cp) {
     FINF_s *finf = fontGetInfo(nullptr);
     int idx = fontGlyphIndexFromCodePoint(nullptr, cp);

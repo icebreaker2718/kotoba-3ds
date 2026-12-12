@@ -508,6 +508,24 @@ int main(int argc, char **argv) {
                   std::find(other.begin(), other.end(), r->surface) != other.end(),
               "the forms follow the match on screen: " + (other.empty() ? std::string() : other[0]));
     }
+    {   // a save belongs to its match: L/R to another match can save that one; undo gives back the saved spellings
+        LookupView v(dict, tr);
+        v.setText({"今日は"});
+        const std::vector<std::string> first = v.selectedForms();
+        v.markSaved("line one");
+        const bool here = v.savedTag() && *v.savedTag() == "line one";
+        v.page(1);
+        const bool otherFree = !v.savedTag();
+        v.page(-1);
+        const std::vector<std::string> *forms = v.savedForms();
+        const bool same = forms && *forms == first;
+        v.setDictionaryPlace(1, 2);  // as after Select: another dictionary's match at the same place
+        const bool otherDict = !v.savedTag();
+        v.setDictionaryPlace(0, 2);
+        v.unmarkSaved();
+        check(here && otherFree && same && otherDict && !v.savedTag() && !v.anySaved(),
+              "saves are per match and dictionary; undo uses the spellings saved");
+    }
     {   // another dictionary open (Select): known words wait for the first one to come back
         KnownWords kw;
         const char list[] = "天気\n";

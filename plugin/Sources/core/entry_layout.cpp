@@ -149,7 +149,7 @@ void EntryLayout::closeRow() {
         else maxSize = std::max<int>(maxSize, s.kind == K_CHIP ? kChip + 3 : s.size);
     }
     if (!maxSize) maxSize = kText;
-    const int content = rowFixedHeight_ ? rowFixedHeight_ : maxSize + (maxSize >= kText ? 5 : 5);
+    const int content = rowFixedHeight_ ? rowFixedHeight_ : maxSize + 5;
     const int top = ruby ? kRuby + kRubyGap : 0;
     for (uint32_t i = rowFirst_; i < spanCount_; i++) {
         Span &s = spans_[i];
@@ -164,8 +164,7 @@ void EntryLayout::closeRow() {
     r.height = (int16_t)(top + content);
 }
 
-void EntryLayout::beginRow(int height, int size) {
-    (void)size;
+void EntryLayout::beginRow(int height) {
     openRow(left_);
     rowFixedHeight_ = height;
 }
@@ -195,7 +194,7 @@ void EntryLayout::add(const char *text, size_t len, int size, Color c, uint8_t d
 
 void EntryLayout::endRow() { closeRow(); }
 
-void EntryLayout::addWrapped(const char *text, size_t len, int size, int rowHeight, Color c) {
+void EntryLayout::addWrapped(const char *text, size_t len, int size, Color c) {
     const uint32_t off = copy(text, len);
     if (off == ~0u) return;
     openRow(left_);
@@ -204,7 +203,6 @@ void EntryLayout::addWrapped(const char *text, size_t len, int size, int rowHeig
     placeText(off, len, size, c);
     // each row of it the same height
     if (open_) closeRow();
-    (void)rowHeight;
 }
 
 // Text from the pool, broken into pieces that can start a row (a word of English, a Japanese character, never
@@ -217,7 +215,6 @@ void EntryLayout::placeText(uint32_t off, size_t len, int size, uint8_t color) {
         const size_t start = i;
         size_t j = i;
         uint32_t cp = next(t, len, j);
-        const uint32_t first = cp;
         int w = tr_.advance(cp, size);
         const bool space = cp == ' ';
         // a row may start after a space, or between Japanese characters (not before closing punctuation, not
@@ -241,7 +238,6 @@ void EntryLayout::placeText(uint32_t off, size_t len, int size, uint8_t color) {
                 j = k;
             }
         }
-        (void)first;
         prev_ = space ? ' ' : cp;
         i = j;
         if (!open_) openRow(hangX_);

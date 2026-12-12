@@ -21,23 +21,16 @@
 namespace kt {
 
 #ifdef __3DS__
-static u32 *g_socBuf = nullptr;  // the reserved block (netReserve), or allocated by netStart and freed by netStop
+static u32 *g_socBuf = nullptr;  // taken by netStart when nothing is lent, freed by netStop
 static u32 g_socSize = 0;
 static bool g_socUp = false;
-static bool g_socReserved = false;  // g_socBuf is netReserve's: kept for the whole session
 static u32 *g_lentBuf = nullptr;     // netLend's memory, page-aligned
 static u32 g_lentSize = 0;
 static bool g_socLent = false;       // the running service is in the lent memory
 static u32 g_curSize = 0;            // the running service's buffer
-// Largest first. After a long session the plugin's heap is in pieces: ~1 MB free but no single
-// 512 KB page-aligned block, which made every "Make Anki cards" fail until the game restarted.
-// One connection at a time needs far less than 512 KB, so smaller blocks are tried before giving up.
-// Only when the reserved block (netReserve) couldn't be had at game start.
+// Largest first: the heap may have no single 512 KB page-aligned piece left, and one connection at a time works
+// with far less.
 static const u32 kSocBufSizes[] = {0x80000, 0x40000, 0x20000};
-// After a read, the model and the reader's buffers leave ~600 KB of the plugin's heap; a 512 KB block taken then
-// left too little to send a card (owner, 2026-11-03: the 16 KB reply buffer failed, the plugin aborted). So a
-// 128 KB block is taken at game start, while the heap is still in one piece, and kept for the whole session.
-static const u32 kSocReserveBytes = 0x20000;
 static int closeSock(int s) { return closesocket(s); }
 #else
 static int closeSock(int s) { return close(s); }
@@ -81,31 +74,9 @@ bool netInLentMemory() {
 uint32_t netBufferSize() {
 #ifdef __3DS__
     if (g_socUp) return g_curSize;
-    if (g_lentBuf) return g_lentSize;
-    return g_socReserved ? g_socSize : 0;
+    return g_lentBuf ? g_lentSize : 0;
 #else
     return 0;
-#endif
-}
-
-bool netReserve() {
-#ifdef __3DS__
-    if (g_socReserved) return true;
-    if (g_socUp || g_socBuf) return false;
-    if (!(g_socBuf = (u32 *)memalign(0x1000, kSocReserveBytes))) return false;
-    g_socSize = kSocReserveBytes;
-    g_socReserved = true;
-    return true;
-#else
-    return false;
-#endif
-}
-
-bool netReserved() {
-#ifdef __3DS__
-    return g_socReserved;
-#else
-    return false;
 #endif
 }
 
@@ -141,7 +112,7 @@ bool netStart(std::string &error) {
         else
             snprintf(msg, sizeof(msg), "network unavailable in this game (socInit %08lX)", (unsigned long)r);
         error = msg;
-        if (!g_socReserved && !g_socLent) {
+        if (!g_socLent) {
             free(g_socBuf);
             g_socBuf = nullptr;
             g_socSize = 0;
@@ -161,7 +132,7 @@ void netStop() {
     if (g_socUp) {
         socExit();
         g_socUp = false;
-        if (!g_socReserved && !g_socLent) {  // a block of the moment goes back (reserved / lent memory stays)
+        if (!g_socLent) {  // a block of the moment goes back (lent memory stays)
             free(g_socBuf);
             g_socBuf = nullptr;
             g_socSize = 0;
@@ -381,11 +352,6 @@ static bool readReplyTo(int s, int timeoutMs, ReplySink &sink, std::string &erro
     return true;
 }
 
-int netConnect(const std::string &host, int port, int timeoutMs, std::string &error) {
-    return connectTo(host, port, timeoutMs, error);
-}
-void netClose(int s) { if (s >= 0) closeSock(s); }
-bool netWait(int s, bool forRead, int timeoutMs) { return waitFor(s, forRead ? POLLIN : POLLOUT, timeoutMs); }
 
 bool netPing(const std::string &host, int port, int timeoutMs, std::string &error) {
     int s = connectTo(host, port, timeoutMs, error);

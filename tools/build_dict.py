@@ -432,8 +432,6 @@ def load_yomitan(path, freq=None, keep_display=False):
     for n, key in enumerate(order):
         rows = groups[key]
         e = Entry(key if isinstance(key, int) else 10_000_000 + n)
-        star = any("\u2605" in r[2] for r in rows)
-        best_score = max(r[4] for r in rows)
         # forms
         for expr, reading, def_tags, rules, score, glossary, term_tags in rows:
             codes = _yomi_form_codes(def_tags)
@@ -452,22 +450,30 @@ def load_yomitan(path, freq=None, keep_display=False):
         main = max(content_rows, key=lambda r: len(json.dumps(r[5], ensure_ascii=False)))
         glossary, rules = main[5], main[3]
         rule_codes = rules.split()
-        if not yomitan.is_jitendex_like(glossary):
+        jitendex = yomitan.is_jitendex_like(glossary)
+        if not jitendex:
             # every row's rules (one row may say vs or v5 while the longest says nothing): what deinflection follows
             for r in content_rows:
                 rule_codes += [c for c in r[3].split() if c not in rule_codes]
         if keep_display:
-            if yomitan.is_jitendex_like(glossary):
-                e.paras = yomitan.display_paragraphs(glossary)
-            else:  # every definition row, its tags as chips
+            e.paras = yomitan.display_paragraphs(glossary) if jitendex else []
+            if not e.paras:  # every definition row, its tags as chips (also Jitendex-like markup without its groups)
                 e.paras = yomitan.rows_paragraphs([(r[2], r[5]) for r in content_rows], tags, sty)
-        if yomitan.is_jitendex_like(glossary):
+        if jitendex:
             e.senses = yomitan.jitendex_senses(glossary)
             if e.senses and rule_codes and not pos_mask(c for s in e.senses for c in s[0]):
                 p0, m0, g0 = e.senses[0]  # word class only known from the rules field
                 e.senses[0] = (p0 + rule_codes, m0, g0)
-        else:
-            lines = yomitan.plain_lines(glossary)
+        if jitendex and not e.senses:
+            # senses with only an explanation or a note, no gloss: those, rather than no entry at all
+            notes = [yomitan.text_of(x).strip() for x in yomitan.find_all(
+                yomitan._items(glossary), lambda x: yomitan._data(x, "content") in ("sense-note-content", "info-gloss-content"))]
+            notes = [x for x in notes if x]
+            if notes:
+                e.senses = [(rule_codes, [], ["(" + "; ".join(notes) + ")"])]
+        if not e.senses and not jitendex:
+            # plain text: every row's lines (the longest row alone may be only a picture)
+            lines = [l for r in content_rows for l in yomitan.plain_lines(r[5])][:14]
             if lines:
                 e.senses = [(rule_codes, [], [lines[0]])] + [([], [], [l]) for l in lines[1:]]
         if not e.senses:

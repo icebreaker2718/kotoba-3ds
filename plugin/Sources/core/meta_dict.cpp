@@ -40,7 +40,7 @@ bool MetaFile::open(Reader *r, std::string &error) {
     const uint32_t groups = rd32(h + 40), groupOff = rd32(h + 44);
     largestGroup_ = rd32(h + 48);
     keyLen_ = titleOff - keyOff_;
-    const bool sane = blockSize_ == 4096 && groupStep_ > 0 && groups == (blocks_ + groupStep_ - 1) / groupStep_ &&
+    const bool sane = blockSize_ == 4096 && groupStep_ > 0 && groups == ((uint64_t)blocks_ + groupStep_ - 1) / groupStep_ &&
                       (uint64_t)dataOff_ + (uint64_t)blocks_ * blockSize_ <= keyOff_ && keyOff_ <= titleOff &&
                       titleOff < groupOff && groupOff + groups * 4ull <= size && largestGroup_ <= 64 * 1024;
     if (!sane) {

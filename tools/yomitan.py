@@ -521,24 +521,45 @@ def _matches_compound(c, node):
 def _css_rules(css):
     """-> [(selectors, declarations)] of the rules that apply on a screen: top-level ones and those inside
     @media screen / all (nested); other at-rules (@media print, (prefers-color-scheme ...), @supports, @font-face,
-    @keyframes ...) are left out whole, braces counted, so their inner rules don't leak out as unconditional ones."""
+    @keyframes ...) are left out whole. Quoted strings (content: "}") don't count as braces."""
     out = []
+
+    def skip_string(i):  # css[i] is a quote: the index after its closing quote
+        q, i = css[i], i + 1
+        while i < len(css) and css[i] != q:
+            i += 2 if css[i] == "\\" else 1
+        return i + 1
+
+    def find(ch, i, end):  # the next ch outside quotes, or -1
+        while i < end:
+            if css[i] in "\"'":
+                i = skip_string(i)
+            elif css[i] == ch:
+                return i
+            else:
+                i += 1
+        return -1
 
     def block_end(i):  # css[i] == "{": the index of its matching "}" (or the end)
         depth = 0
-        for j in range(i, len(css)):
-            if css[j] == "{":
+        while i < len(css):
+            c = css[i]
+            if c in "\"'":
+                i = skip_string(i)
+                continue
+            if c == "{":
                 depth += 1
-            elif css[j] == "}":
+            elif c == "}":
                 depth -= 1
                 if depth == 0:
-                    return j
+                    return i
+            i += 1
         return len(css)
 
     def walk(i, end):
         while i < end:
-            b = css.find("{", i, end)
-            semi = css.find(";", i, end)
+            b = find("{", i, end)
+            semi = find(";", i, end)
             prelude_end = b if b != -1 else end
             if semi != -1 and semi < prelude_end and css[i:semi].strip().startswith("@"):
                 i = semi + 1  # @import ...; @charset ...;
@@ -813,7 +834,9 @@ def display_paragraphs(glossary, sty=None):
     """-> [Para]: what the 3DS shows for one entry's glossary. Several definitions of plain text are numbered, as
     Yomitan lists them. sty: the dictionary's stylesheet (Styler; not used for Jitendex's own layout)."""
     if is_jitendex_like(glossary):
-        return jitendex_paragraphs(glossary)
+        paras = jitendex_paragraphs(glossary)
+        if paras:
+            return paras  # else Jitendex's markers without its sense groups: laid out like any other dictionary
     items = _items(glossary)
     if len(items) > 1 and all(isinstance(i, str) and "\n" not in i for i in items):
         out = []

@@ -11,6 +11,8 @@
 #include <csvc.h>  // Luma's extra system calls (cache maintenance for the memory patches)
 
 #include <algorithm>
+#include <deque>
+#include <iterator>
 #include <cstdint>
 #include <cstring>
 #include <ctime>
@@ -91,7 +93,10 @@ static bool ReadWholeFile(const std::string &path, std::string &out, u32 maxByte
     File f;
     if (File::Open(f, path, File::READ) != File::SUCCESS) return false;
     u64 sz = f.GetSize();
-    if (sz > maxBytes) sz = maxBytes;
+    if (sz > maxBytes) {  // a part of it is no use to anyone who writes it back
+        f.Close();
+        return false;
+    }
     out.assign((size_t)sz, '\0');
     bool ok = sz == 0 || f.Read(&out[0], (u32)sz) == File::SUCCESS;
     f.Close();
@@ -243,6 +248,22 @@ private:
     bool open_ = false;
 };
 
+// Adds lines at the end of a file, on a line of their own even when the file's last line has no '\n' (a list
+// edited by hand), and on the card before it returns.
+static bool AppendLines(const char *path, const std::string &lines) {
+    std::string text = lines;
+    {
+        SdReader r;
+        char last = '\n';
+        if (r.open(path) && r.size() > 0 && r.read(r.size() - 1, &last, 1) && last != '\n') text.insert(0, "\n");
+    }
+    File f;
+    if (File::Open(f, path, File::WRITE | File::CREATE | File::APPEND | File::SYNC) != File::SUCCESS) return false;
+    const bool ok = f.Write(text.data(), text.size()) == File::SUCCESS;
+    f.Close();
+    return ok;
+}
+
 static SdReader *g_readerPtr = nullptr;
 static kt::Dictionary *g_dictPtr = nullptr;
 static std::string *g_dictErrorPtr = nullptr;
@@ -298,6 +319,7 @@ static bool OpenDict() {
             return true;
         }
         if (firstError.empty()) firstError = "dicts/" + g_dictFiles[i] + ": " + error;
+        g_dictFiles.erase(g_dictFiles.begin() + i--);  // not counted, not tried again by Select
     }
     g_dictHome = g_dictNow = -1;
     if (!g_reader.open(kDictPath)) {
@@ -361,16 +383,25 @@ static void NextDictionary(kt::LookupView &v) {
     if (g_dictNow == g_dictHome) v.splitAll();
     const int from = g_dictNow, n = (int)g_dictFiles.size();
     std::string error, failed;
+    std::vector<int> bad;
     for (int k = 1; k < n; k++) {
         const int i = (from + k) % n;
         if (OpenDictFile(i, error)) break;
         if (failed.empty()) failed = g_dictFiles[i] + ": " + error;
+        bad.push_back(i);
     }
     if (g_dictNow == from || !g_dict.isOpen()) {  // none other opened (OpenDictFile closed the one open): back to it
         if (!OpenDictFile(from, error)) {
             LogOcr("dictionary: couldn't open " + g_dictFiles[from] + " again: " + error);
             g_dictHome = g_dictNow = -1;
         }
+    }
+    // files that don't open leave the list (and the count shown), so Select doesn't try them each time
+    std::sort(bad.rbegin(), bad.rend());
+    for (int b : bad) {
+        g_dictFiles.erase(g_dictFiles.begin() + b);
+        if (g_dictHome > b) g_dictHome--;
+        if (g_dictNow > b) g_dictNow--;
     }
     const u64 ms = osGetTime() - t0;
     LogOcr(Utils::Format("dictionary: Select -> dicts/%s (%s) in %lu ms, heap free %lu KB%s",
@@ -418,9 +449,23 @@ static char g_logHeld[2048];
 static size_t g_logHeldLen = 0;
 static bool g_logHold = false;
 
+static const char *kOcrLogPath = "/3ds/kotoba3ds/ocr_log.txt", *kOcrLogOldPath = "/3ds/kotoba3ds/ocr_log.old.txt";
+
+// At game start: a log past 512 KB becomes ocr_log.old.txt (the one before it goes), so the card keeps at most
+// about 1 MB of it.
+static void RotateLog() {
+    File f;
+    if (File::Open(f, kOcrLogPath, File::READ) != File::SUCCESS) return;
+    const u64 size = f.GetSize();
+    f.Close();
+    if (size <= 512 * 1024) return;
+    File::Remove(kOcrLogOldPath);
+    File::Rename(kOcrLogPath, kOcrLogOldPath);
+}
+
 static void WriteLog(const char *text, size_t len) {
     File f;
-    if (File::Open(f, "/3ds/kotoba3ds/ocr_log.txt", File::WRITE | File::CREATE | File::APPEND) == File::SUCCESS) {
+    if (File::Open(f, kOcrLogPath, File::WRITE | File::CREATE | File::APPEND) == File::SUCCESS) {
         f.Write(text, len);
         f.Close();
     }
@@ -803,30 +848,6 @@ static void SplitTabs(const std::string &line, std::vector<std::string> &cols) {
     }
 }
 
-// mined.tsv's lines (the header and comments too, in order): the newest, up to kSavedLinesMax bytes of them (more
-// wouldn't fit in the plugin's memory; nothing is lost: RewriteMined keeps every line it isn't told to drop).
-// *first: how many older lines were left out, i.e. the index in the file of lines[0].
-static const size_t kSavedLinesMax = 256 * 1024;
-static std::vector<std::string> SavedLines(size_t *first = nullptr) {
-    size_t count = 0, from = 0;
-    {   // which lines: the sizes first
-        std::vector<u32> sizes;
-        ForEachLine(kLogPath, [&](const std::string &l) { sizes.push_back((u32)l.size() + 1); return true; });
-        count = from = sizes.size();
-        size_t bytes = 0;
-        while (from > 0 && bytes + sizes[from - 1] <= kSavedLinesMax) bytes += sizes[--from];
-    }
-    std::vector<std::string> lines;
-    lines.reserve(count - from);
-    size_t i = 0;
-    ForEachLine(kLogPath, [&](const std::string &l) {
-        if (i++ >= from) lines.push_back(l);
-        return true;
-    });
-    if (first) *first = from;
-    return lines;
-}
-
 // mined.tsv written again through mined.tsv.tmp, line by line: keep(index, line) says which lines stay (index
 // counted as SavedLines counts them, from the file's first line). Lines it isn't asked about all stay.
 template <typename F>
@@ -892,20 +913,15 @@ static std::vector<std::string> *g_markedPtr = nullptr;  // marked.txt's words
 #define g_marked Leaky(g_markedPtr)
 
 static std::vector<std::string> FileLines(const char *path) {
-    std::string data;
-    ReadWholeFile(path, data);
     std::vector<std::string> lines;
-    for (size_t s = 0; s < data.size();) {
-        size_t e = data.find('\n', s);
-        if (e == std::string::npos) e = data.size();
-        std::string l = data.substr(s, e - s);
-        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
+    ForEachLine(path, [&](const std::string &line) {
+        std::string l = line;
+        while (!l.empty() && l.back() == ' ') l.pop_back();
         if (!l.empty() && l[0] != '#') lines.push_back(l);
-        s = e + 1;
-    }
+        return true;
+    });
     return lines;
 }
-static const u32 kKnownMax = 1024 * 1024;  // (unused since the list is written to the card as it comes)
 static const char *kKnownTmpPath = "/3ds/kotoba3ds/known.tmp";
 
 // "Get them from my PC": the PC's answer ("KNOWN1\n" + the list) written to known.tmp as it arrives, through a
@@ -1025,14 +1041,18 @@ static void MarkKnown(kt::LookupView &v) {
     for (const std::string &f : forms)
         marked = marked || std::find(g_marked.begin(), g_marked.end(), f) != g_marked.end();
     if (marked) {  // Y again: unmark
-        for (const std::string &f : forms) {
-            auto it = std::find(g_marked.begin(), g_marked.end(), f);
-            if (it != g_marked.end()) g_marked.erase(it);
-            if (!SavedAny({f})) g_known.remove(f);  // a saved word stays known (green)
-        }
+        std::vector<std::string> rest;
+        for (const std::string &w : g_marked)
+            if (std::find(forms.begin(), forms.end(), w) == forms.end()) rest.push_back(w);
         std::string out = "# Kotoba3DS: words marked known with Y (one per line)\n";
-        for (const std::string &w : g_marked) out += w + "\n";
-        WriteWholeFile(kMarkedPath, out);
+        for (const std::string &w : rest) out += w + "\n";
+        if (!WriteWholeFile(kMarkedPath, out)) {
+            v.setStatus(std::string("Could not write ") + kMarkedPath, kWarn);
+            return;
+        }
+        g_marked.swap(rest);
+        for (const std::string &f : forms)
+            if (!SavedAny({f})) g_known.remove(f);  // a saved word stays known (green)
         v.refreshKnown();
         v.setStatus(word + " is no longer marked known.", kGreyInk);
         return;
@@ -1043,15 +1063,13 @@ static void MarkKnown(kt::LookupView &v) {
             return;
         }
     std::string add = File::Exists(kMarkedPath) == 1 ? "" : "# Kotoba3DS: words marked known with Y (one per line)\n";
-    for (const std::string &f : forms) {
-        add += f + "\n";
-        g_marked.push_back(f);
-        g_known.add(f);
-    }
-    File f;
-    bool ok = File::Open(f, kMarkedPath, File::WRITE | File::CREATE | File::APPEND) == File::SUCCESS &&
-              f.Write(add.data(), add.size()) == File::SUCCESS;
-    f.Close();
+    for (const std::string &f : forms) add += f + "\n";
+    const bool ok = AppendLines(kMarkedPath, add);
+    if (ok)
+        for (const std::string &f : forms) {
+            g_marked.push_back(f);
+            g_known.add(f);
+        }
     v.refreshKnown();
     v.setStatus(ok ? "Marked " + word + " known (Y again to undo)." : std::string("Could not write ") + kMarkedPath,
                 ok ? kGood : kWarn);
@@ -1068,7 +1086,7 @@ static bool g_shotKept = false;  // Start in the lookup: keep its screenshot eve
 
 struct ShotJob {
     char path[96];
-    bool top, bottom, ok, started;
+    bool top, bottom, ok;
     u32 ms, bytes;
     Picture pic[2];  // handed over by the lookup: freed when written
     File *file;
@@ -1088,8 +1106,11 @@ static void WriteShot(void *) {
     const u32 W = top ? 400 : 320, H = top && bottom ? 480 : 240;
     const size_t kBuf = 16 * 1024;
     uint8_t *buf = (uint8_t *)malloc(kBuf);
+    // written under another name and renamed when whole: never a cut-off picture under the name mined.tsv uses
+    char part[sizeof(j.path) + 8];
+    snprintf(part, sizeof(part), "%s.part", j.path);
     File f;
-    j.ok = buf && File::Open(f, j.path, File::WRITE | File::CREATE | File::TRUNCATE) == File::SUCCESS;
+    j.ok = buf && File::Open(f, part, File::WRITE | File::CREATE | File::TRUNCATE) == File::SUCCESS;
     if (j.ok) {
         j.file = &f;
         kt::QoiEncoder q(W, H, ShotSink, nullptr, buf, kBuf);
@@ -1106,23 +1127,26 @@ static void WriteShot(void *) {
         }
         j.ok = q.finish();
         f.Close();
+        if (j.ok) {
+            File::Remove(j.path);
+            j.ok = File::Rename(part, j.path) == File::SUCCESS;
+        }
+        if (!j.ok) File::Remove(part);
     }
     free(buf);
     for (Picture &p : j.pic) ReleasePicture(p);
     j.ms = (u32)(osGetTime() - t0);
 }
 
-// Waits for the screenshot being written (if any).
 static bool g_shotDeferred = false;  // a screenshot to write once the console is awake again
 static void StartScreenshotThread();
 
-// After a screenshot's write (on its thread or not): a half-written file is no use to anyone.
 static void ShotDone(u64 waitedMs) {
-    if (!g_shotJob.ok) File::Remove(g_shotJob.path);
     LogOcr(Utils::Format("screenshot %s: %lu KB in %lu ms (waited %lu ms for it)", g_shotJob.ok ? "written" : "FAILED",
                          (unsigned long)(g_shotJob.bytes / 1024), (unsigned long)g_shotJob.ms, (unsigned long)waitedMs));
 }
 
+// Waits for the screenshot being written (if any).
 static void FinishScreenshot() {
     if (g_shotDeferred) {  // still waiting for the console to wake: written now
         g_shotDeferred = false;
@@ -1158,7 +1182,6 @@ static void WriteScreenshotLater() {
     }
     FinishScreenshot();
     ShotJob &j = g_shotJob;
-    j.started = false;
     snprintf(j.path, sizeof(j.path), "%s/%s", kShotDir, g_lookupShot.c_str());
     j.top = top;
     j.bottom = bottom;
@@ -1180,7 +1203,6 @@ static void WriteScreenshotLater() {
 }
 
 static void StartScreenshotThread() {
-    g_shotJob.started = true;
     g_shotThread = threadCreate(WriteShot, nullptr, 32 * 1024, 0x3F, -2, false);
     if (!g_shotThread) {  // no thread: now, then
         WriteShot(nullptr);
@@ -1310,7 +1332,8 @@ static void UndoSave(kt::LookupView &v, const std::string line) {
         index++;
         return true;
     });
-    std::vector<std::string> forms = v.selectedForms();
+    const std::vector<std::string> *savedForms = v.savedForms();  // what that save made known
+    std::vector<std::string> forms = savedForms ? *savedForms : v.selectedForms();
     std::vector<char> still(forms.size(), 0);  // each spelling: still a saved word's
     std::vector<std::string> cols;
     int n = 0;
@@ -1512,10 +1535,14 @@ static void LoadAreas() {
     }
 }
 
-static void SaveAreas() {
+static bool SaveAreas() {
     const std::string tid = TitleIdHex();
     std::string all, out;
-    ReadWholeFile(kAreasPath, all, 64 * 1024);
+    // other games' areas are in it: written again only when it was read whole (missing is fine)
+    if (File::Exists(kAreasPath) == 1 && !ReadWholeFile(kAreasPath, all, 64 * 1024)) {
+        LogOcr("areas: couldn't read areas.txt, nothing saved");
+        return false;
+    }
     size_t p = 0;
     while (p < all.size()) {  // other games' lines stay
         size_t e = all.find('\n', p);
@@ -1528,7 +1555,7 @@ static void SaveAreas() {
         if (g_area[i].set)
             out += Utils::Format("%s %s %u %u %u %u\n", tid.c_str(), i ? "touch" : "top", g_area[i].x, g_area[i].y,
                                  g_area[i].w, g_area[i].h);
-    WriteWholeFile(kAreasPath, out);
+    return WriteWholeFile(kAreasPath, out);
 }
 
 static std::string AreaSummary() {
@@ -1608,7 +1635,7 @@ static void EditReadArea() {
                     area[i].set = true;
                     g_area[i] = area[i];
                 }
-            SaveAreas();
+            if (!SaveAreas()) Notice("Reading area", std::string("Could not save it: ") + kAreasPath + " couldn't be read or written.");
             return;
         }
         if (down & Key::Y) {
@@ -2161,7 +2188,7 @@ static int SendWordToPc(const std::string &host, int port, const std::string &li
     std::vector<std::string> cols;
     SplitTabs(line, cols);
     cols.resize(10);
-    const std::string &title = cols[1], &shot = cols[5];
+    const std::string title = cols[1], shot = cols[5];
     std::vector<std::string> headers = {"X-Title-Id: " + title, "X-Shot-Name: " + shot};
     std::string reply;
     kt::MemReader body(line + "\n");
@@ -2171,18 +2198,26 @@ static int SendWordToPc(const std::string &host, int port, const std::string &li
         SdReader file;
         std::string compact, r2;
         if (!file.open(std::string(kShotDir) + "/" + shot)) {
-            error = "screenshot " + shot + " is missing";
-            return 0;
+            // gone (the game closed before it was written, or its write failed): the card without a picture,
+            // rather than a word that fails every time
+            cols[5].clear();
+            std::string bare;
+            for (size_t i = 0; i < cols.size(); i++) bare += (i ? "\t" : "") + cols[i];
+            while (!bare.empty() && bare.back() == '\t') bare.pop_back();
+            std::vector<std::string> noShot = {"X-Title-Id: " + title, "X-Shot-Name: "};
+            kt::MemReader body2(bare + "\n");
+            if (!kt::netPost(host, port, "/mine", noShot, body2, 1500, 6000, reply, error)) return 0;
+        } else {
+            if (shot.size() > 4 && shot.compare(shot.size() - 4, 4, ".qoi") == 0) {  // small already: as it is
+                if (!kt::netPost(host, port, "/shot", headers, file, 1500, 10000, r2, error)) return 0;
+            } else {  // an older BMP: sent as RGB565, a third of its size
+                if (!kt::screenshotRGB565(file, compact, error)) return 0;
+                kt::MemReader body2(compact);
+                if (!kt::netPost(host, port, "/shot", headers, body2, 1500, 10000, r2, error)) return 0;
+            }
+            kt::MemReader again(line + "\n");
+            if (!kt::netPost(host, port, "/mine", headers, again, 1500, 6000, reply, error)) return 0;
         }
-        if (shot.size() > 4 && shot.compare(shot.size() - 4, 4, ".qoi") == 0) {  // small already: as it is
-            if (!kt::netPost(host, port, "/shot", headers, file, 1500, 10000, r2, error)) return 0;
-        } else {  // an older BMP: sent as RGB565, a third of its size
-            if (!kt::screenshotRGB565(file, compact, error)) return 0;
-            kt::MemReader body2(compact);
-            if (!kt::netPost(host, port, "/shot", headers, body2, 1500, 10000, r2, error)) return 0;
-        }
-        kt::MemReader again(line + "\n");
-        if (!kt::netPost(host, port, "/mine", headers, again, 1500, 6000, reply, error)) return 0;
     }
     if (reply.compare(0, 2, "OK") != 0) {
         size_t nl = reply.find('\n');
@@ -2201,12 +2236,10 @@ static const char *kCardsHelp =
     "or tools/mine.py can read them from the SD card later.";
 
 static void MakeCards() {
-    size_t first = 0;  // lines[0]'s index in mined.tsv (older lines than these are left alone)
-    std::vector<std::string> lines = SavedLines(&first);
-    std::vector<int> words;
-    for (int i = 0; i < (int)lines.size(); i++)
-        if (lines[i][0] != '#') words.push_back(i);
-    if (words.empty()) {
+    // mined.tsv is read a line at a time, never held whole (it can be bigger than the free memory)
+    unsigned words = 0;
+    ForEachLine(kLogPath, [&](const std::string &l) { words += l[0] != '#'; return true; });
+    if (!words) {
         Notice("Make Anki cards", "No saved words yet.\n\nIn a lookup, A saves the selected word.", kCardsHelp);
         return;
     }
@@ -2230,23 +2263,33 @@ static void MakeCards() {
         return;
     }
     int sent = 0, already = 0, failed = 0;
-    std::string firstError;
-    std::vector<int> done;  // lines that are cards now
-    for (size_t k = 0; k < words.size() && !SleepRequested(); k++) {
-        m.setMessage(Utils::Format("Sending word %u of %u to %s...", (unsigned)(k + 1), (unsigned)words.size(),
-                                   g_server.c_str()));
+    unsigned k = 0;
+    size_t index = 0;
+    std::string firstError, cards;
+    std::vector<size_t> done;  // mined.tsv's lines that are cards now, in file order
+    std::vector<std::string> cols;
+    ForEachLine(kLogPath, [&](const std::string &l) {
+        const size_t i = index++;
+        if (l[0] == '#') return true;
+        if (SleepRequested()) return false;
+        m.setMessage(Utils::Format("Sending word %u of %u to %s...", ++k, words, g_server.c_str()));
         DrawMenu(m);
         std::string e;
-        int r = SendWordToPc(host, port, lines[words[k]], e);
+        const int r = SendWordToPc(host, port, l, e);
         if (r == 1) sent++;
         else if (r == 2) already++;
         else {
             failed++;
             if (firstError.empty()) firstError = e;
-            if (failed >= 3 && sent + already == 0) break;  // the PC isn't taking them: stop trying
+            if (failed >= 3 && sent + already == 0) return false;  // the PC isn't taking them: stop trying
         }
-        if (r) done.push_back(words[k]);
-    }
+        if (r) {
+            done.push_back(i);
+            SplitTabs(l, cols);  // a card now: it stays green as a word with an Anki card
+            if (cols.size() > 2 && !cols[2].empty()) cards += cols[2] + "\n";
+        }
+        return true;
+    });
     kt::netStop();
     std::string result = Utils::Format("%d new card%s", sent, sent == 1 ? "" : "s");
     if (already) result += Utils::Format(", %d already in Anki", already);
@@ -2260,26 +2303,14 @@ static void MakeCards() {
                     " word(s) that are cards now from Saved words? (Their screenshots stay on the SD card.)",
                 {"Remove them", "Keep them"});
     if (c != 0) return;
-    std::string cards;
-    std::vector<std::string> cols;
-    for (int i : done) {  // cards now: they stay green as words with Anki cards
-        SplitTabs(lines[i], cols);
-        if (cols.size() > 2 && !cols[2].empty()) cards += cols[2] + "\n";
-    }
-    if (!RewriteMined([&](size_t i, const std::string &) {
-            return i < first || std::find(done.begin(), done.end(), (int)(i - first)) == done.end();
-        })) {
+    if (!RewriteMined([&](size_t i, const std::string &) { return !std::binary_search(done.begin(), done.end(), i); })) {
         Notice("Make Anki cards", std::string("Could not write ") + kLogPath + ": the words are still in Saved words.",
                kCardsHelp);
         return;
     }
     if (!cards.empty()) {
         CloseKnown();  // it's searched where it is: closed while it grows
-        File f;
-        if (File::Open(f, kKnownPath, File::WRITE | File::CREATE | File::APPEND) == File::SUCCESS) {
-            f.Write(cards.data(), cards.size());
-            f.Close();
-        }
+        AppendLines(kKnownPath, cards);
     }
     g_knownLoaded = false;
 }
@@ -2378,21 +2409,24 @@ static void KnownWordsMenu() {
 // ---------------------------------------------------------------------------
 // Saved words: the list, each word's entry above it, Y deletes
 // ---------------------------------------------------------------------------
+// The newest saved words, up to this much text: the menu holds them (definition and sentence) in memory.
+static const size_t kSavedMenuBytes = 64 * 1024;
+
 static void SavedWords() {
     kt::MenuView m(Text());
     m.setTitle("Saved words");
-    m.setButtons({" Delete", " Back"});
-    int armed = -1;  // the line a first Y asked about
+    m.setButtons({"\uE003 Delete", "\uE001 Back"});
+    int armed = -1;  // the item a first Y asked about
     while (true) {
-        size_t first = 0;  // lines[0]'s index in mined.tsv
-        std::vector<std::string> lines = SavedLines(&first);
-        std::vector<int> idx;  // word lines, newest first
-        for (int i = (int)lines.size() - 1; i >= 0; i--)
-            if (lines[i][0] != '#') idx.push_back(i);
-        std::vector<kt::MenuItem> items;
+        m.setItems({});  // the last list's memory back before the next is made
+        std::deque<kt::MenuItem> items;
+        std::deque<size_t> at;  // each item's line in mined.tsv
+        size_t bytes = 0, index = 0, older = 0;
         std::vector<std::string> cols;
-        for (int i : idx) {
-            SplitTabs(lines[i], cols);
+        ForEachLine(kLogPath, [&](const std::string &l) {
+            const size_t i = index++;
+            if (l[0] == '#') return true;
+            SplitTabs(l, cols);
             cols.resize(10);
             kt::MenuItem it;
             it.label = cols[2] + (cols[3].empty() || cols[3] == cols[2] ? "" : "【" + cols[3] + "】");
@@ -2402,29 +2436,44 @@ static void SavedWords() {
             for (size_t p; (p = def.find("<b>")) != std::string::npos;) def.erase(p, 3);
             for (size_t p; (p = def.find("</b>")) != std::string::npos;) def.erase(p, 4);
             it.help = it.label + "\n" + def + (cols[9].empty() ? "" : "\n\n「" + cols[9] + "」");
-            items.push_back(it);
-        }
-        m.setItems(items);
-        if (items.empty()) {
+            bytes += it.label.size() + it.value.size() + it.help.size();
+            items.push_front(std::move(it));  // newest first
+            at.push_front(i);
+            while (bytes > kSavedMenuBytes && items.size() > 1) {
+                bytes -= items.back().label.size() + items.back().value.size() + items.back().help.size();
+                items.pop_back();
+                at.pop_back();
+                older++;
+            }
+            return true;
+        });
+        const bool none = items.empty();
+        m.setItems(std::vector<kt::MenuItem>(std::make_move_iterator(items.begin()), std::make_move_iterator(items.end())));
+        items.clear();
+        if (none) {
             m.setMessage("No saved words yet.\n\nIn a lookup, A saves the selected word.");
-            m.setButtons({" Back"});
+            m.setButtons({"\uE001 Back"});
+        } else if (older) {
+            m.setHelp(Utils::Format("%u older word(s) not listed here: they are still saved (Make Anki cards sends "
+                                    "them all).", (unsigned)older));
         }
         MenuEvent ev = MenuInput(m);
-        const bool back = (ev.key & Key::B) || (ev.type == MenuEvent::kButton && (items.empty() || ev.index == 1));
+        const bool back = (ev.key & Key::B) || (ev.type == MenuEvent::kButton && (none || ev.index == 1));
         if (back) return;
         const bool del = (ev.key & Key::Y) || (ev.type == MenuEvent::kButton && ev.index == 0);
-        if (!del || items.empty()) {
+        if (!del || none) {
             armed = -1;
             m.setStatus("", kInk);
             continue;
         }
-        const int line = idx[m.selected()];
-        if (armed != line) {  // the first press asks
-            armed = line;
-            m.setStatus("Press  again to delete " + items[m.selected()].label, kWarn);
+        const int sel = m.selected();
+        const size_t line = at[sel];
+        if (armed != (int)line) {  // the first press asks
+            armed = (int)line;
+            m.setStatus("Press \uE003 again to delete " + m.items()[sel].label, kWarn);
             continue;
         }
-        if (!RewriteMined([&](size_t i, const std::string &) { return i != first + (size_t)line; })) {
+        if (!RewriteMined([&](size_t i, const std::string &) { return i != line; })) {
             m.setStatus(std::string("Could not write ") + kLogPath, kWarn);
             armed = -1;
             continue;
@@ -2706,8 +2755,6 @@ static void Settings() {
             continue;
         } else if (row == kArea) {
             EditReadArea();
-        } else if (dir) {
-            continue;
         } else if (row == kLast) {
             if (g_lastBlocks.empty()) continue;
             if (!OpenDict()) {
@@ -2975,9 +3022,13 @@ void OnProcessExit(void) {
     // A screenshot still being written (its thread runs below the game, which may have starved it): let it finish
     // at the game's priority rather than leave a cut-off .qoi that mined.tsv names. Nothing freed or logged here:
     // the plugin's memory may already be going away.
+    if (g_shotDeferred) {  // put off by a lid close and not started yet
+        g_shotDeferred = false;
+        StartScreenshotThread();
+    }
     if (g_shotThread) {
         svcSetThreadPriority(threadGetHandle(g_shotThread), 0x18);
-        if (R_SUCCEEDED(threadJoin(g_shotThread, 3000000000ULL)) && !g_shotJob.ok) File::Remove(g_shotJob.path);
+        threadJoin(g_shotThread, 8000000000ULL);  // the first write of a session has taken up to 3.5 s
     }
     if (g_commitLimitBefore < 0) return;  // put the game's limit back for whatever runs next
     Handle rl = 0;
@@ -2990,6 +3041,7 @@ void OnProcessExit(void) {
 }
 
 void PatchProcess(FwkSettings &settings) {
+    RotateLog();  // before this session's first line
     LogBootMemory();
     GiveGameItsMemory();
     settings.AllowActionReplay = false;

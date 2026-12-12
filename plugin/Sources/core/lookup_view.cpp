@@ -262,7 +262,7 @@ void LookupView::addPitchAndFrequency(const Entry &e, const std::string &expr) {
     if (groupCount) {
         const int rowH = kSenseLine + 2;
         const int pitchSize = kSenseSize + 1;
-        layout_.beginRow(rowH, kSenseSize);
+        layout_.beginRow(rowH);
         for (int k = 0; k < groupCount; k++) {
             const Group &g = groups[k];
             const std::string label = pitchFiles > 1 ? g.names + " " : std::string();
@@ -297,7 +297,7 @@ void LookupView::addPitchAndFrequency(const Entry &e, const std::string &expr) {
         freq += (freq.empty() ? "" : " \u00b7 ") + meta_->file(i).title() + ": " + v;
     }
     // a little smaller than the other small lines, close under the pitch line
-    if (!freq.empty()) layout_.addWrapped(freq.data(), freq.size(), kSmall - 2, kSmall + 2, EntryLayout::C_DIM);
+    if (!freq.empty()) layout_.addWrapped(freq.data(), freq.size(), kSmall - 2, EntryLayout::C_DIM);
 }
 
 void LookupView::setDictionaryPlace(int index, int count) {
@@ -429,12 +429,12 @@ void LookupView::buildEntry() {
     utf8Next(t, i);
     selLen_ = i - selByte_;  // one character when nothing matches
     auto small = [&](const std::string &text, EntryLayout::Color c) {
-        layout_.addWrapped(text.data(), text.size(), kSmall, kSmall + 5, c);
+        layout_.addWrapped(text.data(), text.size(), kSmall, c);
     };
     if (so_.results.empty()) {
         const std::string where = dict_.title().empty() ? "the dictionary" : dict_.title();
         const std::string none = "Nothing in " + where + " starts at「" + t.substr(selByte_, selLen_) + "」";
-        layout_.addWrapped(none.data(), none.size(), kSenseSize, kSenseLine, EntryLayout::C_DIM);
+        layout_.addWrapped(none.data(), none.size(), kSenseSize, EntryLayout::C_DIM);
         if (dictCount_ > 1) {
             const std::string next = std::to_string(dictIndex_ + 1) + "/" + std::to_string(dictCount_) +
                                      " \u00b7 SELECT for the next dictionary";
@@ -463,18 +463,18 @@ void LookupView::buildEntry() {
     }
     int headW = tr_.width(expr + reading, kHeadSize) + tr_.width(rank, kSmall + 2);
     if (headW > maxW) {  // too long: reading (and rank) on a line of their own
-        layout_.beginRow(kHeadSize + 8, kHeadSize);
+        layout_.beginRow(kHeadSize + 8);
         layout_.add(expr.data(), expr.size(), kHeadSize, EntryLayout::C_WORD);
         layout_.endRow();
         if (showReading || !rank.empty()) {
-            layout_.beginRow(kSenseLine + 2, kSenseSize + 2);
+            layout_.beginRow(kSenseLine + 2);
             if (showReading) layout_.add(e.reading.data(), e.reading.size(), kSenseSize + 2, EntryLayout::C_READING);
             const std::string rk = showReading ? rank : rank.empty() ? rank : rank.substr(1);
             if (!rk.empty()) layout_.add(rk.data(), rk.size(), kSmall + 2, EntryLayout::C_DIM);
             layout_.endRow();
         }
     } else {
-        layout_.beginRow(kHeadSize + 8, kHeadSize);
+        layout_.beginRow(kHeadSize + 8);
         layout_.add(expr.data(), expr.size(), kHeadSize, EntryLayout::C_WORD);
         if (showReading) layout_.add(reading.data(), reading.size(), kHeadSize, EntryLayout::C_READING);
         if (!rank.empty()) layout_.add(rank.data(), rank.size(), kSmall + 2, EntryLayout::C_DIM);
@@ -788,26 +788,38 @@ bool LookupView::scroll(int lines) {
     return topScroll_ != before;
 }
 
-const std::string *LookupView::savedTag() const {
+const LookupView::Saved *LookupView::savedHere() const {
+    const Result *r = result();
+    if (!r) return nullptr;
     for (const Saved &s : saved_)
-        if (s.block == selBlock_ && s.byte == selByte_) return &s.tag;
+        if (s.block == selBlock_ && s.byte == selByte_ && s.dict == dictIndex_ && s.entryId == r->entryId) return &s;
     return nullptr;
 }
 
+const std::string *LookupView::savedTag() const {
+    const Saved *s = savedHere();
+    return s ? &s->tag : nullptr;
+}
+
+const std::vector<std::string> *LookupView::savedForms() const {
+    const Saved *s = savedHere();
+    return s ? &s->forms : nullptr;
+}
+
 void LookupView::unmarkSaved() {
-    for (size_t i = saved_.size(); i-- > 0;)
-        if (saved_[i].block == selBlock_ && saved_[i].byte == selByte_) saved_.erase(saved_.begin() + i);
+    const Saved *s = savedHere();
+    if (s) saved_.erase(saved_.begin() + (s - saved_.data()));
 }
 
 void LookupView::markSaved(const std::string &tag) {
-    if (selBlock_ < 0) return;
-    saved_.push_back({selBlock_, selByte_, selLen_, tag});
-    if (!known_) return;
-    // the word is known now: wherever else it is in the text, it turns green too
+    const Result *r = result();
+    if (selBlock_ < 0 || !r) return;
     std::vector<std::string> forms;
     size_t len;
-    formsOf(so_, forms, len, nullptr, 0, result());  // the match that was saved (L/R)
-    if (forms.empty()) return;
+    formsOf(so_, forms, len, nullptr, 0, r);
+    saved_.push_back({selBlock_, selByte_, selLen_, dictIndex_, r->entryId, tag, forms});
+    if (!known_ || forms.empty()) return;
+    // the word is known now: wherever else it is in the text, it turns green too
     for (const std::string &f : forms) known_->add(f);
     for (std::vector<Mark> &ms : marks_)
         for (Mark &m : ms)

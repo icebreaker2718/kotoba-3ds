@@ -10,6 +10,10 @@
 
 namespace kt {
 
+static const uint32_t kMaxEntryRead = 64 * 1024, kMachineLineRead = 1024;
+static size_t wholeRuns(const char *runs, size_t n);
+static const uint32_t kMaxFences = 32768, kMaxFenceText = 256 * 1024, kMaxTags = 4096, kMaxTagText = 64 * 1024;
+
 static uint32_t le32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
@@ -98,7 +102,7 @@ bool Dictionary::open(Reader *r, std::string &error) {
     kanjiOff_ = le32(h + 36);
     dropExact();
     if ((uint64_t)keyIdxOff_ + (uint64_t)keyCount_ * keyRec_ > size_ ||
-        (uint64_t)entryIdxOff_ + (uint64_t)(entryCount_ + 1) * 8 > size_) {
+        (uint64_t)entryIdxOff_ + ((uint64_t)entryCount_ + 1) * 8 > size_) {
         error = "dict.bin is truncated (copy it again)";
         reader_ = nullptr;
         return false;
@@ -107,7 +111,10 @@ bool Dictionary::open(Reader *r, std::string &error) {
         fenceStep_ = le32(h + 40);
         const uint32_t count = le32(h + 44), off = le32(h + 48);
         const uint32_t bytes = off > keyIdxOff_ && off < size_ ? size_ - off : 0;  // the last section
-        bool ok = fenceStep_ > 0 && count > 0 && count == (keyCount_ + fenceStep_ - 1) / fenceStep_ && bytes >= count * 2u;
+        // limits far above any real dictionary's (Jitendex: 4,644 fences, 64 KB): a damaged header must not ask for
+        // more memory than the plugin has (a failed allocation aborts it)
+        bool ok = fenceStep_ > 0 && count > 0 && count <= kMaxFences &&
+                  count == ((uint64_t)keyCount_ + fenceStep_ - 1) / fenceStep_ && bytes >= count * 2ull;
         // read through the block cache, straight into the pool (no copy of the section in memory); first a pass for
         // the sizes, so the pool is taken once, with room for a somewhat bigger dictionary file opened later
         uint32_t text = 0;
@@ -119,6 +126,7 @@ bool Dictionary::open(Reader *r, std::string &error) {
             text += len;
             p += 2 + len;
         }
+        ok = ok && text <= kMaxFenceText;
         if (ok) {
             if (fenceAt_.capacity() < count + 1) fenceAt_.reserve(count + 1 + count / 4);
             if (fencePool_.capacity() < text) fencePool_.reserve(text + text / 4);
@@ -148,9 +156,9 @@ bool Dictionary::open(Reader *r, std::string &error) {
     title_.clear();
     if (version_ >= 3) {  // the tag table, whole (its rows run from the first row's offset to the offset table)
         const uint32_t tagOff = le32(h + 52), tagCount = le32(h + 56), titleOff = le32(h + 60);
-        bool ok = tagCount < 65025 && (uint64_t)tagOff + tagCount * 4ull <= titleOff && titleOff < size_;
+        bool ok = tagCount <= kMaxTags && (uint64_t)tagOff + tagCount * 4ull <= titleOff && titleOff < size_;
         const uint32_t first = ok && tagCount ? u32At(tagOff) : tagOff;
-        ok = ok && first <= tagOff && tagOff - first < (1u << 20);
+        ok = ok && first <= tagOff && tagOff - first <= kMaxTagText;
         if (ok) {
             if (tagPool_.capacity() < tagOff - first + 1) tagPool_.reserve(std::max<uint32_t>(16 * 1024, tagOff - first + 1));
             tagPool_.resize(tagOff - first + 1);
@@ -162,7 +170,7 @@ bool Dictionary::open(Reader *r, std::string &error) {
             tags_.resize(tagCount);
             for (uint32_t i = 0; i < tagCount && ok; i++) {
                 const uint32_t o = u32At(tagOff + i * 4);
-                if (o < first || o + 1 >= tagOff) { ok = false; break; }
+                if (o < first || (uint64_t)o + 1 >= tagOff) { ok = false; break; }
                 const char *p = tagPool_.data() + (o - first), *end = tagPool_.data() + tagPool_.size() - 1;
                 Tag &t = tags_[i];
                 t.category = (uint8_t)*p++;
@@ -407,9 +415,21 @@ bool Dictionary::entry(uint32_t id, Entry &e, bool withSenses) {
     uint8_t rec[12];
     if (!readAt(entryIdxOff_ + id * 8, rec, 12)) return false;
     uint32_t start = le32(rec), end = le32(rec + 8);
-    if (end <= start || end - start > 64 * 1024) return false;
-    std::string blob(end - start, '\0');
-    if (!readAt(start, &blob[0], end - start)) return false;
+    if (end <= start) return false;
+    uint32_t want = end - start;
+    if (version_ < 3 && want > kMaxEntryRead) return false;
+    // version 3: a lookup needs only the machine line at the front; a save's senses come from at most the first
+    // kMaxEntryRead bytes (an entry bigger than that is cut at its last whole paragraph)
+    const uint32_t whole = std::min(want, kMaxEntryRead);
+    want = version_ >= 3 && !withSenses ? std::min(whole, kMachineLineRead) : whole;
+    std::string blob(want, '\0');
+    if (!readAt(start, &blob[0], want)) return false;
+    if (version_ >= 3 && want < whole && blob.find('\n') == std::string::npos) {  // a long machine line
+        blob.assign(whole, '\0');
+        if (!readAt(start, &blob[0], whole)) return false;
+        want = whole;
+    }
+    const bool cut = want < end - start;
     size_t z = blob.find('\0');
     if (z != std::string::npos) blob.resize(z);
 
@@ -440,7 +460,8 @@ bool Dictionary::entry(uint32_t id, Entry &e, bool withSenses) {
         e.headline = k.empty() ? r : k + "【" + r + "】";
         if (withSenses) {
             const size_t nl = lines[0].size() + 1;
-            sensesFromRuns(*this, blob.data() + nl, blob.size() - nl, e.senses);
+            const size_t n = blob.size() - nl;
+            sensesFromRuns(*this, blob.data() + nl, cut ? wholeRuns(blob.data() + nl, n) : n, e.senses);
         }
     } else {
         e.headline = lines[1];
@@ -510,6 +531,25 @@ bool Dictionary::display(uint32_t id, char *buf, uint32_t cap, uint32_t &len, bo
 
 static const size_t kPlainSenseLines = 14;
 
+// Runs cut off at n bytes: up to the last paragraph that starts after the first; with only one, up to the last run,
+// or into it at a whole character when it is text (one long paragraph still shows its beginning).
+static size_t wholeRuns(const char *runs, size_t n) {
+    if (!n) return 0;
+    size_t lastPara = 0, lastRun = 0;
+    for (size_t i = 0; i < n;) {
+        if ((uint8_t)runs[i] == RUN_PARA && i > 0) lastPara = i;
+        lastRun = i;
+        i = runEnd(runs, i, n);
+    }
+    if (lastPara) return lastPara;
+    if ((uint8_t)runs[lastRun] < 0x20) return lastRun;
+    size_t j = n - 1;  // the last character's first byte: dropped if the cut went through it
+    while (j > lastRun && ((uint8_t)runs[j] & 0xC0) == 0x80) j--;
+    const uint8_t lead = (uint8_t)runs[j];
+    const size_t need = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+    return j + need > n ? j : n;
+}
+
 // Version 3: the runs after the machine line. An entry bigger than buf is read as far as it fits and ends at its
 // last whole paragraph (*cut set), so a long entry shows its beginning instead of nothing.
 bool Dictionary::displayRuns(uint32_t id, char *buf, uint32_t cap, uint32_t &len, bool *cut) {
@@ -534,14 +574,7 @@ bool Dictionary::displayRuns(uint32_t id, char *buf, uint32_t cap, uint32_t &len
     memmove(buf, buf + from, n - from);
     len = n - from;
     if (shortened) {
-        // the last paragraph that starts after the first; without one, everything before the last (cut) run
-        size_t lastPara = 0, lastRun = 0;
-        for (size_t i = 0; i < len;) {
-            if ((uint8_t)buf[i] == RUN_PARA && i > 0) lastPara = i;
-            lastRun = i;
-            i = runEnd(buf, i, len);
-        }
-        len = (uint32_t)(lastPara ? lastPara : lastRun);
+        len = (uint32_t)wholeRuns(buf, len);
         if (cut) *cut = true;
     }
     return true;
