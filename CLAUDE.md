@@ -530,21 +530,6 @@ works on the code.
   that give the same patterns (in any order) share one label, names joined in file order ("Kanjium, NHK たべる [2]"),
   others follow after " · " (fitOrWrap between patterns, a file's names kept with its first). Frequency line 2 px smaller
   (13) and closer under the pitch line, "Name: values" ("BCCWJ: 199, 266 · JPDBv2: 184, 13,390 (kana)").
-- On `alpha` (2026-11-27, owner's request): **the memory fix for games in the New 3DS's large memory mode**. Bowser's
-  Inside Story DX (00040000001CA900) crashed at the first giant battle's cutscene with the plugin loaded, menu and reads
-  untouched: ErrDisp generic, 0xD8E007F7 (kernel: invalid handle), game address 0x0050409c, no dump. Its boot line:
-  APPMEMALLOC 121856 KB, commit limit 126976 KB (= APPMEMALLOC + the plugin's 5120: Luma lowers APPMEMALLOC instead of
-  the limit in this mode), and "memory left as it is: APPMEMALLOC above 64 MB", so the game counted the plugin's share
-  twice (~10 MB short of normal, 5 MB of it only on paper). Same numbers for 0004000000194B00, 00040000001D1400,
-  0004001000020800. GiveGameItsMemory no longer refuses APPMEMALLOC above 64 MB: the limit is already high enough, so
-  step 2 (the patched memory answers) runs. The 5 MB the plugin really takes from a 124 MB game can't be given back.
-  **Alpha-only diagnostic** `DiagWatch` (main.cpp, `#ifdef KT_ALPHA_DIAG`; build.yml passes `-DKT_ALPHA_DIAG` through
-  the plugin Makefile's EXTRA_CXXFLAGS only on refs/heads/alpha, so test / main never compile it): once a second from
-  the frame callback, "diag:" lines with the game's memory and threads / events / mutexes / semaphores / timers / shared
-  memory / arbiters against their limits at each new high, and how often the patched memory answers were used.
-  Console result (acdf33f): still crashes; the game commits all of its memory at start ("game uses memory 126976 of
-  126976 KB"), nothing changed before the crash. But DiagWatch only sees allocations that worked: a failed one leaves
-  the counters as they were, so this doesn't rule out the game running out inside its own heap.
 - Luma's plugin loader, read 2026-11-27 (LumaTeam/Luma3DS c7790ee, sysmodules/rosalina/source/plugin): on a New 3DS the
   block always comes from the APPLICATION region (memoryblock.c `if (isN3DS || MODE3)`; SYSTEM only on an Old 3DS), at
   the top of the free app memory; APPMEMALLOC is lowered by the block only when it equals the region (lines 55-56: why
@@ -554,35 +539,7 @@ works on the code.
   before the block is taken (it shows an error, the game runs without the plugin). `svcControlMemoryUnsafe` (0xA3)
   takes any region flag and isn't charged to the resource limit (unchecked: whether a game process may call it, and the
   SYSTEM region's headroom). Loader command 0x101 can force an app's Old 3DS memory mode (pm launch.c then sets 64/80/96
-  MB), but only before launch and globally. Owner (2026-11-27): keep the plugin on for this game (it works up to that
-  spot), no per-title skip; no svc-failure logging (too invasive).
-- On `alpha` (2026-11-27, owner's choice of A and C): **two tests for the Bowser's Inside Story DX crash, alpha only,
-  remove before `test`**.
-  - A: test plugin `KT_STUB` (main.cpp: same PatchProcess, then an empty CTRPF menu: no dictionary, models, kept files,
-    threads, hotkeys or frame callback). build.yml builds it on alpha only (`BUILD=BuildStub TARGET=Kotoba3DS-stub`,
-    with KT_ALPHA_DIAG) and makes two 3gx from the one ELF: `Kotoba3DS-stub-5MiB.3gx` and `Kotoba3DS-stub-2MiB.3gx`
-    (plgInfo MemorySize changed), both on alpha-dev; the job logs the code block and the heap left at 2 / 5 MiB. Reading:
-    the 5 MiB stub crashes at the cutscene -> the memory block (or CTRPF itself); it passes -> something the full
-    plugin does. The 2 MiB stub gives the game 3 MiB more.
-  - C: `DumpCrashCode` (KT_ALPHA_DIAG, from PatchProcess): for 00040000001CA900, the game's code 0x0050409c - 2 KB ..
-    + 1 KB to `/3ds/kotoba3ds/code_00040000001CA900_0050409C.bin` and a "diag: game code ..." line (the words around the
-    address, code / rodata / data sizes). Disassemble it on the PC (arm-none-eabi-objdump -b binary -m arm
-    --adjust-vma=0x0050389C).
-  - Console results (2026-11-27): the 5 MiB stub crashes at the same cutscene, and so does the 2 MiB stub (the game
-    3 MiB richer). So it isn't anything Kotoba3DS does while running; whether a smaller block would ever be enough, or
-    CTRPF / any plugin at all is the cause, is open. C wrote nothing: "0050409C is outside the game's code
-    (00100000-00389000)": the address is in code loaded later (most likely a CRO module mapped above the exe), so the
-    copy has to wait until something is mapped there (offered: the full plugin's once-a-second check queries
-    0x0050409c and copies it the first time it's mapped, with the module's range; not built yet, owner wants it later).
-- **Parked on branch `alpha-bisdx-crash` (575bcaf; owner, 2026-11-27: "revert my SD card to the alpha branch that was
-  finished yesterday ... remove all the diagnostics")**: the large-memory-mode change to GiveGameItsMemory (9b79a78 /
-  acdf33f), DiagWatch, the stub builds and DumpCrashCode. `alpha`'s code is back to a47d417 (the 2026-11-26 features,
-  no diagnostics); only this file keeps the notes. Pick the work up from that branch. CI publishes alpha-dev from
-  `alpha` only. The owner's card: default.3gx = the reverted alpha; `/luma/plugins/00040000001CA900/` (stub folder,
-  couldn't be deleted from the session) holds a copy of the same alpha build, and `/luma/plugins/stubs/` the two stubs
-  (Luma never looks there): the owner may delete both folders.
-- **Dropped (owner, 2026-11-29): the Bowser's Inside Story DX (00040000001CA900) crash.** Not to be worked on; the
-  investigation stays parked on `alpha-bisdx-crash` (575bcaf) with the findings above.
+  MB), but only before launch and globally.
 - On `alpha` (2026-11-29, owner's choice): **the box search works in the recognizer's memory**. Owner: bottom-screen
   reads in Text boxes only ("fast", `fast=1` in their settings.txt) found nothing where a bubble clearly had text
   (Bowser's Inside Story DX). Cause: findTextBoxes takes ~263 KB (touchscreen) / ~321 KB (top) per read from the heap
