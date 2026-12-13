@@ -2685,9 +2685,7 @@ static void Settings() {
         }
         items[kTextWhere].label = "Touchscreen text shows on";
         items[kTextWhere].value = g_textOnTop ? "the top screen" : "the touchscreen";
-        items[kTextWhere].help =
-            "When the touchscreen was read, its text can show where it was (tap the words) or on the "
-            "top screen (move with the Circle Pad), so the touchscreen shows the entry.\n\nA,  or : change.";
+        items[kTextWhere].help = "Where text read from the touchscreen appears.";
         items[kHide].label = "Hide (X)";
         items[kHide].value = kHideNames[g_hideMode];
         items[kHide].help =
