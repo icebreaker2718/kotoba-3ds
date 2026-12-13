@@ -2318,10 +2318,8 @@ static void MakeCards() {
 // Known words: the list of words with Anki cards, from tools/ocr_server.py on the PC
 // ---------------------------------------------------------------------------
 static const char *kKnownHelp =
-    "Words you have already show in green in lookups: the words you saved, the words you marked "
-    "known with Y in a lookup (grammar, words you know), and the words of your Anki cards.\n\n"
-    "Get the words of your Anki cards from tools/ocr_server.py on your PC (same Wi-Fi, Anki open), "
-    "or run  mine.py known  on the PC: it puts the list on the SD card (SD:/3ds/kotoba3ds/known.txt).";
+    "Gets the words of your Anki cards from your PC, to show them in green. Run tools/ocr_server.py on the PC, "
+    "on the same Wi-Fi, with Anki open.";
 
 static void KnownWordsMenu() {
     LoadKnown();
@@ -2716,7 +2714,7 @@ static void Settings() {
         items[kCards].help = kCardsHelp;
         items[kKnown].label = "Known words";
         items[kKnown].value = Utils::Format("%u", (unsigned)g_knownFromAnki);
-        items[kKnown].help = std::string(kKnownHelp) + "\n\nA: get or forget the list.";
+        items[kKnown].help = kKnownHelp;
         items[kPc].label = "PC";
         items[kPc].value = g_server.empty() ? "find automatically" : g_server;
         items[kPc].help = "The address of your PC running tools/ocr_server.py, for \"Make Anki cards\" and \"Known words\".";
