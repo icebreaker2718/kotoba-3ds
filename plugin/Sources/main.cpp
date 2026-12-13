@@ -2613,11 +2613,6 @@ static void HowToUse() {
         {"Words you know",
          "Words you saved or have Anki cards for show in green.\n\n"
          "Y: mark a word known without saving it. Y again: undo."},
-        {"Files",
-         "The dictionaries: SD:/3ds/kotoba3ds/dicts/*.ktd (full entries; the first by name is used, Select "
-         "on a lookup goes through the others) and *.ktm (pitch accent and frequency, shown under the word), else "
-         "SD:/3ds/kotoba3ds/dict.bin. The OCR model: SD:/3ds/kotoba3ds/ocr/ "
-         "(from Kotoba3DS-ocr-model.zip). Both come with the Kotoba3DS release."},
     };
     kt::MenuView m(Text());
     m.setTitle("How to use");
