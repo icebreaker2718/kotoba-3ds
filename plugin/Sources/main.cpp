@@ -2231,10 +2231,8 @@ static int SendWordToPc(const std::string &host, int port, const std::string &li
 }
 
 static const char *kCardsHelp =
-    "Sends your saved words to tools/ocr_server.py on your PC, which makes them into Anki cards "
-    "(with the definition, audio and the screenshot). The PC must be on the same Wi-Fi, with Anki open.\n\n"
-    "Words that are cards already are skipped. Without a PC nearby, keep saving: they wait here, "
-    "or tools/mine.py can read them from the SD card later.";
+    "Sends your saved words to your PC as Anki cards. Run tools/ocr_server.py on the PC, on the same Wi-Fi, "
+    "with Anki open.";
 
 static void MakeCards() {
     // mined.tsv is read a line at a time, never held whole (it can be bigger than the free memory)
