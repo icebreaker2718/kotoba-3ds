@@ -2706,10 +2706,7 @@ static void Settings() {
             "on the screen with the text spotter.\n\nA,  or : change.";
         items[kArea].label = "Reading area";
         items[kArea].value = AreaSummary();
-        items[kArea].help =
-            "For a game whose text always shows in one place: only that part of the screen is read "
-            "(quicker, and nothing else on the screen gets in). Set for this game only, for each "
-            "screen.\n\nA: set it on the paused game.";
+        items[kArea].help = "Reads only one part of the screen. Set for each game.";
         items[kLast].label = "Last lookup";
         items[kLast].dim = g_lastBlocks.empty();
         items[kLast].help = "Opens the text of your last lookup again.";
