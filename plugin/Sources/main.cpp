@@ -2717,7 +2717,7 @@ static void Settings() {
         items[kKnown].help = kKnownHelp;
         items[kPc].label = "PC";
         items[kPc].value = g_server.empty() ? "find automatically" : g_server;
-        items[kPc].help = "The address of your PC running tools/ocr_server.py, for \"Make Anki cards\" and \"Known words\".";
+        items[kPc].help = "Your PC's address, for Anki cards and known words. Found automatically unless you set one.";
         items[kHelp].label = "How to use";
         items[kHelp].help = "The buttons, the settings and the files, in short.";
         m.setItems(items);
