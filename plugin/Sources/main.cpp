@@ -2681,7 +2681,7 @@ static void Settings() {
         for (int mode = 0; mode < kModes; mode++) {
             items[mode].label = kModeNames[mode];
             items[mode].value = kt::keyComboName(g_combo[mode]);
-            items[mode].help = std::string(kKeyHelp[mode]) + "\n\nA: set the buttons (hold them, then let go).";
+            items[mode].help = kKeyHelp[mode];
         }
         items[kTextWhere].label = "Touchscreen text shows on";
         items[kTextWhere].value = g_textOnTop ? "the top screen" : "the touchscreen";
