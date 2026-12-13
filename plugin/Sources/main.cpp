@@ -2719,7 +2719,7 @@ static void Settings() {
         items[kPc].value = g_server.empty() ? "find automatically" : g_server;
         items[kPc].help = "Your PC's address, for Anki cards and known words. Found automatically unless you set one.";
         items[kHelp].label = "How to use";
-        items[kHelp].help = "The buttons, the settings and the files, in short.";
+        items[kHelp].help = "How the plugin works.";
         m.setItems(items);
         MenuEvent ev = MenuInput(m);
         if ((ev.key & Key::B) || (ev.type == MenuEvent::kButton && ev.index == 1)) return;
