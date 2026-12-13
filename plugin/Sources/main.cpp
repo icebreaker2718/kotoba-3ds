@@ -2601,12 +2601,11 @@ static void HowToUse() {
          "Press a hotkey to pause the game and read the screen. No PC or internet needed.\n\n"
          "Set the hotkeys in the Select menu. The top screen's starts as ZL + ZR."},
         {"Looking words up",
-         "The text shows on the touchscreen (or on the top screen: \"Touchscreen text shows on\"), "
-         "broken into lines as in the game. Tap a word, or move with the Circle Pad; its entry shows "
-         "on the other screen.\n\n"
-         "D-pad up / down (or C-stick): scroll a long entry. D-pad left / right (or L / R): other "
-         "meanings of the same spot. Select: the same spot in the next dictionary of dicts/ (for "
-         "this lookup). B: back to the game."},
+         "Tap a word, or move with the Circle Pad. Its entry shows on the other screen.\n\n"
+         "Up / down: scroll the entry.\n"
+         "Left / right (or L / R): other meanings.\n"
+         "Select: next dictionary.\n"
+         "B: back to the game."},
         {"Seeing the game",
          "X (or Hide) uncovers the screen that was read: see-through (the text over the game) or "
          "hidden (the game alone), as set under \"Hide (X)\". X again brings the lookup back; so "
