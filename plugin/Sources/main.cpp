@@ -2691,10 +2691,7 @@ static void Settings() {
         items[kHide].help = "What X does in a lookup.";
         items[kGreen].label = "Known words in green";
         items[kGreen].value = g_showKnown ? "on" : "off";
-        items[kGreen].help =
-            "On: in a lookup, words you have already (the words of your Anki cards, the words you saved, the words "
-            "you marked known with Y) are drawn in green. Off: all text is drawn alike; the list is still kept, "
-            "and a word you save in a lookup still shows green there.\n\nA,  or : change.";
+        items[kGreen].help = "Shows words you already know in green.";
         items[kSpelling].label = "Saved words are written";
         items[kSpelling].value = g_kanjiForm ? "in kanji" : "as in the game";
         items[kSpelling].help =
