@@ -2611,10 +2611,8 @@ static void HowToUse() {
          "A: save the word, with its sentence and a screenshot. A again: undo.\n\n"
          "Make Anki cards in the Select menu sends your saved words to your PC."},
         {"Words you know",
-         "Words you saved show in green, and so do the words of your Anki cards once \"Known words\" "
-         "has their list (from your PC, or mine.py known).\n\n"
-         "Y in a lookup marks the word known without saving it (grammar, words you know already); "
-         "Y again takes it back."},
+         "Words you saved or have Anki cards for show in green.\n\n"
+         "Y: mark a word known without saving it. Y again: undo."},
         {"Files",
          "The dictionaries: SD:/3ds/kotoba3ds/dicts/*.ktd (full entries; the first by name is used, Select "
          "on a lookup goes through the others) and *.ktm (pitch accent and frequency, shown under the word), else "
