@@ -2598,10 +2598,8 @@ static void HowToUse() {
     struct Page { const char *title, *text; };
     static const Page kPages[] = {
         {"Reading a screen",
-         "In a game, press a hotkey when there is text you want to read. The game pauses and the 3DS "
-         "reads the screen itself: no PC or internet needed.\n\n"
-         "Each of \"Read the top screen\", \"Read the touchscreen\" and \"Read both screens\" can have "
-         "its own hotkey (Select, then the item). The top screen's is ZL + ZR at first."},
+         "Press a hotkey to pause the game and read the screen. No PC or internet needed.\n\n"
+         "Set the hotkeys in the Select menu. The top screen's starts as ZL + ZR."},
         {"Looking words up",
          "The text shows on the touchscreen (or on the top screen: \"Touchscreen text shows on\"), "
          "broken into lines as in the game. Tap a word, or move with the Circle Pad; its entry shows "
