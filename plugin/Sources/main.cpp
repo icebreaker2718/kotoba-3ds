@@ -2688,10 +2688,7 @@ static void Settings() {
         items[kTextWhere].help = "Where text read from the touchscreen appears.";
         items[kHide].label = "Hide (X)";
         items[kHide].value = kHideNames[g_hideMode];
-        items[kHide].help =
-            "What X (or Hide) does to the screen that was read: see-through shows the text over the game, "
-            "hidden shows the game alone. Both: the first press see-through, the second hidden.\n\n"
-            "A,  or : change.";
+        items[kHide].help = "What X does in a lookup.";
         items[kGreen].label = "Known words in green";
         items[kGreen].value = g_showKnown ? "on" : "off";
         items[kGreen].help =
