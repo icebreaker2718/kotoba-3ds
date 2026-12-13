@@ -2712,7 +2712,7 @@ static void Settings() {
         items[kLast].help = "Opens the text of your last lookup again.";
         items[kSaved].label = "Saved words";
         items[kSaved].value = Utils::Format("%d", saved);
-        items[kSaved].help = "The words you saved, newest first, with their entry. Y deletes one.";
+        items[kSaved].help = "Your saved words, newest first. Y deletes one.";
         items[kCards].label = "Make Anki cards";
         items[kCards].dim = saved == 0;
         items[kCards].help = kCardsHelp;
