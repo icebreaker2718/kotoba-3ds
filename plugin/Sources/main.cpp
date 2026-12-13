@@ -2605,11 +2605,8 @@ static void HowToUse() {
          "Up / down: scroll the entry.\n"
          "Left / right (or L / R): other meanings.\n"
          "Select: next dictionary.\n"
+         "X: see the game (set under Hide (X)).\n"
          "B: back to the game."},
-        {"Seeing the game",
-         "X (or Hide) uncovers the screen that was read: see-through (the text over the game) or "
-         "hidden (the game alone), as set under \"Hide (X)\". X again brings the lookup back; so "
-         "does a tap on a hidden touchscreen."},
         {"Saving words, Anki cards",
          "A saves the selected word with its sentence and a screenshot (SD:/3ds/kotoba3ds/mined.tsv); "
          "saved by mistake? A again on it (Undo) takes it back. "
