@@ -2608,11 +2608,8 @@ static void HowToUse() {
          "X: see the game (set under Hide (X)).\n"
          "B: back to the game."},
         {"Saving words, Anki cards",
-         "A saves the selected word with its sentence and a screenshot (SD:/3ds/kotoba3ds/mined.tsv); "
-         "saved by mistake? A again on it (Undo) takes it back. "
-         "\"Saved words\" lists them; Y deletes one.\n\n"
-         "\"Make Anki cards\" sends them to tools/ocr_server.py on your PC (same Wi-Fi, Anki open). "
-         "tools/mine.py can also read them from the SD card."},
+         "A: save the word, with its sentence and a screenshot. A again: undo.\n\n"
+         "Make Anki cards in the Select menu sends your saved words to your PC."},
         {"Words you know",
          "Words you saved show in green, and so do the words of your Anki cards once \"Known words\" "
          "has their list (from your PC, or mine.py known).\n\n"
