@@ -2695,10 +2695,8 @@ static void Settings() {
         items[kSpelling].label = "Saved words are written";
         items[kSpelling].value = g_kanjiForm ? "in kanji" : "as in the game";
         items[kSpelling].help =
-            "How a word you save is written (on its Anki card too). In kanji: its usual kanji form, "
-            "even when the game wrote it in kana (ちょっと -> 一寸). As in the game: in kanji only when "
-            "the game wrote it in kanji, else in kana (たべた -> たべる).\n\n"
-            "A,  or : change.";
+            "How words are written when exported as Anki cards. When in kanji is turned on, words that appear in "
+            "Hiragana/Katakana will have their flashcards display their kanji form, even if that Kanji form is rare.";
         items[kFast].label = "Text boxes only";
         items[kFast].value = g_fastMode ? "on" : "off";
         items[kFast].help =
