@@ -142,7 +142,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   `ocr_log.txt` rotation; converter fallbacks (Jitendex adds 19 explanation-only words such as 々 and こじらせ女子;
   every other Jitendex and all JMnedict entries unchanged); `mine.py setup` saves the Kotoba3DS note type's fields;
   the *Known words in green* setting (`known_green`, on by default; off skips the known-word checks and the green,
-  saves still go to known.txt).
+  saves still go to known.txt); *Text boxes only* removed (an old `fast=` in settings.txt is ignored; the box reader
+  is left only for when the spotter can't load); the Select menu's help texts and How to use cut down.
 
 ## Still to do
 

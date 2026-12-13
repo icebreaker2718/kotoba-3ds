@@ -69,7 +69,6 @@ static const char *const kModeNames[kModes] = {"Read the top screen", "Read the 
 static u32 g_combo[kModes] = {Key::ZL | Key::ZR, 0, 0};
 static bool g_kanjiForm = true;  // saved words in their kanji form (or as the game wrote them)
 static bool g_showKnown = true;  // words the player has already drawn green in lookups
-static bool g_fastMode = false;  // "Text boxes only" (settings key fast=): flat-colour boxes, no spotter
 static bool g_textOnTop = false;  // the touchscreen was read: show its text on the top screen
 enum HideMode { kHideSeeThrough = 0, kHideHidden = 1, kHideCycle = 2 };
 static int g_hideMode = kHideHidden;  // what X does to the screen(s) that were read
@@ -175,10 +174,10 @@ static bool ForEachLine(const char *path, F fn) {
 
 static void SaveSettings() {
     WriteWholeFile(kSettingsPath, Utils::Format("key_top=%lu\nkey_bottom=%lu\nkey_both=%lu\ntext_on_top=%d\nhide=%d\n"
-                                                "kanji_form=%d\nfast=%d\nknown_green=%d\nserver=",
+                                                "kanji_form=%d\nknown_green=%d\nserver=",
                                                 (unsigned long)g_combo[0], (unsigned long)g_combo[1],
                                                 (unsigned long)g_combo[2], g_textOnTop ? 1 : 0, g_hideMode,
-                                                g_kanjiForm ? 1 : 0, g_fastMode ? 1 : 0, g_showKnown ? 1 : 0) +
+                                                g_kanjiForm ? 1 : 0, g_showKnown ? 1 : 0) +
                                       g_server + "\n");
 }
 
@@ -217,8 +216,6 @@ static void LoadSettings() {
     if (!v.empty()) g_hideMode = std::max(0, std::min(2, atoi(v.c_str())));
     v = SettingValue(s, "kanji_form");
     if (!v.empty()) g_kanjiForm = v != "0";
-    v = SettingValue(s, "fast");
-    if (!v.empty()) g_fastMode = v == "1";
     v = SettingValue(s, "known_green");
     if (!v.empty()) g_showKnown = v != "0";
     g_server = SettingValue(s, "server");
@@ -1784,7 +1781,7 @@ static unsigned OcrWorkers() {  // as many as this console has: New 3DS 2 or 3, 
 }
 
 // The spotter's working memory (~208 KB: the top screen's, enough for the touchscreen's too), kept from the first
-// read on, whatever the mode (Text boxes only and reading areas need ~10-20 KB of their own): taken each read, it
+// read on, whatever the mode (reading areas need ~10-20 KB of their own): taken each read, it
 // was often not to be had in one piece ("not enough memory to look for text").
 static void KeepSpotterMemory(bool wanted) {
     static int logged = 0;  // 1 kept, -1 couldn't: logged once per change
@@ -1912,7 +1909,7 @@ static uint8_t *ScreenGrey(int i, std::vector<kt::TextBox> &boxes, bool &owned, 
             mem.bytes = blockBytes;
             g_boxSearchLent[i] = true;
         }
-        boxes = kt::findTextBoxes(rgb, W, 240, 3, !g_fastMode, &mem);
+        boxes = kt::findTextBoxes(rgb, W, 240, 3, &mem);
         g_boxSearchShort[i] = mem.shortBytes;
     }
     g_boxSearchMs[i] = osGetTime() - tb;
@@ -1929,8 +1926,8 @@ static uint8_t *ScreenGrey(int i, std::vector<kt::TextBox> &boxes, bool &owned, 
     return grey;
 }
 
-// One screen read as the settings say: the reading area (if set), the text spotter, or the text
-// boxes (fast mode: flat ones only). grey/w/h: the whole screen.
+// One screen read: the reading area (if set), else the text spotter, else (no spotter) the text boxes.
+// grey/w/h: the whole screen.
 static bool ReadOneScreen(int s, const uint8_t *grey, const std::vector<kt::TextBox> &boxes, bool spot,
                           std::vector<std::string> &paras, std::string &err) {
     const u64 tc0 = osGetTime();
@@ -1940,8 +1937,8 @@ static bool ReadOneScreen(int s, const uint8_t *grey, const std::vector<kt::Text
         bool ok = false;
         if (crop) {
             for (unsigned y = 0; y < a.h; y++) memcpy(crop + (size_t)y * a.w, grey + (size_t)(a.y + y) * ScreenW(s) + a.x, a.w);
-            // the line finder on the area, fast mode or not: what it was made for, a region chosen
-            // around the text (as right as the spotter there on the console, ~70 ms quicker)
+            // the line finder on the area: what it was made for, a region chosen around the text (as right as
+            // the spotter there on the console, ~70 ms quicker)
             ok = kt::localReadScreen(g_localOcr, crop, a.w, a.h, std::vector<kt::TextBox>(), paras, err, LocalProgress);
             free(crop);
         } else {
@@ -1963,7 +1960,7 @@ static bool ReadOneScreen(int s, const uint8_t *grey, const std::vector<kt::Text
         return ok;
     }
     const bool ok = kt::localReadScreen(g_localOcr, grey, ScreenW(s), 240, boxes, paras, err, LocalProgress);
-    LogOcr(Utils::Format("%s reader: %s %lu ms + box search %lu ms (%u boxes%s%s)", g_fastMode ? "fast" : "box",
+    LogOcr(Utils::Format("box reader: %s %lu ms + box search %lu ms (%u boxes%s%s)",
                          s == 0 ? "top" : "touchscreen", (unsigned long)(osGetTime() - tc0), (unsigned long)g_boxSearchMs[s],
                          (unsigned)boxes.size(), boxes.empty() ? ", read whole" : "",
                          g_boxSearchLent[s] ? ", in the recognizer's memory" : ""));
@@ -1998,13 +1995,12 @@ static bool ReadScreens(int mode, std::vector<std::string> &blocks, std::string 
     LendReaderMemory();  // the workers' memory, idle between reads, to Make Anki cards' networking
     ReservePictures();  // kept from the first read on, beside the model
     ReserveGreys();     // and the grey copies, next to them
-    // the spotter (model and working memory) taken at the first read whatever the mode, and kept: given back while
-    // another mode read, its block was soon in pieces and couldn't be had again
-    const bool spotterHere = LoadSpotter();
-    const bool spot = !g_fastMode && spotterHere;
-    if (spotterHere) g_spotter.setParallel(OcrWorkers(), RunOnCores);  // its rows on every core (the same boxes)
+    // the spotter (model and working memory) taken at the first read, even when a reading area is set, and kept:
+    // given back while an area was read, its block was soon in pieces and couldn't be had again
+    const bool spot = LoadSpotter();
+    if (spot) g_spotter.setParallel(OcrWorkers(), RunOnCores);  // its rows on every core (the same boxes)
     LoadAreas();
-    KeepSpotterMemory(spotterHere);
+    KeepSpotterMemory(spot);
     u64 t1 = osGetTime();
     const u32 largestBefore = LargestFreeKB();  // for the log: room for the read's buffers?
     const u64 tMem = osGetTime();
@@ -2640,8 +2636,8 @@ static void Settings() {
     kt::MenuView m(Text());
     m.setTitle("Kotoba3DS");
     m.setButtons({" Choose", " Close"});
-    enum Row { kKeyTop, kKeyBottom, kKeyBoth, kTextWhere, kHide, kGreen, kSpelling, kFast, kArea, kLast, kSaved,
-               kCards, kKnown, kPc, kHelp, kRows };
+    enum Row { kKeyTop, kKeyBottom, kKeyBoth, kTextWhere, kHide, kGreen, kSpelling, kArea, kLast, kSaved, kCards,
+               kKnown, kPc, kHelp, kRows };
     FinishScreenshot();  // "Make Anki cards" may send it
     LoadAreas();
     // the paused game, as it is, for the reading-area editor (before anything is drawn on it)
@@ -2677,13 +2673,6 @@ static void Settings() {
         items[kSpelling].help =
             "How words are written when exported as Anki cards. When in kanji is turned on, words that appear in "
             "Hiragana/Katakana will have their flashcards display their kanji form, even if that Kanji form is rare.";
-        items[kFast].label = "Text boxes only";
-        items[kFast].value = g_fastMode ? "on" : "off";
-        items[kFast].help =
-            "On: reads only text boxes of one flat colour (most games' dialogue boxes), so nothing else "
-            "on the screen gets in, but text out in the scene, menus and shaded bubbles may be missed or "
-            "read in part. It may be slightly faster, but only by very little now. Off: finds every line "
-            "on the screen with the text spotter.\n\nA,  or : change.";
         items[kArea].label = "Reading area";
         items[kArea].value = AreaSummary();
         items[kArea].help = "Reads only one part of the screen. Set for each game.";
@@ -2724,9 +2713,6 @@ static void Settings() {
             SaveSettings();
         } else if (row == kSpelling) {
             g_kanjiForm = !g_kanjiForm;
-            SaveSettings();
-        } else if (row == kFast) {
-            g_fastMode = !g_fastMode;
             SaveSettings();
         } else if (dir) {
             continue;

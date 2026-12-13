@@ -145,12 +145,11 @@ Words you've saved, words you marked with **Y**, and the words of your Anki card
 used *Known words*, below) show in green wherever they appear. The list of Anki words can be as
 long as you like: it's looked up on the SD card, not loaded into memory.
 
-### Three ways to read the screen
+### Two ways to read the screen
 
 | Mode | What it reads | Best for |
 |---|---|---|
 | **Normal** (the default) | every line of text on the screen, wherever it is | most games: dialogue, speech bubbles, subtitles over the scene |
-| **Text boxes only** | only text boxes of one flat colour (most dialogue boxes) | games where menu text or labels get in the way; may miss text over the scene or in shaded bubbles |
 | **Reading area** | one part of the screen that you choose, per game | games whose text is always in the same place (a fixed dialogue box, subtitles); the quickest and cleanest |
 
 To set a reading area, pause a game with text showing, open **Select → Reading area** and press
@@ -180,7 +179,6 @@ the area.
 | *Hide (X)* | what X does: see-through, hidden, or see-through then hidden |
 | *Known words in green* | on / off: whether words you already have (Anki cards, saved, marked with Y) show in green in lookups |
 | *Saved words are written* | in kanji (the word's usual spelling, even if the game used kana: ちょっと → 一寸) or as in the game (たべた → たべる) |
-| *Text boxes only* | on / off (see the reading modes above) |
 | *Reading area* | set or clear this game's reading area |
 | *Last lookup* | reopen the text of your last lookup |
 | *Saved words* | review your saved words; Y deletes one |

@@ -29,10 +29,8 @@ struct BoxSearchMemory {
 // The most the search takes at once for a w x h screen: given that much, it never mallocs.
 size_t textBoxMemoryBytes(unsigned w, unsigned h);
 
-// rgb: w*h*3 bytes (R, G, B), rows top to bottom. Best candidate first; empty if none. Without
-// shaded, only flat-colour boxes: a box isn't grown into a gradient (Pokémon's bubbles), which is
-// most of the search's time on some screens ("fast mode").
+// rgb: w*h*3 bytes (R, G, B), rows top to bottom. Best candidate first; empty if none.
 std::vector<TextBox> findTextBoxes(const uint8_t *rgb, unsigned w, unsigned h, unsigned maxBoxes = 3,
-                                   bool shaded = true, BoxSearchMemory *mem = nullptr);
+                                   BoxSearchMemory *mem = nullptr);
 
 }  // namespace kt
