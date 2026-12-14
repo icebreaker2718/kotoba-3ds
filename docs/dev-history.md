@@ -517,6 +517,54 @@ results, options the owner chose or declined.
     (HLL / hiragana readings, @media, rows' rules), test_memhooks_arm under qemu. Locally test_meta needs
     ASAN_OPTIONS=alloc_dealloc_mismatch=0 (pre-existing: stable_sort's buffer vs the test's malloc counting).
   - Not changed (audit items judged not bugs): MemoArena's abort on malloc failure (same as the default allocator).
+- On `alpha` (2026-12-14, owner's request: "a speed pass on alpha before it goes to test", nothing may read or show
+  differently; the OCR runtime and model files (`vocr/`, `ocr/`) not to be touched, only the plugin and its side of the
+  OCR). **Where the time goes, from the card's ocr_log.txt** (the .ktd era, 533 spotter reads, Bowser's Inside Story
+  DX): a top-screen read median 230 ms = spotter 102 ms (constant) + recognition 136 ms (2 lines 119, 3 lines 152,
+  4+ more); around it ~8 ms of screen copies ("boxes 6, pictures 2") and ~9 ms for "Reading the screen..." drawn and
+  shown. The lookup opened in a median 145 ms (90-95 ms in the sessions before .ktm files, 155 with four of them:
+  ~15 ms a file), a move redrew in 25 ms (draw avg). On the PC, `tests/bench_lookup.cpp` over the 524 texts the
+  spotter reads from the 604 screens of shots/ (jitendex.ktd, the card's jpdb.ktm + kanjium.ktm, known.txt): opening a
+  lookup read the SD card 13.2 times (dictionary 7.0, .ktm 6.2), a move 6.7 times (.ktm 5.8): on the console a read
+  is ~3-4 ms (known.txt indexing, .ktm opening in the log), so the .ktm reads were most of a move and the reason
+  lookups got slower. The CPU side was small (the entry built 3 times at each open, ~2,400 font lookups).
+  - Recognition's scheduling (a worker per line, or every core on each line in turn when lines < workers) checked
+    against the console: 452 logged reads matched to their screenshots by the text read, each line's scaled width
+    from the spotter: one line on one core ~0.44 ms per scaled pixel + 12 ms, every core on it 2.4x faster + 6 ms; mean
+    error 12.6 ms. The best split of each read's lines between the two ways would gain ~1 ms on average: left as it is.
+    The rest of a read is the spotter and the recognizer themselves (vocr/, off limits).
+  - Done, each checked to read and show the same:
+    1. `.ktm`: `MetaSet` remembers what its shared buffers hold (`MetaFile::Held`): MetaSet::find's tries and the
+       entry's second spelling no longer read the same group keys / block again (-33% of .ktm reads, no memory).
+    2. `LookupView`: the .ktm answers remembered for the lookup (`metaFind`, 64 answers, freed with the view) and
+       those of the 4 words the next press can go to asked while the player reads (`warmMeta`, a prefetch step per
+       word after their lookups, before known-word checks): a move to them reads no .ktm file.
+    3. main.cpp `OpenLookup`: the dictionary's place and the .ktm files given before the text: the first word's entry
+       is laid out once (setDictionaryPlace and setMeta after it each laid it out again).
+    4. `TextRenderer::advance`: the font lookup `fallback()` made is the answer (it asked the font twice per
+       character).
+    5. `pictureColumnToFramebuffer`: each channel through a table made once per tone / band shade / format (a pixel's
+       channels don't depend on each other): ARM11 instructions for the top screen 3.76 M -> 1.54 M (2-byte picture),
+       2.99 M -> 1.55 M (3-byte).
+    6. `ScreenCanvas::fill` on 16-bit screens a halfword per pixel: the touchscreen's background 0.54 M -> 0.10 M.
+    7. `framebufferColumnsToGrey` (bmp.cpp), used by ScreenGrey when no text boxes are looked for (the spotter, an
+       area): no colour copy in between, 2.50 M -> 1.64 M a top screen.
+    Lookups (bench_lookup): open 13.2 -> 10.8 reads (.ktm 6.2 -> 3.8), moves 6.7 -> 0.4 (.ktm 0), idle 138 -> 185 (the
+    warming); font lookups open 2,443 -> 809, move 1,559 -> 933. Expected on the console: a lookup opening ~10-15 ms
+    quicker with 2 .ktm files (~25 with 4), a move ~20 ms (reads) + ~4 ms (drawing) quicker, a read ~2 ms.
+    Not worth it: a bigger dictionary block cache (96 / 192 blocks: open 10.6 / 10.2 reads, for 96 / 288 KB).
+  - Checks: bench_cli over all 604 screens, modes s / b / w, byte-identical to before (also with KT_POISON=1, and the
+    spotter with 1 worker); every screen made into a framebuffer of each of the 5 formats: grey copies and 54,360
+    paintings (3 tones, 3 bands, both picture sizes) identical to the old code (bmp.cpp compiled as another
+    namespace); the ARM build's outputs hashed the same under qemu; bench_lookup's trace over 524 lookups and 3,834
+    moves identical (also the old call order on the new code); test_ui (every channel value of the paint tables,
+    the grey copy per format), test_meta (a prefetched move reads no .ktm, the same key twice reads once; both fail on
+    the old code), test_core / test_wrap / test_ocr_core / test_memshare / test_switch pass. (test_meta's "files given
+    after the word was shown" check fails when the first .ktm given is a single pitch file, on the old code too: its
+    name isn't shown then; CI gives jpdb.ktm first.)
+  - Offered, not done (the owner's call): skip the second "Reading the screen..." box ("line 1 of 1", drawn and shown
+    once per read on a New 3DS: ~9 ms); draw the entry first and add pitch / frequency after it (the first frame
+    ~3.8 .ktm reads sooner with 2 files).
 - Known issue (owner, 2026-11-01; not new): game audio is sometimes silent after a lookup closes, for a few seconds or
   until the game gets input. Likely the game's sound engine after CTRPF's pause froze all its threads (the DSP plays out
   its queued buffers meanwhile); the screenshot write right after resume (75-400 ms of SD writes) is a smaller suspect.

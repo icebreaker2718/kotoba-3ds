@@ -42,13 +42,17 @@ static void check(bool ok, const std::string &what) {
 struct FileReader : Reader {
     FILE *f = nullptr;
     uint32_t sz = 0;
+    unsigned long reads = 0;
     bool open(const char *p) {
         f = fopen(p, "rb");
         if (f) { fseek(f, 0, SEEK_END); sz = ftell(f); }
         return f != nullptr;
     }
     ~FileReader() { if (f) fclose(f); }
-    bool read(uint32_t o, void *d, uint32_t n) override { return f && !fseek(f, o, SEEK_SET) && fread(d, 1, n, f) == n; }
+    bool read(uint32_t o, void *d, uint32_t n) override {
+        reads++;
+        return f && !fseek(f, o, SEEK_SET) && fread(d, 1, n, f) == n;
+    }
     uint32_t size() override { return sz; }
 };
 
@@ -191,6 +195,53 @@ int main(int argc, char **argv) {
         const std::string after = shown();
         check(after != before && after.find(set.file(0).title()) != std::string::npos,
               "files given after the word was shown: the entry shows them at once");
+    }
+    // the next word's pitch / frequency answers are fetched while the player reads (prefetch), so the move to it reads
+    // nothing from the files, and shows what a lookup opened on that word shows; the same answer asked twice in a row
+    // (MetaSet::find's tries, the next word in the same block) is read once
+    if (set.count()) {
+        BoxFont font;
+        TextRenderer tr(font);
+        auto metaReads = [&]() {
+            unsigned long n = 0;
+            for (FileReader *r : readers) n += r->reads;
+            return n;
+        };
+        auto entryText = [](const LookupView &v) {
+            std::string all;
+            const EntryLayout &l = v.entryLayout();
+            for (int row = 0; row < l.rowCount(); row++)
+                for (int k = l.row(row).first; k < l.row(row).first + l.row(row).count; k++)
+                    all += std::string(l.text(l.span(k)), l.span(k).len) + "|";
+            return all;
+        };
+        LookupView v(d, tr);
+        v.setMeta(&set);
+        v.setText({"本を読む"});
+        while (v.prefetch()) {
+        }
+        bool moved = true;
+        unsigned long moveReads = 0;
+        for (int k = 0; k < 4 && moved && v.selectedText() != "読む"; k++) {  // 本, を, 読む: a move, then idle
+            const unsigned long before = metaReads();
+            moved = v.moveWord(1);
+            moveReads += metaReads() - before;
+            while (v.prefetch()) {
+            }
+        }
+        LookupView fresh(d, tr);
+        fresh.setMeta(&set);
+        fresh.setText({"読む"});
+        check(moved && v.selectedText() == "読む" && moveReads == 0 && entryText(v) == entryText(fresh),
+              "a move to a word prefetched reads nothing from the files and shows the same entry (" +
+                  std::to_string(moveReads) + " reads)");
+        const unsigned long r0 = metaReads();
+        char out[160];
+        const bool a = set.find(0, "読む", "よむ", out, sizeof out);
+        const unsigned long once = metaReads() - r0;
+        const bool b = set.find(0, "読む", "よむ", out, sizeof out);
+        check(a == b && once <= 2 && metaReads() - r0 == once, "the same key again: no read (" + std::to_string(once) +
+                                                                   " then " + std::to_string(metaReads() - r0 - once) + ")");
     }
     for (FileReader *r : readers) delete r;
     printf("%s\n", fails ? "FAILED" : "all passed");

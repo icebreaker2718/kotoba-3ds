@@ -109,6 +109,14 @@ void ScreenCanvas::fill(int x, int y, int w, int h, kt::Rgb c) {
         }
         return;
     }
+    if (bpp_ == 2 && !((uintptr_t)base_ & 1)) {  // 16-bit formats: a halfword per pixel (the same bytes, low first)
+        const u16 v = (u16)(px[0] | px[1] << 8);
+        for (int xx = x; xx < x + w; xx++) {
+            u16 *q = (u16 *)(void *)at(xx, y + h - 1);
+            for (int k = 0; k < h; k++) q[k] = v;
+        }
+        return;
+    }
     for (int xx = x; xx < x + w; xx++) {
         u8 *p = at(xx, y + h - 1);  // the column runs upwards in memory
         for (int k = 0; k < h; k++, p += bpp_)

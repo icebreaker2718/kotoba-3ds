@@ -21,9 +21,16 @@ public:
     uint32_t records() const { return records_; }
     uint32_t largestGroup() const { return largestGroup_; }
     size_t memoryBytes() const { return groupPool_.capacity() + groupAt_.capacity() * 4 + groupKeyAt_.capacity() * 4; }
+    // What the shared buffers hold (MetaSet's): a group's block keys and a block of whose file, so a lookup that
+    // needs the same again (MetaSet::find's next try, the next word in the same block) reads nothing.
+    struct Held {
+        const MetaFile *segOf = nullptr, *blockOf = nullptr;
+        uint32_t segFrom = 0, segTo = 0, block = 0;
+    };
     // The value for key (expression TAB reading), copied into out (NUL-terminated): false if there is none.
-    // seg / block: the shared buffers (at least largestGroup() and 4096 bytes).
-    bool find(const char *key, size_t keyLen, char *out, size_t cap, char *seg, size_t segCap, char *block);
+    // seg / block: the shared buffers (at least largestGroup() and 4096 bytes); held (optional): what they hold.
+    bool find(const char *key, size_t keyLen, char *out, size_t cap, char *seg, size_t segCap, char *block,
+              Held *held = nullptr);
 
 private:
     Reader *reader_ = nullptr;
@@ -54,6 +61,7 @@ private:
     int count_ = 0;
     char *seg_ = nullptr, *block_ = nullptr;
     size_t segCap_ = 0;
+    MetaFile::Held held_;  // what seg_ and block_ hold
     char key_[512];
 };
 

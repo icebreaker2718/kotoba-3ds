@@ -126,6 +126,10 @@ history (measurements, console results, options chosen or declined) is in `docs/
   compare; changes to Jitendex's output are reported entry by entry.
 - `tests/ocr_cli.cpp` / `bench_cli.cpp`: the whole screen reader on screenshots, natively (-O2, no sanitizers, all of
   core/ + vocr/); `tests/build_arm_cli.sh`: the same for the 3DS's CPU under qemu-arm.
+- `tests/bench_lookup.cpp` (built as bench_cli): lookups opened on texts read (bench_cli's spotter output), moved
+  through word by word: SD card reads per open / move / idle by file (dictionary, known.txt, .ktm), font lookups, and a
+  trace of everything shown (entry spans, known marks, pixel hashes) to diff old against new. ARM11 instruction counts
+  of small routines: `qemu-arm -one-insn-per-tb -d exec -D /dev/stdout prog | grep -c ^Trace`.
 - **Backtest:** every screenshot in the card's `shots/` (QOI decoded with `mine.py`'s `open_screenshot`, ~650 now,
   mostly Mario & Luigi: Dream Team), old vs new CLI, diff the `PARAGRAPH` / `FAILED` lines.
 
@@ -144,6 +148,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
   the *Known words in green* setting (`known_green`, on by default; off skips the known-word checks and the green,
   saves still go to known.txt); *Text boxes only* removed (an old `fast=` in settings.txt is ignored; the box reader
   is left only for when the spotter can't load); the Select menu's help texts and How to use cut down.
+- Speed pass (2026-12-14, nothing shown or read differently; `docs/dev-history.md`): pitch / frequency answers of
+  the next words fetched while the player reads and remembered per lookup, repeated .ktm reads skipped; the first
+  entry laid out once instead of three times; one font lookup per character measured instead of two; the kept
+  picture painted through per-channel tables, 16-bit fills a halfword at a time; the spotter's grey copy straight
+  from the screen.
 
 ## Still to do
 
@@ -162,5 +171,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 What the release ships (dict.bin, the .ktd files, or both: +57 MB); one release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as
 「聞く，聴く」 (~60 more common words with pitch); every core on each line; an easier dictionary builder or prebuilt
-dictionaries in releases; a workflow diagram in the README. Leftover branches the owner may delete: bootlog, freq,
+dictionaries in releases; a workflow diagram in the README; from the 2026-12-14 speed pass: skipping the second
+"Reading the screen..." box ("line 1 of 1", ~9 ms a read on a New 3DS), and drawing the entry before its pitch /
+frequency lines (the first frame sooner by the .ktm reads). Leftover branches the owner may delete: bootlog, freq,
 heap, mem-fix, release-1.1.0, speed2, symbolize, ui-overhaul, ui-speed.

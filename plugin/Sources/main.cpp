@@ -1879,6 +1879,23 @@ static uint8_t *ScreenGrey(int i, std::vector<kt::TextBox> &boxes, bool &owned, 
     const Screen &s = ScreenOf(i);
     const u32 W = ScreenW(i), bpp = s.BytesPerPixel;
     if (bpp < 2 || bpp > 4) return nullptr;
+    if (!wantBoxes && W > 1 && Column(s, 1) - Column(s, 0) == (int)(240 * bpp)) {
+        // no text boxes to look for (the spotter, a reading area): the grey picture straight from the screen, no
+        // colour copy in between (the same bytes, a third fewer ARM11 instructions: 1.6 M for the top screen)
+        boxes.clear();
+        g_boxSearchShort[i] = 0;
+        g_boxSearchLent[i] = false;
+        g_boxSearchMs[i] = 0;
+        uint8_t *grey = nullptr;
+        if (g_greyPool && (size_t)W * 240 <= (i == 0 ? kGreyTopBytes : kGreyPoolBytes - kGreyTopBytes)) {
+            grey = g_greyPool + (i == 0 ? 0 : kGreyTopBytes);
+        } else {
+            grey = (uint8_t *)malloc((size_t)W * 240);
+            owned = grey != nullptr;
+        }
+        if (grey) kt::framebufferColumnsToGrey(Column(s, 0), W, 240, (int)s.Format, bpp, grey);
+        return grey;
+    }
     // the colour copy in the pictures' memory (the pictures are taken after it, from the screens
     // themselves): no ~300 KB block to find each read, and only that much more while boxes are searched
     const bool inPool = g_picPool && (size_t)W * 240 * 3 <= kPicPoolBytes;
@@ -2068,6 +2085,10 @@ static void OpenLookup(const std::vector<std::string> &blocks, bool textOnTop) {
     LoadKnown();
     v.setKnown(&g_known);
     v.setShowKnown(g_showKnown);
+    // the dictionary's place and the pitch / frequency files before the text: the first word's entry is then laid
+    // out once (given after it, as RunLookupView does again, each laid it out once more)
+    v.setDictionaryPlace(DictPlace(), DictCount());
+    v.setMeta(&g_meta);
     v.setText(blocks);
     RunLookupView(v);
     DropView();

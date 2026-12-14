@@ -76,7 +76,7 @@ bool MetaFile::open(Reader *r, std::string &error) {
     return true;
 }
 
-bool MetaFile::find(const char *key, size_t kn, char *out, size_t cap, char *seg, size_t segCap, char *buf) {
+bool MetaFile::find(const char *key, size_t kn, char *out, size_t cap, char *seg, size_t segCap, char *buf, Held *held) {
     if (!reader_ || groupAt_.empty() || !cap) return false;
     // the group: the last whose first key <= key
     size_t lo = 0, hi = groupAt_.size();
@@ -91,7 +91,11 @@ bool MetaFile::find(const char *key, size_t kn, char *out, size_t cap, char *seg
     // its block keys: the last block whose first key <= key
     const uint32_t from = groupAt_[g], to = g + 1 < groupAt_.size() ? groupAt_[g + 1] : keyLen_;
     if (to <= from || to - from > segCap || to > keyLen_) return false;
-    if (!reader_->read(keyOff_ + from, seg, to - from)) return false;
+    if (!held || held->segOf != this || held->segFrom != from || held->segTo != to) {  // not in seg already
+        if (held) held->segOf = nullptr;
+        if (!reader_->read(keyOff_ + from, seg, to - from)) return false;
+        if (held) held->segOf = this, held->segFrom = from, held->segTo = to;
+    }
     uint32_t blk = (uint32_t)(g * groupStep_), b = blk;
     for (uint32_t p = 0; p + 2 <= to - from; b++) {
         const uint32_t n = rd16((const uint8_t *)seg + p);
@@ -100,7 +104,12 @@ bool MetaFile::find(const char *key, size_t kn, char *out, size_t cap, char *seg
         blk = b;
         p += 2 + n;
     }
-    if (blk >= blocks_ || !reader_->read(dataOff_ + blk * blockSize_, buf, blockSize_)) return false;
+    if (blk >= blocks_) return false;
+    if (!held || held->blockOf != this || held->block != blk) {  // not in buf already
+        if (held) held->blockOf = nullptr;
+        if (!reader_->read(dataOff_ + blk * blockSize_, buf, blockSize_)) return false;
+        if (held) held->blockOf = this, held->block = blk;
+    }
     // its records: key NUL value NUL, in order, NULs after the last
     for (uint32_t p = 0; p < blockSize_ && buf[p];) {
         const char *k = buf + p;
@@ -140,6 +149,7 @@ bool MetaSet::add(Reader *r, std::string &error) {
         char *s = (char *)realloc(seg_, f.largestGroup());
         if (!s) { error = "not enough memory"; return false; }
         seg_ = s;
+        held_.segOf = nullptr;
         segCap_ = f.largestGroup();
     }
     if (!block_) { error = "not enough memory"; return false; }
@@ -195,7 +205,7 @@ bool MetaSet::find(int i, const std::string &expression, const std::string &read
             }
             if (!changed) continue;  // already hiragana: pass 0 asked for it
         }
-        if (files_[i].find(key_, n, out, cap, seg_, segCap_, block_)) return true;
+        if (files_[i].find(key_, n, out, cap, seg_, segCap_, block_, &held_)) return true;
     }
     return false;
 }

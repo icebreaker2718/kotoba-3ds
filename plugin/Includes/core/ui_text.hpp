@@ -102,7 +102,7 @@ private:
     size_t slabUsed_ = 0;
     unsigned count_ = 0;
     Scaled found_;
-    uint32_t fallback(uint32_t cp);
+    uint32_t fallback(uint32_t cp, GlyphInfo *gi = nullptr, bool *found = nullptr);
     const Scaled *scaled(uint32_t cp, int size);  // valid until the next call
 };
 

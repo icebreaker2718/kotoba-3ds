@@ -94,6 +94,7 @@ public:
     void setMeta(MetaSet *m) {
         if (m == meta_) return;
         meta_ = m;
+        metaMemo_.clear();
         if (selBlock_ >= 0) buildEntry();
     }
 
@@ -169,9 +170,17 @@ private:
     int dictIndex_ = 0, dictCount_ = 1;
     MetaSet *meta_ = nullptr;
     void addPitchAndFrequency(const Entry &e, const std::string &expr);
+    // The pitch / frequency files' answers this lookup has had (each is 2+ SD card reads), the neighbours' fetched
+    // while the player reads (prefetch), so a move to the next word reads nothing from those files.
+    struct MetaAnswer { int file; size_t cap; bool found; std::string key, value; };
+    std::vector<MetaAnswer> metaMemo_;
+    static const size_t kMetaMemoMax = 64;
+    bool metaFind(int i, const std::string &expression, const std::string &reading, char *out, size_t cap);
+    bool metaFor(int i, const Entry &e, const std::string &expr, char *out, size_t cap);  // file i's value for the entry
+    bool warmMeta(int block, size_t byte);
     Rgb statusColor_;
 
-    struct Cached { int block; size_t byte; SearchOutput so; };
+    struct Cached { int block; size_t byte; SearchOutput so; bool metaWarm = false; };
     std::vector<Cached> cache_;
     // known words: per block, per word character
     // a word character: whether the longest word starting there is known (state 0 not checked

@@ -11,6 +11,7 @@
 #include "core/bmp.hpp"
 #include "core/kana.hpp"
 #include "core/known_words.hpp"
+#include "core/local_ocr.hpp"  // greyFromRGBInto
 #include "core/net.hpp"  // MemReader
 #include "core/lookup_view.hpp"
 #include "core/menu_view.hpp"
@@ -118,6 +119,67 @@ int main(int argc, char **argv) {
             bool ok = back[0] == (fmt == 4 ? 0xF0 : 0xF8) && back[2] == (fmt == 4 ? 0x00 : 0x08);
             check(ok, "framebuffer format " + std::to_string(fmt) + " round trip");
         }
+    }
+    {   // the kept picture painted onto a screen (dimmed, see-through, the entry's band): the same bytes as the
+        // per-pixel arithmetic it replaced (picturePixelRGB, the tone, the band's shade, rgbToFramebuffer), every
+        // channel value, both picture sizes, every format, tone and a few shades
+        auto reference = [](const uint8_t *pic, unsigned n, unsigned pb, int tone, unsigned from, unsigned keep, int fmt,
+                            unsigned bpp, uint8_t *fb) {
+            for (unsigned i = 0; i < n; i++, pic += pb, fb += bpp) {
+                uint8_t c[3];
+                picturePixelRGB(pic, pb, c);
+                unsigned r = c[0], g = c[1], b = c[2];
+                if (tone == 1) r = (r >> 3) + (r >> 4), g = (g >> 3) + (g >> 4), b = (b >> 3) + (b >> 4);
+                else if (tone == 2) r >>= 1, g >>= 1, b >>= 1;
+                if (i >= from) r = (r * keep) >> 8, g = (g * keep) >> 8, b = (b * keep) >> 8;
+                const uint8_t o[3] = {(uint8_t)r, (uint8_t)g, (uint8_t)b};
+                rgbToFramebuffer(o, fmt, fb);
+            }
+        };
+        bool same = true;
+        unsigned cases = 0;
+        const unsigned n = 256 * 3;  // every value of each channel, a column's worth at a time, half of it in the band
+        std::vector<uint8_t> pic(n * 3), a(n * 4), b(n * 4);
+        for (unsigned pb : {2u, 3u})
+            for (int fmt = 0; fmt < 5 && same; fmt++)
+                for (int tone = 0; tone < 3 && same; tone++)
+                    for (unsigned keep : {255u - 185u, 0u, 128u, 255u})
+                        for (int pass = 0; pass < 4 && same; pass++) {
+                            for (unsigned i = 0; i < n; i++) {  // pass 0-2: channel `pass` runs through every value
+                                const unsigned v = i & 255, o = (i * 2654435761u) >> 8;
+                                const unsigned r = pass == 0 ? v : o & 255, g = pass == 1 ? v : (o >> 8) & 255,
+                                               bb = pass == 2 ? v : (o >> 16) & 255;
+                                if (pb == 3) {
+                                    pic[i * 3] = (uint8_t)r, pic[i * 3 + 1] = (uint8_t)g, pic[i * 3 + 2] = (uint8_t)bb;
+                                } else {  // the 16-bit picture: every value of the field (the low bits of v)
+                                    const unsigned px = pass == 3 ? (i * 40503u) & 0xFFFF
+                                                                  : ((r & 31) << 11) | ((g & 63) << 5) | (bb & 31);
+                                    pic[i * 2] = (uint8_t)px, pic[i * 2 + 1] = (uint8_t)(px >> 8);
+                                }
+                            }
+                            const unsigned bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
+                            std::fill(a.begin(), a.end(), 0x5A);
+                            std::fill(b.begin(), b.end(), 0x5A);
+                            for (unsigned from : {0u, n / 2, n}) {
+                                reference(pic.data(), n, pb, tone, from, keep, fmt, bpp, a.data());
+                                pictureColumnToFramebuffer(pic.data(), n, pb, tone, from, keep, fmt, bpp, b.data());
+                                same = same && a == b;
+                                cases++;
+                            }
+                        }
+        check(same && cases == 2 * 5 * 3 * 4 * 4 * 3, "painted picture: the same bytes as the per-pixel arithmetic");
+        // the screen straight to grey: the same as through the colour copy
+        bool grey = true;
+        std::vector<uint8_t> fb(40 * 24 * 4), rgb(40 * 24 * 3), g1(40 * 24), g2(40 * 24);
+        for (size_t i = 0; i < fb.size(); i++) fb[i] = (uint8_t)((i * 2654435761u) >> 11);
+        for (int fmt = 0; fmt < 5; fmt++) {
+            const unsigned bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
+            framebufferColumnsToRGB(fb.data(), 40, 24, fmt, bpp, rgb.data());
+            greyFromRGBInto(rgb.data(), 40, 24, g1.data());
+            framebufferColumnsToGrey(fb.data(), 40, 24, fmt, bpp, g2.data());
+            grey = grey && g1 == g2;
+        }
+        check(grey, "framebuffer straight to grey: the same as through the colour copy, every format");
     }
     if (argc < 2) {
         printf(fails ? "%d FAILED\n" : "ALL PASSED (no dictionary: view tests skipped)\n", fails);

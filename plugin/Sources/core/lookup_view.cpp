@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 #include "core/kana.hpp"
 
@@ -210,15 +211,59 @@ void LookupView::setText(const std::vector<std::string> &blocks) {
     if (!hasResult() && first >= 0) selectAt(cells_[first].block, cells_[first].byte);
 }
 
+// MetaSet::find, remembered for this lookup (the same files, the same answer).
+bool LookupView::metaFind(int i, const std::string &expression, const std::string &reading, char *out, size_t cap) {
+    if (!cap) return false;
+    std::string key = expression;
+    key += '\t';
+    key += reading;
+    for (const MetaAnswer &a : metaMemo_)
+        if (a.file == i && a.cap == cap && a.key == key) {
+            if (a.found) memcpy(out, a.value.c_str(), a.value.size() + 1);  // as find() wrote it (< cap)
+            return a.found;
+        }
+    MetaAnswer a;
+    a.file = i;
+    a.cap = cap;
+    a.found = meta_->find(i, expression, reading, out, cap);
+    if (a.found) a.value = out;
+    a.key.swap(key);
+    if (metaMemo_.size() >= kMetaMemoMax) metaMemo_.erase(metaMemo_.begin());
+    metaMemo_.push_back(std::move(a));
+    return metaMemo_.back().found;
+}
+
+// File i's value for entry e shown as expr: the pair, then the entry's own spelling when expr is another.
+bool LookupView::metaFor(int i, const Entry &e, const std::string &expr, char *out, size_t cap) {
+    return metaFind(i, expr, e.reading, out, cap) || (expr != e.expression && metaFind(i, e.expression, e.reading, out, cap));
+}
+
+// While the player reads: the pitch / frequency answers a move to (block, byte) will need (its first match, as
+// selectAt shows it), asked now. False when they were asked already (or there is nothing to ask).
+bool LookupView::warmMeta(int block, size_t byte) {
+    if (!meta_ || !meta_->count()) return false;
+    for (Cached &c : cache_) {
+        if (c.block != block || c.byte != byte) continue;
+        if (c.metaWarm) return false;
+        c.metaWarm = true;
+        if (c.so.results.empty()) return false;
+        const Result &r = c.so.results[0];
+        Entry e;
+        if (!dict_.entry(r.entryId, e, false)) return false;
+        const std::string expr = expressionFor(e, r.matchedKey);
+        char val[160];  // addPitchAndFrequency's size: the answers are remembered by it
+        for (int i = 0; i < meta_->count(); i++) metaFor(i, e, expr, val, sizeof(val));
+        return true;
+    }
+    return false;
+}
+
 // Under the word: each pitch accent file's patterns (the reading with a line over its high morae, a mark where it
 // drops, and Yomitan's number), then every frequency file's value on one line ("JPDBv2 1,234 · BCCWJ 2,050").
 void LookupView::addPitchAndFrequency(const Entry &e, const std::string &expr) {
     if (!meta_ || !meta_->count()) return;
     char val[160];
-    auto find = [&](int i) {
-        return meta_->find(i, expr, e.reading, val, sizeof(val)) ||
-               (expr != e.expression && meta_->find(i, e.expression, e.reading, val, sizeof(val)));
-    };
+    auto find = [&](int i) { return metaFor(i, e, expr, val, sizeof(val)); };
     const std::string &reading = e.reading.empty() ? expr : e.reading;
     // Pitch accent on one line: each file's patterns (valid downstep positions, in its order, at most 6); files that
     // give the same patterns share one group, their names joined: "Kanjium, NHK もり [0]   ·   NHK ..."
@@ -629,6 +674,11 @@ bool LookupView::prefetch() {
     for (int step = 0; step < 4; step++) {
         bool ok = step == 0 ? wordTarget(1, b, at) : step == 1 ? wordTarget(-1, b, at) : rowTarget(step == 2 ? 1 : -1, b, at);
         if (ok && !isCached(b, at)) { lookup(b, at); return true; }
+    }
+    // and their pitch accent / frequency answers (a step per word, every file)
+    for (int step = 0; step < 4; step++) {
+        bool ok = step == 0 ? wordTarget(1, b, at) : step == 1 ? wordTarget(-1, b, at) : rowTarget(step == 2 ? 1 : -1, b, at);
+        if (ok && warmMeta(b, at)) return true;
     }
     // then a few words further on
     int ahead = 0;
