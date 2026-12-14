@@ -379,13 +379,29 @@ const std::vector<size_t> &LookupView::stops(size_t b) const {
         stopsReady_[b] = 1;
         size_t at = 0;
         std::vector<size_t> lens;
-        for (const std::string &w : chunkText(dict_, blocks_[b])) {
-            size_t i = 0;
+        const std::vector<std::string> chunks = chunkText(dict_, blocks_[b]);
+        for (size_t c = 0; c < chunks.size(); c++) {
+            const std::string &w = chunks[c];
+            size_t i = 0, wordLen = w.size(), numBytes;
+            std::string numKanji;
+            // a number with the word it starts read as kanji (2人 as 二人): one word, not a stop at each piece, when
+            // the longest match there ends where a piece ends
+            if (kanjiNumberAt(blocks_[b], at, numBytes, numKanji)) {
+                size_t longest = 0;
+                for (const Result &r : scanWordAt(dict_, blocks_[b], at).results)
+                    if (!r.prefixOnly) longest = std::max(longest, r.surface.size());
+                size_t end = wordLen, k = c;
+                while (end < longest && k + 1 < chunks.size()) end += chunks[++k].size();
+                if (end == longest && k > c) {
+                    wordLen = end;
+                    c = k;
+                }
+            }
             if (isWordChar(utf8Next(w, i))) {
                 stops_[b].push_back(at);
-                lens.push_back(w.size());
+                lens.push_back(wordLen);
             }
-            at += w.size();
+            at += wordLen;
         }
         // known words are looked for at every character, not only where the split starts words:
         // 天気 in いい天気, the second ケーキ in ケーキとケーキ
@@ -600,7 +616,7 @@ SearchOutput LookupView::lookup(int block, size_t byte) {
     Cached c;
     c.block = block;
     c.byte = byte;
-    c.so = scanAt(dict_, blocks_[block], byte);
+    c.so = scanWordAt(dict_, blocks_[block], byte);  // a number also as kanji: 2人 -> 二人
     trimResults(c.so);
     if (!c.so.results.empty()) {  // read its entry too, so its disk blocks are in the cache
         Entry e;
@@ -733,12 +749,15 @@ void LookupView::formsOf(const SearchOutput &so, std::vector<std::string> &forms
     if (kanjiSurface) *kanjiSurface = false;
     if (!r) return;
     len = r->surface.size();
+    size_t numBytes = 0;
+    std::string numKanji;
     auto put = [&](const std::string &f) {
         if (!f.empty() && std::find(forms.begin(), forms.end(), f) == forms.end()) forms.push_back(f);
     };
     Entry e;
     const bool haveEntry = dict_.entry(r->entryId, e, false);  // the forms only: no sense lines
-    if (hasKanji(r->surface)) {
+    // a number found as kanji (3つ as 三つ): its spellings are the kanji ones, as if it had been written so
+    if (hasKanji(r->surface) || kanjiNumberAt(r->surface, 0, numBytes, numKanji)) {
         if (kanjiSurface) *kanjiSurface = true;
         if (haveEntry) {
             put(cardExpressionFor(e, r->matchedKey));
@@ -767,7 +786,7 @@ bool LookupView::checkKnown() {
             for (const Cached &c : cache_)
                 if (c.block == (int)b && c.byte == m.byte) { so = c.so; cached = true; break; }
             if (!cached) {  // looked up without taking a place in the cache the moves use
-                so = scanAt(dict_, blocks_[b], m.byte);
+                so = scanWordAt(dict_, blocks_[b], m.byte);
                 trimResults(so);
             }
             bool kanji = false;

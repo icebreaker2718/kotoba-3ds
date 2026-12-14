@@ -525,8 +525,9 @@ bool LocalOcr::recognize(const uint8_t *grey, unsigned w, unsigned h, const void
     std::stable_sort(order.begin(), order.begin() + n,
                      [&](unsigned a, unsigned b) { return todoLines[a].w * todoLines[b].h > todoLines[b].w * todoLines[a].h; });
     job.order = order.data();
+    // with every core at work there is no "line k of n" to show: the "Reading the screen..." box already up stays
+    // (drawing and showing it again cost ~9 ms a read on a New 3DS); one at a time, each line is shown
     if (team) {
-        if (progress) progress(0, 1);
         LineTeam lt;
         lt.job = &job;
         lt.workers = workers_;
@@ -535,7 +536,6 @@ bool LocalOcr::recognize(const uint8_t *grey, unsigned w, unsigned h, const void
         lt.par.workers = workers_;
         runner_(workers_, lineTeamMember, &lt);
     } else if (workers > 1) {
-        if (progress) progress(0, 1);
         runner_(workers, lineWorker, &job);
     } else {
         for (unsigned k = 0; k < n; k++) {  // one at a time, with progress

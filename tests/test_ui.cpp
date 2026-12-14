@@ -670,6 +670,51 @@ int main(int argc, char **argv) {
         q.drawBottom(qb);
         check(q.selected() == -1, "a message screen has no rows");
     }
+    {   // a word that starts with a number is looked up with the number in kanji (2人 as 二人)
+        auto num = [](const std::string &t, size_t at, size_t wantBytes, const char *want) {
+            size_t bytes = 0;
+            std::string k;
+            const bool ok = kanjiNumberAt(t, at, bytes, k);
+            return want ? ok && bytes == wantBytes && k == want : !ok;
+        };
+        check(num("2人", 0, 1, "二") && num("20歳", 0, 2, "二十") && num("100円", 0, 3, "百") && num("1000", 0, 4, "千") &&
+                  num("10000", 0, 5, "一万") && num("12345", 0, 5, "一万二千三百四十五") && num("0点", 0, 1, "零") &&
+                  num("100000000", 0, 9, "一億") && num("２人", 0, 3, "二") && num("１０日", 0, 6, "十"),
+              "numbers in kanji: 2 二, 20 二十, 100 百, 1000 千, 10000 一万, 12345, 0 零, 一億, full-width digits");
+        check(num("1,000円", 0, 5, "千") && num("12,345,678", 0, 10, "千二百三十四万五千六百七十八") &&
+                  num("1,00", 0, 1, "一") && num("1234,567", 0, 4, "千二百三十四"),
+              "thousands commas: 1,000 千; a comma not followed by three digits ends the number");
+        check(num("1.5倍", 0, 0, nullptr) && num("21日", 1, 0, nullptr) && num("1234567890123", 0, 0, nullptr) &&
+                  num("人", 0, 0, nullptr),
+              "not a number of its own: a decimal, the 1 of 21, more than 12 digits, no digit");
+        SearchOutput so = scanWordAt(dict, "2人で行く", 0);
+        check(!so.results.empty() && so.results[0].matchedKey == "二人" && so.results[0].surface == "2人" &&
+                  so.query == "2人",
+              "2人で行く: 二人 first, as written 2人 (" + (so.results.empty() ? std::string("none") : so.results[0].matchedKey) + ")");
+        SearchOutput plain = scanWordAt(dict, "人で", 0), same = scanAt(dict, "人で", 0);
+        bool sameResults = plain.results.size() == same.results.size() && plain.query == same.query;
+        for (size_t i = 0; sameResults && i < plain.results.size(); i++)
+            sameResults = plain.results[i].entryId == same.results[i].entryId && plain.results[i].surface == same.results[i].surface;
+        check(sameResults, "no number there: scanAt's results as they were");
+        LookupView n(dict, tr);
+        n.setText({"2人で20歳の誕生日を祝った"});
+        const EntryLayout &l = n.entryLayout();
+        const std::string head = l.rowCount() ? std::string(l.text(l.span(l.row(0).first)), l.span(l.row(0).first).len) : "";
+        check(n.selectedText() == "2人" && head == "二人", "the lookup opens on 2人 shown as 二人 [" + n.selectedText() + "] " + head);
+        n.moveWord(1);
+        check(n.selectedText() == "で", "the next word after 2人 is で, not 人 [" + n.selectedText() + "]");
+        n.moveWord(1);
+        check(n.selectedText() == "20歳", "20歳 as 二十歳 [" + n.selectedText() + "]");
+        n.moveWord(-1);
+        n.moveWord(-1);
+        check(n.selectedText() == "2人", "back to 2人 in two moves [" + n.selectedText() + "]");
+        LookupView m3(dict, tr);
+        m3.setText({"3つある"});
+        const std::vector<std::string> forms = m3.selectedForms();
+        check(m3.selectedText() == "3つ" && std::find(forms.begin(), forms.end(), "三つ") != forms.end() &&
+                  std::find(forms.begin(), forms.end(), "三ツ") == forms.end(),
+              "3つ: known as 三つ (the kanji spellings, no katakana made of it)");
+    }
     printf(fails ? "%d FAILED\n" : "ALL PASSED\n", fails);
     return fails ? 1 : 0;
 }

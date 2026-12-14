@@ -565,6 +565,18 @@ results, options the owner chose or declined.
   - Offered, not done (the owner's call): skip the second "Reading the screen..." box ("line 1 of 1", drawn and shown
     once per read on a New 3DS: ~9 ms); draw the entry first and add pitch / frequency after it (the first frame
     ~3.8 .ktm reads sooner with 2 files).
+- On `alpha` (2026-12-14, owner's choices the same day): **the second busy box skipped**: `recognize()` no longer calls
+  progress(0, 1) when every core works on the lines (team, or a worker per line); one worker still shows "line k of
+  n". And a new feature, **numbers looked up as kanji**: a lookup that starts at a number written in digits (ASCII or
+  full width; thousands commas; not inside a number, not a decimal, up to 12 digits) also looks it up with the number
+  in kanji (`kanjiNumberAt`: 2 二, 20 二十, 100 百, 1000 千, 10000 一万, 0 零; `scanWordAt`): the matches that
+  cover the whole number come first, surfaces as written (2人), matchedKey the kanji (二人, the headword shown), then
+  the plain matches not already there. Known-word checks use it too, and a number-led match counts as written in
+  kanji (3つ known as 三つ, no 三ツ made of it); the word stops join a number to the word it starts (2|人 -> 2人)
+  when the match ends where a piece ends. Over the 524 texts read from shots/: the 36 lookups with digits changed,
+  no other (1度 一度, 1回 一回, 3人組 三人組, 2人 二人, 5つ 五つ, 1人で 一人で, 2階 二階, 1番 一番, 1000000 百万,
+  2倍 二倍...). OCR output unchanged (bench_cli, 604 screens x 3 modes); test_ui checks the conversion, commas,
+  decimals, 2人で行く, moving over 2人 / 20歳 and 3つ's spellings.
 - Known issue (owner, 2026-11-01; not new): game audio is sometimes silent after a lookup closes, for a few seconds or
   until the game gets input. Likely the game's sound engine after CTRPF's pause froze all its threads (the DSP plays out
   its queued buffers meanwhile); the screenshot write right after resume (75-400 ms of SD writes) is a smaller suspect.

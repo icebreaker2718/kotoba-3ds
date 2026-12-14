@@ -171,6 +171,109 @@ SearchOutput scanAt(Dictionary &dict, const std::string &text, size_t start, uin
     return so;
 }
 
+// 0-9 in ASCII or full width: its value, else -1
+static int digitValue(uint32_t cp) {
+    if (cp >= '0' && cp <= '9') return (int)(cp - '0');
+    if (cp >= 0xFF10 && cp <= 0xFF19) return (int)(cp - 0xFF10);
+    return -1;
+}
+
+// 1..9999 in kanji: 千, 百 and 十 without 一 before them (千二百三十四)
+static void kanjiGroup(unsigned g, std::string &out) {
+    static const char *const kDigits[10] = {"", "一", "二", "三", "四", "五", "六", "七", "八", "九"};
+    static const unsigned kUnits[3] = {1000, 100, 10};
+    static const char *const kUnitNames[3] = {"千", "百", "十"};
+    for (int u = 0; u < 3; u++) {
+        const unsigned d = g / kUnits[u] % 10;
+        if (!d) continue;
+        if (d > 1) out += kDigits[d];
+        out += kUnitNames[u];
+    }
+    out += kDigits[g % 10];
+}
+
+bool kanjiNumberAt(const std::string &text, size_t start, size_t &bytes, std::string &kanji) {
+    bytes = 0;
+    kanji.clear();
+    if (start >= text.size()) return false;
+    if (start > 0) {  // inside a number (the 1 of 21日): not a number of its own
+        size_t p = start;
+        do p--; while (p > 0 && ((unsigned char)text[p] & 0xC0) == 0x80);
+        size_t q = p;
+        if (digitValue(utf8Next(text, q)) >= 0) return false;
+    }
+    uint64_t value = 0;
+    unsigned digits = 0, inGroup = 0;
+    bool grouped = false;
+    size_t i = start, end = start;
+    while (i < text.size()) {
+        size_t j = i;
+        const uint32_t cp = utf8Next(text, j);
+        const int d = digitValue(cp);
+        if (d >= 0) {
+            if (++digits > 12) return false;
+            value = value * 10 + (unsigned)d;
+            inGroup++;
+            i = end = j;
+            continue;
+        }
+        // a thousands comma: one to three digits before the first, then three digits and no more after each
+        if ((cp == ',' || cp == 0xFF0C) && inGroup >= 1 && inGroup <= 3 && (!grouped || inGroup == 3)) {
+            unsigned next = 0;
+            size_t k = j;
+            while (k < text.size() && next < 4) {
+                size_t m = k;
+                if (digitValue(utf8Next(text, m)) < 0) break;
+                next++;
+                k = m;
+            }
+            if (next != 3) break;
+            grouped = true;
+            inGroup = 0;
+            i = j;
+            continue;
+        }
+        if (cp == '.' || cp == 0xFF0E) {  // 1.5: a decimal, not read as a whole number
+            size_t m = j;
+            if (j < text.size() && digitValue(utf8Next(text, m)) >= 0) return false;
+        }
+        break;
+    }
+    if (!digits || (grouped && inGroup != 3)) return false;
+    bytes = end - start;
+    if (!value) {
+        kanji = "零";
+        return true;
+    }
+    const unsigned oku = (unsigned)(value / 100000000u), man = (unsigned)(value / 10000u % 10000u),
+                   rest = (unsigned)(value % 10000u);
+    if (oku) kanjiGroup(oku, kanji), kanji += "億";
+    if (man) kanjiGroup(man, kanji), kanji += "万";
+    if (rest) kanjiGroup(rest, kanji);
+    return true;
+}
+
+SearchOutput scanWordAt(Dictionary &dict, const std::string &text, size_t start, uint32_t maxChars, uint32_t maxResults) {
+    SearchOutput plain = scanAt(dict, text, start, maxChars, maxResults);
+    size_t bytes = 0;
+    std::string kanji;
+    if (!kanjiNumberAt(text, start, bytes, kanji)) return plain;
+    // the same text with the number in kanji, looked up from the same place
+    const std::string asKanji = text.substr(0, start) + kanji + text.substr(start + bytes);
+    SearchOutput num = scanAt(dict, asKanji, start, maxChars, maxResults);
+    SearchOutput out;
+    for (Result &r : num.results) {
+        if (r.surface.size() < kanji.size()) continue;  // only part of the number (二 of 二十)
+        r.surface = text.substr(start, bytes + (r.surface.size() - kanji.size()));  // as written: 2人
+        out.results.push_back(r);
+    }
+    if (out.results.empty()) return plain;
+    out.query = out.results[0].surface;
+    for (const Result &r : plain.results)
+        if (out.results.size() < maxResults && !hasResult(out.results, r.entryId)) out.results.push_back(r);
+    return out;
+}
+
 static size_t longestWordAt(Dictionary &dict, const std::string &text, size_t i, uint32_t maxChars) {
     SearchOutput so = scanAt(dict, text, i, maxChars, 1);
     size_t len = 0;

@@ -152,7 +152,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
   the next words fetched while the player reads and remembered per lookup, repeated .ktm reads skipped; the first
   entry laid out once instead of three times; one font lookup per character measured instead of two; the kept
   picture painted through per-channel tables, 16-bit fills a halfword at a time; the spotter's grey copy straight
-  from the screen.
+  from the screen. Then (owner's choices): no second "Reading the screen..." box when every core reads the lines;
+  a lookup that starts with a number also looks it up with the number in kanji (`scanWordAt` / `kanjiNumberAt` in
+  search.cpp: 2人 as 二人, 20歳 as 二十歳, 1,000円 as 千円; those matches first, then the plain ones; the
+  surface stays as written, so the highlight, the sentence and mined.tsv's query show 2人; the word stops follow it,
+  so 2人 is one word; the OCR's own dictionary checks and chunkText are unchanged).
 
 ## Still to do
 
@@ -171,7 +175,6 @@ history (measurements, console results, options chosen or declined) is in `docs/
 What the release ships (dict.bin, the .ktd files, or both: +57 MB); one release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as
 「聞く，聴く」 (~60 more common words with pitch); every core on each line; an easier dictionary builder or prebuilt
-dictionaries in releases; a workflow diagram in the README; from the 2026-12-14 speed pass: skipping the second
-"Reading the screen..." box ("line 1 of 1", ~9 ms a read on a New 3DS), and drawing the entry before its pitch /
-frequency lines (the first frame sooner by the .ktm reads). Leftover branches the owner may delete: bootlog, freq,
+dictionaries in releases; a workflow diagram in the README; from the 2026-12-14 speed pass: drawing the entry
+before its pitch / frequency lines (the first frame sooner by the .ktm reads). Leftover branches the owner may delete: bootlog, freq,
 heap, mem-fix, release-1.1.0, speed2, symbolize, ui-overhaul, ui-speed.
