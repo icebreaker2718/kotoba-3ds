@@ -14,7 +14,9 @@ words first by a frequency dictionary in the folder (JPDB's when there is one).
 
 When an SD card with Kotoba3DS on it (3ds/kotoba3ds/) is plugged in, the files are copied to 3ds/kotoba3ds/dicts/:
 a file already there for the same dictionary (by the name inside it, whatever the file is called) is replaced, others
-are added; nothing on the card is deleted. The plugin opens the first .ktd by file name; Select switches to the next.
+are added; nothing on the card is deleted. The plugin opens the first .ktd by file name, Select switches to the next:
+a new dictionary doesn't take the place of the one that opens first ("z-" goes in front of its name when it would),
+and on a card without any, Jitendex (or JMdict) opens first.
 
   --folder DIR   the zips' folder (default: mine.py's config.json "dictionaries" folder, else tools/dictionaries)
   --sd PATH      the SD card (its root) when it isn't found, or there are several
@@ -173,34 +175,66 @@ def same_file(a, b):
                 return True
 
 
+GENERAL = re.compile(r"jitendex|jmdict", re.I)  # general dictionaries (mine.py puts them first too); not JMnedict
+
+
+def card_names(made, there, existing):
+    """The file name on the card for each made file: the card's own for a dictionary it has (by the name inside),
+    else the made file's. The 3DS opens the first .ktd by name, so a new one never takes the place of the one that
+    opens first now ("z-" in front when it would), and on a card with none yet Jitendex / JMdict opens first."""
+    taken = {n.lower() for n in existing}
+    names, written = [], set()
+    for src, title, zipname in made:
+        ext = os.path.splitext(src)[1].lower()
+        name = there.get((ext, title))
+        if name is not None and name in written:  # two zips of one dictionary (two revisions): both kept
+            name = None
+        names.append(name)
+        if name:
+            written.add(name)
+    ktds = sorted(n for n in existing if n.lower().endswith(".ktd"))
+    first = ktds[0] if ktds else None
+    order = list(range(len(made)))
+    if first is None:  # a card without dictionaries: the general one's name first
+        general = [i for i in order if made[i][0].lower().endswith(".ktd") and
+                   (GENERAL.search(made[i][1]) or GENERAL.search(made[i][2]))]
+        order = general[:1] + [i for i in order if i not in general[:1]]
+    for i in order:
+        if names[i] is not None:
+            continue
+        src, title, zipname = made[i]
+        ext = os.path.splitext(src)[1].lower()
+        name = os.path.basename(src)
+        if ext == ".ktd" and first is not None:
+            while name < first:
+                name = "z-" + name
+        stem = os.path.splitext(name)[0]
+        k = 2
+        while name.lower() in taken:
+            name = f"{stem}-{k}{ext}"
+            k += 1
+        taken.add(name.lower())
+        names[i] = name
+        if ext == ".ktd" and first is None:
+            first = name
+    return names
+
+
 def copy_to_card(made, card):
-    """made: [(path, title)] -> copies into card/3ds/kotoba3ds/dicts/. Returns False when something failed."""
+    """made: [(path, title, zip name)] -> copies into card/3ds/kotoba3ds/dicts/. False when something failed."""
     dicts = os.path.join(card, "3ds", "kotoba3ds", "dicts")
     os.makedirs(dicts, exist_ok=True)
+    existing = sorted(os.listdir(dicts))
     there = {}  # (extension, title) -> file name on the card
-    for n in sorted(os.listdir(dicts)):
+    for n in existing:
         ext = os.path.splitext(n)[1].lower()
         if ext in (".ktd", ".ktm"):
             t = file_title(os.path.join(dicts, n))
             if t is not None:
                 there.setdefault((ext, t), n)
     ok = True
-    taken = {n.lower() for n in os.listdir(dicts)}
-    written = set()
-    for src, title in made:
+    for (src, title, _), name in zip(made, card_names(made, there, existing)):
         ext = os.path.splitext(src)[1].lower()
-        name = there.get((ext, title))
-        if name is not None and name in written:  # two zips of one dictionary (two revisions): both kept
-            name = None
-        if name is None:  # a new dictionary on this card: its own name, unless that's another dictionary's file
-            name = os.path.basename(src)
-            stem = os.path.splitext(name)[0]
-            k = 2
-            while name.lower() in taken:
-                name = f"{stem}-{k}{ext}"
-                k += 1
-            taken.add(name.lower())
-        written.add(name)
         dst = os.path.join(dicts, name)
         if same_file(src, dst):
             say(f"  {name}: already on the card")
@@ -359,7 +393,7 @@ def main(argv=None):
                     new_state[i["name"]] = dict(state[i["name"]], zip=[0, 0])
                 continue
         new_state[i["name"]] = want
-        made.append((i["out"], file_title(i["out"]) or i["title"]))
+        made.append((i["out"], file_title(i["out"]) or i["title"], i["name"]))
     # files made from zips that are gone
     keep = {os.path.basename(i["out"]) for i in items} | {s.get("out") for s in new_state.values()}
     for n in os.listdir(out_dir):

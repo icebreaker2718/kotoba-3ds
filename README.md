@@ -494,7 +494,9 @@ Each zip is recognized by what's in it and becomes a `.ktd` (term dictionary) or
 file named after the dictionary, made in `tools/dictionaries/for-3ds/` and copied to the card. Only new or changed
 zips are made again; a file already on the card for the same dictionary is replaced, nothing else on the card is
 touched. Words are listed most common first by a frequency dictionary in the folder (JPDB's when there is one). The
-3DS opens the first `.ktd` by file name; Select switches to the next. Options: `--folder` (another folder of zips),
+3DS opens the first `.ktd` by file name and Select switches to the next: a new dictionary never takes the place of
+the one that opens first (`z-` goes in front of its name when it would), and on a card without any, Jitendex opens
+first. Options: `--folder` (another folder of zips),
 `--sd` (the card, when it isn't found), `--no-copy`, `--rebuild`.
 
 `dict.bin`, the single file older versions read, can be built from Jitendex, JMdict or any Yomitan dictionary:

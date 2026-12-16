@@ -105,7 +105,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - `tools/`: `make_dicts.py` (the simple builder: every Yomitan zip in `tools/dictionaries/`, mine.py's folder, made
   into `.ktd` / `.ktm` in `for-3ds/` by what it is, only when new or changed (`made.json`: zip size + mtime, a hash of
   build_dict.py + yomitan.py, the ranking frequency zip), copied to the SD card it finds (`3ds/kotoba3ds/` on drives
-  D-Z, /Volumes, /media), replacing the card's file with the same title inside, whatever its name; `Make 3DS
+  D-Z, /Volumes, /media), replacing the card's file with the same title inside, whatever its name; a new .ktd that
+  would sort before the card's first gets `z-` in front, on a card without any Jitendex / JMdict is first; `Make 3DS
   dictionaries.bat` at the top runs it), `build_dict.py` (dict.bin, `.ktd` with `--dicts-out`, `.ktm` with `--meta`), `yomitan.py` (Yomitan zips:
   Jitendex's markup, other dictionaries' structured content with their stylesheet, tags), `ocr_server.py` (the PC
   side of Make Anki cards and "Get them from my PC"), `mine.py` (the same over ftpd / SD; `setup`, `known`),

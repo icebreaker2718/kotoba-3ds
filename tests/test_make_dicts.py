@@ -115,6 +115,20 @@ try:
     check(sorted(n for n in os.listdir(dicts) if n.endswith(".ktd")) == ["a-jitendex.ktd"],
           "the card's file found by the dictionary's name, whatever the file is called")
 
+    # which dictionary opens first: a new one never takes the place of the card's first; on an empty card, Jitendex
+    os.rename(os.path.join(dicts, "a-jitendex.ktd"), os.path.join(dicts, "jitendex.ktd"))
+    yomitan_zip(os.path.join(folder, "DOJG_v2.zip"), "日本語文法辞典 (DOJG v2)", terms(("ばかり", "ばかり", "only")))
+    code, out = run("--folder", folder, "--sd", card)
+    check(sorted(n for n in os.listdir(dicts) if n.endswith(".ktd")) == ["jitendex.ktd", "z-dojg-v2.ktd"] and
+          "jitendex.ktd opens first" in out, "a new dictionary that would sort first gets z- in front: "
+          + ", ".join(sorted(os.listdir(dicts))))
+    fresh = os.path.join(tmp, "fresh")
+    os.makedirs(os.path.join(fresh, "3ds", "kotoba3ds"))
+    code, out = run("--folder", folder, "--sd", fresh)
+    check(sorted(os.listdir(os.path.join(fresh, "3ds", "kotoba3ds", "dicts"))) ==
+          ["jitendex.ktd", "jpdbv2.ktm", "z-dojg-v2.ktd"] and "jitendex.ktd opens first" in out,
+          "a card without dictionaries (no dicts/ yet): Jitendex opens first, dicts/ made")
+
     code, out = run("--folder", folder, "--sd", os.path.join(tmp, "nowhere"))
     check(code == 1 and "no 3ds/kotoba3ds folder" in out, "--sd somewhere without Kotoba3DS: refused")
 finally:
