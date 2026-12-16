@@ -102,7 +102,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
     `net.cpp` (sockets, discovery, streamed replies); `bmp.cpp` (BMP / QOI).
 - `plugin/Sources/vocr/`: the VOCR runtime from bee-san/vita-vn-ocr (GPL; model weights non-commercial; credit
   vita-vn-ocr wherever its components are mentioned in user-facing docs), with our ARM11 kernels.
-- `tools/`: `build_dict.py` (dict.bin, `.ktd` with `--dicts-out`, `.ktm` with `--meta`), `yomitan.py` (Yomitan zips:
+- `tools/`: `make_dicts.py` (the simple builder: every Yomitan zip in `tools/dictionaries/`, mine.py's folder, made
+  into `.ktd` / `.ktm` in `for-3ds/` by what it is, only when new or changed (`made.json`: zip size + mtime, a hash of
+  build_dict.py + yomitan.py, the ranking frequency zip), copied to the SD card it finds (`3ds/kotoba3ds/` on drives
+  D-Z, /Volumes, /media), replacing the card's file with the same title inside, whatever its name; `Make 3DS
+  dictionaries.bat` at the top runs it), `build_dict.py` (dict.bin, `.ktd` with `--dicts-out`, `.ktm` with `--meta`), `yomitan.py` (Yomitan zips:
   Jitendex's markup, other dictionaries' structured content with their stylesheet, tags), `ocr_server.py` (the PC
   side of Make Anki cards and "Get them from my PC"), `mine.py` (the same over ftpd / SD; `setup`, `known`),
   `enrich.py`.
@@ -121,7 +125,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   The release / alpha-dev assets serve as inputs (`curl -L .../releases/download/alpha-dev/jitendex.ktd`).
 - `tests/build_memhooks_arm.sh`: the memory-hook stand-ins under qemu-arm (`apt-get install gcc-arm-linux-gnueabihf
   g++-arm-linux-gnueabihf qemu-user` works here).
-- Python: `tests/test_display_runs.py` (converter), `tests/test_mine.py` (needs `pyftpdlib`), `tests/test_ocr.py`.
+- Python: `tests/test_display_runs.py` (converter), `tests/test_mine.py` (needs `pyftpdlib`), `tests/test_ocr.py`,
+  `tests/test_make_dicts.py` (made-up zips and SD card).
 - Converter changes: rebuild Jitendex and JMnedict with the old and new `tools/` (sources: the URLs in build.yml) and
   compare; changes to Jitendex's output are reported entry by entry.
 - `tests/ocr_cli.cpp` / `bench_cli.cpp`: the whole screen reader on screenshots, natively (-O2, no sanitizers, all of
@@ -157,6 +162,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
   search.cpp: 2人 as 二人, 20歳 as 二十歳, 1,000円 as 千円; those matches first, then the plain ones; the
   surface stays as written, so the highlight, the sentence and mined.tsv's query show 2人; the word stops follow it,
   so 2人 is one word; the OCR's own dictionary checks and chunkText are unchanged).
+- `tools/make_dicts.py` (2026-12-16, option 1 of four the owner was offered: a folder + one command / a .bat; not
+  chosen: part of mine.py, a window app / packaged .exe, a web page): on the real Jitendex + JPDB zips its
+  jitendex.ktd is byte-identical to CI's alpha-dev file (~100 s for Jitendex, JMnedict and JPDB here).
 
 ## Still to do
 
@@ -175,6 +183,6 @@ history (measurements, console results, options chosen or declined) is in `docs/
 What the release ships (dict.bin, the .ktd files, or both: +57 MB); one release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as
 「聞く，聴く」 (~60 more common words with pitch); every core on each line; an easier dictionary builder or prebuilt
-dictionaries in releases; a workflow diagram in the README; from the 2026-12-14 speed pass: drawing the entry
+dictionaries in releases (the simple builder is done: `make_dicts.py`); a workflow diagram in the README; from the 2026-12-14 speed pass: drawing the entry
 before its pitch / frequency lines (the first frame sooner by the .ktm reads). Leftover branches the owner may delete: bootlog, freq,
 heap, mem-fix, release-1.1.0, speed2, symbolize, ui-overhaul, ui-speed.

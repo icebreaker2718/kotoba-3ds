@@ -157,6 +157,7 @@ jobs:
       - name: Test the dicts/ file (full entries) against dict.bin, and the plugin core on it
         run: |
           python tests/test_display_runs.py
+          python tests/test_make_dicts.py
           make -C tests test_display
           tests/test_display dict.bin dicts/jitendex.ktd
           (cd tests && ./test_core ../dicts/jitendex.ktd > /dev/null && ./test_ui ../dicts/jitendex.ktd && ./test_wrap ../dicts/jitendex.ktd)

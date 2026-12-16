@@ -481,7 +481,23 @@ Keep the project's path free of spaces.
 
 ### Build your own dictionary
 
-`dict.bin` can be built from Jitendex, JMdict or any Yomitan dictionary (Python 3.9+):
+The plugin's own dictionary files (`3ds/kotoba3ds/dicts/` on the SD card) are made from Yomitan dictionaries
+(Python 3.9+; `pip install jamdict` too, for the kanji-parts search):
+
+1. Put the dictionaries' `.zip` files in `tools/dictionaries/` (the folder `mine.py` reads for Anki cards too):
+   term dictionaries such as [Jitendex](https://jitendex.org) or JMnedict, pitch accent dictionaries such as
+   Kanjium, frequency dictionaries such as JPDB.
+2. Plug in the SD card, then double-click **Make 3DS dictionaries.bat** (Windows) or run
+   `python tools/make_dicts.py`.
+
+Each zip is recognized by what's in it and becomes a `.ktd` (term dictionary) or `.ktm` (pitch accent / frequency)
+file named after the dictionary, made in `tools/dictionaries/for-3ds/` and copied to the card. Only new or changed
+zips are made again; a file already on the card for the same dictionary is replaced, nothing else on the card is
+touched. Words are listed most common first by a frequency dictionary in the folder (JPDB's when there is one). The
+3DS opens the first `.ktd` by file name; Select switches to the next. Options: `--folder` (another folder of zips),
+`--sd` (the card, when it isn't found), `--no-copy`, `--rebuild`.
+
+`dict.bin`, the single file older versions read, can be built from Jitendex, JMdict or any Yomitan dictionary:
 
 ```sh
 pip install jamdict jamdict-data        # provides RADKFILE (kanji parts) and a fallback JMdict
