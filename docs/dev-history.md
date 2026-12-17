@@ -621,3 +621,17 @@ results, options the owner chose or declined.
   and stays, for old plugin versions and words saved by them.
 - GitHub's secret scanning alert 1: most likely Chrome's public Lens key in the old `lens.hpp` (in the history only,
   not the owner's key). The history isn't rewritten for it.
+
+## 2026-12-17: Ocarina of Time 3D closes at start (0xE0A01839)
+
+- A tester's Old 3DS, then the owner's Old 3DS XL (JPN, 0004000000033400, 1.3.0): ErrDisp "generic" 0xE0A01839 at
+  0x004660AC, ~3 s after the plugin's boot lines, before its "start:" line. No crash dump (the game stops itself). The
+  memory fix had worked (commit limit raised, "in use 1" patched) and isn't the cause.
+- Cause: CTRPF's `Scheduler::Initialize` (called from KeepThreadMain, before the game's first instruction) starts four
+  workers; in our compiled plugin their cores are 0, 0, 1 and (New 3DS) 2. Early titles run in the kernel's "single"
+  mode, one application thread on core 1; their sound thread is refused there. Found first by gionko's 3DS Link (Ridge
+  Racer 3D, Pac-Man & Galaga Dimensions, Ocarina) and fixed the same way in skrimby1's ControlMole 1.3.0, which says
+  Ocarina then starts. A Nintendogs + Cats report with another plugin has the same code. Any CTRPF plugin has it.
+- Fix: the worker goes to core 0 (`framework_threads.cpp`), every game, every model. Ours uses cores 0 and 2 only.
+  3DS Link also found that on an Old 3DS that worker may not have begun when HOME opens, so Luma doesn't stop it and it
+  starts in unmapped memory; the move covers that too.
