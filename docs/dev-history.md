@@ -693,3 +693,22 @@ were milder than said.
   Left: `str pc` / `stm` with pc right after an svc (compilers don't write it); `sendAll` without a timeout (needs the
   console to try); all of mined.tsv's words in memory (only matters with thousands saved); what else CTRPF does without
   its link to Luma after 2 s of tries (not looked at: its source can't be reached from here).
+
+## 2026-12-17: Luma's loader stops (0xD86007F3) when changing games, Old 3DS XL
+
+- 8c12aa5, Luma 13.5: Ocarina of Time 3D (two reads, no word saved), then Mario & Luigi RPG 3 DX: crash_dump_00000003, 20 s
+  after the last line in the log. The process is Luma's `loader`, not the game or the plugin: undefined instruction at
+  0x14001900 is its panic (`assertSuccess(LoadProcessImpl(...))`), r0 = 0xD86007F3 = kernel, out of memory.
+- Which allocation: the stack still has Ocarina's CodeSetHeader (0004000000033400) where RPG 3 DX's would be written after
+  its code is loaded, so it was the first one, `allocateProgramMemory`: 0x581 pages (5.5 MB) in the application region. An
+  Old 3DS has 64 MB there and Ocarina's had not been given back. A New 3DS has 124 MB: both fit, so it can't show there.
+- PM only starts a game once the one before has ended, so what was left is a handle to it. Rosalina has one
+  (`ctx->target`), closed by `WaitForProcessTerminated`, which looks every 50 ms on a low-priority thread. Two cases:
+  (a) the next game was quicker than that; (b) Rosalina wasn't told of the end, or was still waiting for the plugin's
+  answer (up to 10 s) when PM ended the game. Both are in Luma; (b) could have a cause on our side. Not settled.
+- Not the cause: `svcGetThreadList`, which leaves a closed game in memory for good (3DS Link's finding, 1.1.2): our
+  binary has no such call. 3DS Link has the same stop open (Old 3DS, power button, then the game again). The exit path
+  is the same in 458d236, with which the same two games followed each other without a crash, except for the lock.
+- Added: the "exit:" line. Dump within a second or so of it: (a). No line, or a dump long after it: (b).
+- To keep in mind: 3DS Link says the system gives a closing game ~3 s before ending it. If so, our wait for a screenshot
+  (up to 8 s; 0.15-0.6 s seen here) could run into (b).

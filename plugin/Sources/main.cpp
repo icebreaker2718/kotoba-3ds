@@ -3072,8 +3072,23 @@ static void WaitForScreenshotWriter() {
     svcCloseHandle(writer);
 }
 
+// "exit:" in the log: that the game's end reached the plugin, when, and how long the plugin held it up. No such line
+// before a crash at the next game's start: Luma was never told, and the closed game is still in memory. (Nothing
+// allocated here: see OnGameExit.)
+static void LogExit(u64 since) {
+    const u64 now = osGetTime();
+    const u32 s = (u32)(now / 1000 % 86400);
+    char line[96];
+    const int n = snprintf(line, sizeof(line), "exit: the game closed at %02lu:%02lu:%02lu, held up %lu ms\n",
+                           (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60), (unsigned long)(s % 60),
+                           (unsigned long)(now - since));
+    if (n > 0 && n < (int)sizeof(line)) WriteLog(line, (size_t)n);
+}
+
 static void OnGameExit() {
+    const u64 t0 = osGetTime();
     WaitForScreenshotWriter();
+    LogExit(t0);
     if (g_commitLimitBefore < 0) return;  // put the game's limit back for whatever runs next
     Handle rl = 0;
     if (R_SUCCEEDED(svcGetResourceLimit(&rl, CUR_PROCESS_HANDLE))) {

@@ -121,7 +121,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
   25 MB: a bigger one (jitendex.ktd) is sent with SendUserFile and written by the `file_uuid` that gives (57 MB in one
   piece, 2026-12-16).
 - `ocr_log.txt`: a line per read (timings, boxes, heap, text), `boot:` lines (title ID, what the memory fix did),
-  `known.txt:`, `meta:`, `dictionary:`, `net:`, `screenshot written/FAILED` lines. Read it first when something
+  `known.txt:`, `meta:`, `dictionary:`, `net:`, `screenshot written/FAILED`, `exit:` lines. Read it first when something
   misbehaves. Past 512 KB it becomes `ocr_log.old.txt` at the next game start.
 - The laptop's copy of `tools/` that is used is in `kotoba-3ds-main` in the home folder (the desktop's "OCR server"
   shortcut starts it): keep it in step with the repo when the PC tools change, and leave its `config.json`,
@@ -227,6 +227,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
   (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
 - To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
   (the owner's steps: Ocarina of Time 3D, HOME, Mario & Luigi RPG 3 DX), and HOME and back into the same game.
+- Open, Old 3DS (2026-12-17, 8c12aa5): Luma's loader stopped (crash_dump_00000003, process `loader`, 0xD86007F3) starting
+  Mario & Luigi RPG 3 DX right after Ocarina of Time 3D: Ocarina was still in memory. Once; the same switch worked
+  before. The log's "exit:" line against the dump's time tells which case it is (`docs/dev-history.md`).
 - Known, won't fix (owner, 2026-12-17): on an Old 3DS, opening the web browser over a game freezes the console (restart
   needed). Likely the 5 MiB that stays with the plugin since `SwapNotNeeded`; not checked, nor whether it froze before.
 - On a New 3DS: the exit wait for a screenshot and the limit put back run for the first time with this build.
