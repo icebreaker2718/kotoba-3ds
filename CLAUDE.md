@@ -61,18 +61,29 @@ history (measurements, console results, options chosen or declined) is in `docs/
   application/octet-stream" .../releases/assets/<id>`), or `curl -L https://github.com/icebreaker2718/kotoba-3ds/
   releases/download/alpha-dev/<file>`. GraphQL (`gh release download`, `gh run watch`) can be blocked.
 
-## The owner's SD card and laptop (when linked)
+## The owner's SD cards and laptop (when linked)
 
-- SD card (drive `E:` on the laptop): plugin at `/luma/plugins/default.3gx`; data in `/3ds/kotoba3ds/`: `dict.bin`,
+- The owner has two cards, a New 3DS card and an Old 3DS XL card, and both show up as drive `E:`: only one is in the
+  laptop at a time, so check which one before writing (the Old 3DS card has no `dict.bin`, `shots/` or `mined.tsv`
+  until it has been used). Alpha builds go on whichever card is connected; say which.
+- New 3DS card: plugin at `/luma/plugins/default.3gx`; data in `/3ds/kotoba3ds/`: `dict.bin`,
   `dicts/` (`jitendex.ktd`, `jk-dojg.ktd`, `jmnedict.ktd`; `bccwj.ktm`, `jpdb.ktm`, `kanjium.ktm`, `nhk2016.ktm`),
   `ocr/` (`VOCR6.2_N_w8g2.vocr`, `textspot8_t64n8c16_w8.vtsp`, `VOCR5_N_w8.vocr`), `areas.txt`, `mined.tsv`, `shots/`,
   `known.txt` (+ `known_backup.txt`), `marked.txt`, `settings.txt`, `ocr_log.txt` (+ `ocr_log.old.txt`); crash dumps
   in `/luma/dumps/arm11/` (not a connected folder: ask for it when needed).
+- Old 3DS XL card (set up 2026-12-16 for testing Old 3DS support; Luma with config version 3.16): the alpha plugin at
+  `/luma/plugins/default.3gx`; in `/3ds/kotoba3ds/`: `ocr/` (VOCR6.2 + textspot8 and the release zip's model cards /
+  attribution files), `dicts/jitendex.ktd` (from alpha-dev; it went on as three pieces joined on the laptop by
+  `Join dictionary pieces.bat`), `dicts/jpdb.ktm`; no settings.txt, known.txt or mined.tsv yet. Its
+  `luma/config.ini` had the plugin loader off: `plugin_loader_enabled` was set to 1 (the only change). The plugin
+  has never run on an Old 3DS: expect slower reads (fewer, slower cores) and less memory to spare for the 5 MiB block.
 - The owner's own files, not built by CI: `jk-dojg.ktd` (DOJG v2, book content), `nhk2016.ktm`, `kanjium.ktm`,
   `bccwj.ktm`. Rebuild them from the owner's zips with `tools/build_dict.py` when the converter changes in a way that
   matters to them (older files keep working).
 - Writing to the card: stage each file under a **new, unique name** (a reused staged path can write stale content),
-  pass the card file's mtime as the guard, and check the size on the card afterwards.
+  pass the card file's mtime as the guard, and check the size on the card afterwards. A staged file can be at most
+  25 MB: a bigger one (jitendex.ktd, dict.bin) goes on in pieces with a .bat that joins them and checks the size, or
+  the owner copies it.
 - `ocr_log.txt`: a line per read (timings, boxes, heap, text), `boot:` lines (title ID, what the memory fix did),
   `known.txt:`, `meta:`, `dictionary:`, `net:`, `screenshot written/FAILED` lines. Read it first when something
   misbehaves. Past 512 KB it becomes `ocr_log.old.txt` at the next game start.
@@ -169,6 +180,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Still to do
 
+- Old 3DS support: the owner tests on the Old 3DS XL card first (does the game start with the plugin, do reads work,
+  how long they take); start from its `ocr_log.txt` and any crash dumps. Ask the owner whether this work goes on
+  `alpha` or a branch of its own.
 - On the console: a normal-memory game (Mario & Luigi, Ace Attorney: the memory patch with the VFP save and the
   branch check has not run on hardware yet); Y / A after L/R; saving the same word from a second dictionary; Select
   early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
