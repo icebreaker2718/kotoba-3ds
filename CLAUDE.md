@@ -66,7 +66,13 @@ history (measurements, console results, options chosen or declined) is in `docs/
   with plgInfo's version: `Kotoba3DS.3gx`, `jitendex.ktd`, `jpdb.ktm`, `Kotoba3DS-ocr-model.zip`, `Kotoba3DS-SD.zip`; notes link
   CHANGELOG.md and UPDATING.md), `test-release` (on `test`: the **test-build** prerelease, the same files, notes = CHANGELOG.md's newest
   entry), `alpha-release` (on `alpha`: the `alpha-dev` prerelease "DEVELOPMENT ONLY - do not use", with the plugin,
-  the .ktd and .ktm files). `test-release` and `alpha-release` wait for the dictionary job (~10 min after a push).
+  the .ktd and .ktm files). `test-release` waits for the dictionary job and its tests (~12 min after a push).
+- **Fast alpha builds** (owner's OK, 2026-12-17; alpha only): `alpha-release` publishes the plugin as soon as it is
+  built, **before the tests have run**: put it on the card, then still check that the run's `dictionary` job passed and
+  tell the owner if it didn't. The compiled CTRPF + 3gxtool and the dictionaries are kept between builds (actions/cache;
+  made again when install-ctrpf.sh, the container's compiler / libctru, or build_dict.py / yomitan.py change; bump the
+  `v1` in the key when the downloads or build commands in build.yml change). `alpha-dictionaries` replaces the .ktd /
+  .ktm files on alpha-dev only when they were built again. The release's notes hold the full commit hash.
 - **`test`'s README.md and UPDATING.md point at the test build** (owner, 2026-12-16): the `releases/tag/test-build`
   and `releases/download/test-build/` links, `docs/qr-sd-zip-test.png`, the `kotoba-3ds-test` folder name (what Code →
   Download ZIP gives on that branch), "This is the test version of ...". `alpha` keeps the release's wording. So: moving
