@@ -7,6 +7,7 @@ jitendex-yomitan.zip
 tests/test_core
 tools/config.json
 tools/imported.json
+tools/waiting_cards/
 tools/cache/
 tools/dictionaries/
 __pycache__/

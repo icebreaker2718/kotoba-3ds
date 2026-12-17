@@ -285,6 +285,9 @@ jobs:
       - name: Test the plugin's network code against the OCR server
         run: python tests/test_ocr.py dict.bin
 
+      - name: Test that no word is lost when the card server is closed
+        run: python tests/test_card_queue.py
+
       - name: Test the audio fallbacks
         run: python tests/test_audio.py
 

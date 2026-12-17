@@ -670,10 +670,12 @@ were milder than said.
 
 - F1 (a word counted as a card before it is one): real. Fixed: `/mine` takes a word only when Anki answers and has the
   note type (its first field filled) and the deck (`mine.check_anki`), else 503 and the 3DS keeps it; a word sent twice
-  while waiting is made once; the log no longer says a lost word "stays saved on the 3DS". Not fixed, the owner's choice:
+  while waiting is made once; the log no longer says a lost word "stays saved on the 3DS". Left to the owner then:
   words still in the queue when the server is closed. Gemini's way (the 3DS waits for each card, 30 s) isn't enough by
   itself: up to five audio sources are tried at 12 s each. Options: (a) the PC keeps the queue on disk and finishes it at
-  the next start, no change on the 3DS; (b) the 3DS waits for every card; (c) leave it.
+  the next start, no change on the 3DS; (b) the 3DS waits for every card; (c) leave it. The owner chose (a): `tools/waiting_cards/`, a .json and a .png a
+  word, written before the "OK" and removed once the card exists; Anki closed partway: the queue waits and goes on when
+  it is back; a word Anki refuses stays on disk and is tried again at each start.
 - F2 (the screenshot writer shared by two threads without a lock): real, a window of a few instructions, never seen. The
   code taken out of main.cpp and run natively under ASan / TSan: the old one crashes, the new one 20,000 hand-overs clean.
 - F3 (an image's made-up size): real but passing, the request fails and the memory comes back (14 bytes took 0.9 GB for

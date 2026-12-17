@@ -123,8 +123,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - `ocr_log.txt`: a line per read (timings, boxes, heap, text), `boot:` lines (title ID, what the memory fix did),
   `known.txt:`, `meta:`, `dictionary:`, `net:`, `screenshot written/FAILED` lines. Read it first when something
   misbehaves. Past 512 KB it becomes `ocr_log.old.txt` at the next game start.
-- The laptop has a copy of `tools/` (ask the owner where; `kotoba-3ds-main` in the home folder may be it): keep it in
-  step with the repo when the PC tools change, and leave its `config.json` and `imported.json` alone.
+- The laptop's copy of `tools/` that is used is in `kotoba-3ds-main` in the home folder (the desktop's "OCR server"
+  shortcut starts it): keep it in step with the repo when the PC tools change, and leave its `config.json`,
+  `imported.json` and `waiting_cards/` alone. `kotoba-3ds-alpha` on the desktop is another copy, for make_dicts.py.
 
 ## Code map
 
@@ -155,7 +156,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   the copying, `--sd` / `--no-copy` and the `z-` naming were taken out), the owner copies the files; `Make 3DS
   dictionaries.bat` at the top runs it), `build_dict.py` (dict.bin, `.ktd` with `--dicts-out`, `.ktm` with `--meta`), `yomitan.py` (Yomitan zips:
   Jitendex's markup, other dictionaries' structured content with their stylesheet, tags), `ocr_server.py` (the PC
-  side of Make Anki cards and "Get them from my PC"), `mine.py` (the same over ftpd / SD; `setup`, `known`),
+  side of Make Anki cards and "Get them from my PC"; it says "OK" to a word, which the 3DS may then forget, only once
+  the word is on disk in `tools/waiting_cards/`, where it stays until it has its card: owner's choice, 2026-12-17), `mine.py` (the same over ftpd / SD; `setup`, `known`),
   `enrich.py`.
 - Formats: `.ktd` = dict.bin v2's layout + a tag table and title; each entry is the machine line (forms, POS mask,
   rank) + display runs. `.ktm` = sorted "expression TAB reading" → value records in 4 KB blocks, readings in
@@ -173,7 +175,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - `tests/build_memhooks_arm.sh`: the memory-hook stand-ins under qemu-arm (`apt-get install gcc-arm-linux-gnueabihf
   g++-arm-linux-gnueabihf qemu-user` works here).
 - Python: `tests/test_display_runs.py` (converter), `tests/test_mine.py` (needs `pyftpdlib`), `tests/test_ocr.py`,
-  `tests/test_make_dicts.py` (made-up zips).
+  `tests/test_make_dicts.py` (made-up zips), `tests/test_card_queue.py` (ocr_server.py killed with words waiting).
 - Converter changes: rebuild Jitendex and JMnedict with the old and new `tools/` (sources: the URLs in build.yml) and
   compare; changes to Jitendex's output are reported entry by entry.
 - `tests/ocr_cli.cpp` / `bench_cli.cpp`: the whole screen reader on screenshots, natively (-O2, no sanitizers, all of
@@ -232,6 +234,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   ...108800, ...1AE200, ...0EC200), the first three read, one word saved; no new crash dump. Then 458d236 (2026-12-17): seven games
   started and read, every one linked to Luma's loader at the first try, known words from the PC, a saved word, free
   memory flat at ~300 KB, nothing failed; the owner says everything works well there.
+- New 3DS card: 8c12aa5 since 2026-12-17 (the Gemini review's fixes), not run yet. To see there: a saved word's
+  screenshot written, also after a lid close and when the game is closed right after; Make Anki cards with Anki closed.
 - On the console: Y / A after L/R; saving the same word from a second dictionary; Select
   early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
 - 1.3.0 to `main`: after the owner confirms it on hardware and says to merge (README.md and UPDATING.md from `alpha`,
@@ -243,9 +247,6 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Owner decisions pending
 
-Make Anki cards: the PC answers "OK" once Anki is there and the word is in its queue, before the card exists (audio
-takes seconds a word), and the 3DS then offers to remove the word: a word still queued when ocr_server.py is closed, or
-whose card fails after all, has no card (options in `docs/dev-history.md`, 2026-12-17, the Gemini review).
 One release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as
 「聞く，聴く」 (~60 more common words with pitch); every core on each line; an easier dictionary builder or prebuilt

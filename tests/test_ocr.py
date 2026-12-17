@@ -42,6 +42,7 @@ class Anki(BaseHTTPRequestHandler):
 anki_srv = HTTPServer(("127.0.0.1", 0), Anki)
 threading.Thread(target=anki_srv.serve_forever, daemon=True).start()
 mine.STATE_FILE = os.path.join(tempfile.mkdtemp(), "imported.json")
+ocr_server.WAITING_DIR = os.path.join(tempfile.mkdtemp(), "waiting_cards")
 
 s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
 cfg = json.loads(json.dumps(mine.DEFAULT_CONFIG))

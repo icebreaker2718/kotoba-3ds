@@ -206,20 +206,101 @@ class Reader:
 # ---------------------------------------------------------------------------
 # in-game card creation
 # ---------------------------------------------------------------------------
+WAITING_DIR = os.path.join(HERE, "waiting_cards")
+
+
 class CardMaker:
-    """Makes Anki cards for words saved on the 3DS, one at a time in the background."""
-    NO_CARD = ("(No card was made. Send the word again from the 3DS; if you removed it from Saved words there, "
-               "save it again in a game.)")
+    """Makes Anki cards for words saved on the 3DS, one at a time in the background.
+
+    The 3DS may forget a word once it is told "OK", so a word is on disk (waiting_cards/: its line as .json, its
+    screenshot as .png) before that and until it has its card: closing this window loses nothing, the next start
+    goes on with them."""
+    RETRY = 15  # seconds between tries while Anki is closed
+    TRIES = 3   # for one word, when Anki goes away while its card is made
 
     def __init__(self, reader, log):
         import queue
         self.reader, self.log = reader, log
         self.jobs = queue.Queue()
         self.enricher = None
+        self.lock = threading.Lock()
+        self.waiting = {}  # row_key -> file name (without extension) of the words in the queue
+        self._load()
         threading.Thread(target=self._run, daemon=True).start()
 
+    @staticmethod
+    def _name(row):
+        import hashlib
+        import mine
+        # in the order the words were saved
+        return (re.sub(r"[^0-9]", "", row["time"])[:14] + "_" +
+                hashlib.sha1(mine.row_key(row).encode("utf-8")).hexdigest()[:16])
+
+    def _load(self):
+        """The words of last time that have no card yet."""
+        if not os.path.isdir(WAITING_DIR):
+            return
+        import mine
+        from PIL import Image
+        for n in sorted(os.listdir(WAITING_DIR)):
+            if not n.endswith(".json"):
+                continue
+            path = os.path.join(WAITING_DIR, n)
+            try:
+                with open(path, encoding="utf-8") as f:
+                    got = json.load(f)
+                row = {c: str(got.get(c, "")) for c in mine.COLUMNS}
+            except (OSError, ValueError, AttributeError) as e:
+                self.log(f"WARNING: couldn't read {path}: {e}")
+                continue
+            img = None
+            if os.path.exists(path[:-5] + ".png"):
+                try:
+                    with Image.open(path[:-5] + ".png") as im:
+                        img = im.convert("RGB")
+                except Exception as e:
+                    self.log(f"WARNING: {row['expression']}: its screenshot can't be read, the card gets none ({e})")
+            self.waiting[mine.row_key(row)] = n[:-5]
+            self.jobs.put((row, img))
+        if self.waiting:
+            self.log(f"{len(self.waiting)} word(s) from last time have no card yet: making them now.")
+
+    def has(self, row):
+        """Whether the word is in the queue already."""
+        import mine
+        with self.lock:
+            return mine.row_key(row) in self.waiting
+
     def submit(self, row, img):
+        """Puts the word on disk and in the queue. OSError when it can't be written: it isn't taken then."""
+        import mine
+        key, name = mine.row_key(row), self._name(row)
+        with self.lock:
+            if key in self.waiting:
+                return
+            os.makedirs(WAITING_DIR, exist_ok=True)
+            path = os.path.join(WAITING_DIR, name)
+            if img is not None:
+                img.save(path + ".png")
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(row, f, ensure_ascii=False, indent=1)
+            os.replace(path + ".tmp", path + ".json")  # last, and whole: a word that is there is complete
+            self.waiting[key] = name
         self.jobs.put((row, img))
+
+    def _finished(self, row, has_card):
+        """Out of the queue. Without a card its files stay, for the next start."""
+        import mine
+        with self.lock:
+            name = self.waiting.pop(mine.row_key(row), None)
+            if has_card and name:
+                for ext in (".json", ".png"):
+                    try:
+                        os.remove(os.path.join(WAITING_DIR, name + ext))
+                    except FileNotFoundError:
+                        pass
+                    except OSError as e:
+                        self.log(f"  (couldn't remove {name + ext} from waiting_cards: {e})")
 
     def _prepare(self):
         """At start: opens the dictionaries (indexing them the first time) and says what cards
@@ -242,6 +323,46 @@ class CardMaker:
         if not e.pitches:
             self.log(f"WARNING: no pitch accent dictionary found in {folder}: cards get no pitch accent.")
 
+    def _wait_for_anki(self):
+        """Until a card can be made (Anki open, its note type and deck there)."""
+        import mine
+        said = None
+        while True:
+            try:
+                return mine.check_anki(self.reader.cfg)
+            except mine.AnkiError as e:
+                if str(e) != said:
+                    said = str(e)
+                    self.log(f"{said}\n  {len(self.waiting)} word(s) are waiting for their cards. They are kept on this "
+                             "PC, also when you close this window, and made when Anki is ready.")
+            time.sleep(self.RETRY)
+
+    def _make(self, row, img):
+        """One word. -> whether it has its card."""
+        import mine
+        if mine.row_key(row) in mine.load_state():  # made already: closed before its files were removed
+            return True
+        for _ in range(self.TRIES):
+            self._wait_for_anki()
+            cfg = self.reader.cfg
+            if self.enricher is None:
+                self.enricher = mine.Enricher(cfg, log=self.log)
+            model = self.reader.model
+            if model is not None:  # share the loaded OCR model, one user at a time
+                def locked(image, _m=model):
+                    with self.reader.lock:
+                        return _m(image)
+                mine._ocr_model = locked
+            else:
+                cfg = dict(cfg, ocr=dict(cfg.get("ocr", {}), engine="none"))
+            result = mine.make_card(cfg, self.enricher, row, img, log=self.log)
+            if result in ("added", "duplicate"):
+                mine.mark_done(row)
+                return True
+            if result != "unreachable":
+                break
+        return False
+
     def _run(self):
         import mine
         import queue
@@ -255,28 +376,14 @@ class CardMaker:
                 except Exception:
                     pass
                 continue
+            has_card = False
             try:
-                if mine.row_key(row) in mine.load_state():  # sent twice before its card was made
-                    continue
-                cfg = self.reader.cfg
-                if self.enricher is None:
-                    self.enricher = mine.Enricher(cfg, log=self.log)
-                model = self.reader.model
-                if model is not None:  # share the loaded OCR model, one user at a time
-                    def locked(image, _m=model):
-                        with self.reader.lock:
-                            return _m(image)
-                    mine._ocr_model = locked
-                else:
-                    cfg = dict(cfg, ocr=dict(cfg.get("ocr", {}), engine="none"))
-                result = mine.make_card(cfg, self.enricher, row, img, log=self.log)
-                if result in ("added", "duplicate"):
-                    mine.mark_done(row)
-                else:  # it was there when the word came (check_anki), so this is rare
-                    self.log("  " + self.NO_CARD)
+                has_card = self._make(row, img)
             except Exception as e:  # never kill the worker
                 self.log(f"  card for {row.get('expression')} failed: {type(e).__name__}: {e}")
-                self.log("  " + self.NO_CARD)
+            if not has_card:
+                self.log("  (No card yet: the word is kept on this PC and tried again the next time you start this.)")
+            self._finished(row, has_card)
 
 
 # ---------------------------------------------------------------------------
@@ -390,6 +497,8 @@ def make_handler(reader, log, maker=None):
             except ValueError:  # cut off while an older version wrote it
                 log("imported.json is damaged: delete it (words that have cards already won't get a second one).")
                 return self._send(500, "ERR\nimported.json on the PC is damaged: delete it and try again\n")
+            if maker.has(row):  # sent again before its card was made
+                return self._send(200, "OK\nqueued\n")
             try:  # "OK" lets the 3DS take the word off Saved words: not when no card can be made
                 mine.check_anki(reader.cfg)
             except mine.AnkiError as e:
@@ -400,7 +509,11 @@ def make_handler(reader, log, maker=None):
                 img = reader.screenshot(row["title_id"], row["screenshot"])
                 if img is None:
                     return self._send(200, "NEED_SHOT\n")
-            maker.submit(row, img)
+            try:
+                maker.submit(row, img)
+            except OSError as e:
+                log(f"{row['expression']}: couldn't be written to {WAITING_DIR}: {e}")
+                return self._send(500, "ERR\nthe PC couldn't keep the word (is its disk full?)\n")
             log(f"[{time.strftime('%H:%M:%S')}] making card: {row['expression']}【{row['reading']}】")
             self._send(200, "OK\nqueued\n")
 
@@ -478,6 +591,8 @@ def serve(cfg, port=PORT, engine="manga-ocr", preload=False, log=print, ready=No
     finally:
         httpd.server_close()
         stop.set()
+        if maker and maker.waiting:
+            log(f"{len(maker.waiting)} word(s) have no card yet: they are kept, and made the next time you start this.")
 
 
 def main():
