@@ -8,8 +8,9 @@ screenshot of the game.
 It runs on any modded 3DS or 2DS with Luma3DS. Reading and looking up happen on the console
 itself: no PC or internet needed while you play.
 
-**Latest version: 1.3.0.** Works on the original 3DS, shows full dictionary entries, and lets you
-add your own dictionaries. See [CHANGELOG.md](CHANGELOG.md) for everything that changed.
+**This is the test version of 1.3.0,** which isn't fully released yet. It works on the original
+3DS, shows full dictionary entries, and lets you add your own dictionaries. See
+[CHANGELOG.md](CHANGELOG.md) for everything that changed.
 **Already using Kotoba3DS?** See [UPDATING.md](UPDATING.md).
 
 Massive thanks go to bee-san and the [vita-ocr](https://github.com/bee-san/vita-vn-ocr) model she built. Without it this project would not be possible!
@@ -55,7 +56,7 @@ Massive thanks go to bee-san and the [vita-ocr](https://github.com/bee-san/vita-
 ## Quick start
 
 1. **Install it:** extract **Kotoba3DS-SD.zip** from the
-   [latest release](../../releases/latest) to the root of your SD card, over Wi-Fi with 3dsDL
+   [test build](../../releases/tag/test-build) to the root of your SD card, over Wi-Fi with 3dsDL
    or with a card reader ([details below](#install-on-the-3ds)).
 2. **Turn on Luma's plugin loader:** open the Rosalina menu (**L + D-Pad Down + Select**) and set
    **Plugin loader: [Enabled]**.
@@ -83,9 +84,9 @@ SD card; install it once with FBI (**Remote Install → Scan QR Code**, with the
 1. In 3dsDL, scan this code, or type the link under it. Keep the download folder at the root of
    the SD card (`sdmc:/`, 3dsDL's default).
 
-   <img src="docs/qr-sd-zip.png" alt="QR code for Kotoba3DS-SD.zip" width="180">
+   <img src="docs/qr-sd-zip-test.png" alt="QR code for the test build's Kotoba3DS-SD.zip" width="180">
 
-   `https://github.com/icebreaker2718/kotoba-3ds/releases/latest/download/Kotoba3DS-SD.zip`
+   `https://github.com/icebreaker2718/kotoba-3ds/releases/download/test-build/Kotoba3DS-SD.zip`
 2. In **Files**, pick **Kotoba3DS-SD.zip** → **Extract** → **Here**.
    (With **Settings → Ask to Extract** on, 3dsDL offers this as soon as the download ends.)
 3. If it asks about files that already exist, choose **Overwrite**. Your saved words,
@@ -95,10 +96,10 @@ SD card; install it once with FBI (**Remote Install → Scan QR Code**, with the
 
 ### Or with an SD card reader
 
-Download **Kotoba3DS-SD.zip** from the [latest release](../../releases/latest) and extract it
+Download **Kotoba3DS-SD.zip** from the [test build](../../releases/tag/test-build) and extract it
 to the root of the SD card. Or copy the files one by one:
 
-| File (from the release) | Put it at |
+| File (from the test build) | Put it at |
 |---|---|
 | `Kotoba3DS.3gx` | `SD:/luma/plugins/default.3gx` (every game), **or** `SD:/luma/plugins/<TitleID>/Kotoba3DS.3gx` (one game) |
 | `jitendex.ktd` (the dictionary) | `SD:/3ds/kotoba3ds/dicts/jitendex.ktd` |
@@ -250,10 +251,10 @@ install it. On Windows, tick **"Add python.exe to PATH"** on the installer's fir
 
 **2. Download the PC tools.** On this page, click **Code → Download ZIP**, then unzip it
 somewhere you'll find again, like your Documents folder. You get a folder called
-`kotoba-3ds-main` with a `tools` folder inside.
+`kotoba-3ds-test` with a `tools` folder inside.
 
 **3. Open a terminal in that folder.** Every command below is typed there.
-- Windows: open the `kotoba-3ds-main` folder, click the address bar, type `cmd` and press Enter.
+- Windows: open the `kotoba-3ds-test` folder, click the address bar, type `cmd` and press Enter.
 - Mac: right-click the folder in Finder → **Services → New Terminal at Folder**.
 - Linux: right-click in the folder → **Open in Terminal**.
 
@@ -454,7 +455,7 @@ screen to keep one).
 - **The menu doesn't open:** check that the plugin loader is enabled, that the plugin is at
   `SD:/luma/plugins/default.3gx` (or in the game's title ID folder), and wait about 5 seconds
   after the game starts.
-- **The game crashes or shows an error at start:** update to the latest release. If it still
+- **The game crashes or shows an error at start:** update to the newest test build. If it still
   happens, turn the plugin loader off in the Rosalina menu to play, and please report the game.
 - **"The dictionary isn't on the SD card":** extract Kotoba3DS-SD.zip to the root of the SD card.
   The dictionary should end up at `SD:/3ds/kotoba3ds/dicts/jitendex.ktd`.
@@ -462,7 +463,7 @@ screen to keep one).
   again.
 - **"Couldn't read the screen: No OCR model found":** extract Kotoba3DS-SD.zip (or
   `Kotoba3DS-ocr-model.zip`) to the root of the SD card.
-- **"Not enough memory" messages:** update to the latest version. If it still happens, please
+- **"Not enough memory" messages:** update to the newest test build. If it still happens, please
   report it with the log.
 - **Japanese shows as boxes:** the plugin uses the console's system font. Please report it, with
   your console's region.
@@ -479,7 +480,7 @@ screen to keep one).
 
 ## Build it yourself
 
-Most people don't need this: the [latest release](../../releases/latest) has everything ready.
+Most people don't need this: the [test build](../../releases/tag/test-build) has everything ready.
 
 ### Let GitHub build it (no tools to install)
 

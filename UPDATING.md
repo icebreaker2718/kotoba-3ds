@@ -7,7 +7,7 @@ the first time, follow the [README](README.md) instead. To see what's new, read 
 ## How to update
 
 Download **Kotoba3DS-SD.zip** from the
-[latest release](https://github.com/icebreaker2718/kotoba-3ds/releases/latest) and extract it to
+[test build](https://github.com/icebreaker2718/kotoba-3ds/releases/tag/test-build) and extract it to
 the **root** of your SD card, replacing the files that are already there. You can do this with a
 card reader on your computer, or on the 3DS itself with 3dsDL (see
 [Install over Wi-Fi](README.md#install-over-wi-fi-with-3dsdl); choose **Overwrite** when it asks

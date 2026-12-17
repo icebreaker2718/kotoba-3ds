@@ -63,6 +63,12 @@ history (measurements, console results, options chosen or declined) is in `docs/
   CHANGELOG.md and UPDATING.md), `test-release` (on `test`: the **test-build** prerelease, the same files, notes = CHANGELOG.md's newest
   entry), `alpha-release` (on `alpha`: the `alpha-dev` prerelease "DEVELOPMENT ONLY - do not use", with the plugin,
   the .ktd and .ktm files). `test-release` and `alpha-release` wait for the dictionary job (~10 min after a push).
+- **`test`'s README.md and UPDATING.md point at the test build** (owner, 2026-12-16): the `releases/tag/test-build`
+  and `releases/download/test-build/` links, `docs/qr-sd-zip-test.png`, the `kotoba-3ds-test` folder name (what Code →
+  Download ZIP gives on that branch), "This is the test version of ...". `alpha` keeps the release's wording. So: moving
+  `alpha` to `test`, keep or redo these; merging `test` to `main`, take these two files from `alpha`
+  (`grep -n "test-build\|kotoba-3ds-test\|qr-sd-zip-test\|test version" README.md UPDATING.md` must find nothing on `main`).
+  The owner edits CHANGELOG.md on `test` on GitHub: bring that back to `alpha` before the next move.
 - `Kotoba3DS-SD.zip` (`.github/workflows/sd-zip.sh`): the plugin as `luma/plugins/default.3gx`,
   `3ds/kotoba3ds/dicts/jitendex.ktd` and `jpdb.ktm` (from 1.3.0, instead of `dict.bin`; no pitch accent file: owner,
   2026-12-16) and the OCR zip's `3ds/kotoba3ds/ocr/`, for installing over Wi-Fi with 3dsDL (Files → the zip → Extract → Here at
@@ -95,8 +101,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   matters to them (older files keep working).
 - Writing to the card: stage each file under a **new, unique name** (a reused staged path can write stale content),
   pass the card file's mtime as the guard, and check the size on the card afterwards. A staged file can be at most
-  25 MB: a bigger one (jitendex.ktd, dict.bin) goes on in pieces with a .bat that joins them and checks the size, or
-  the owner copies it.
+  25 MB: a bigger one (jitendex.ktd) is sent with SendUserFile and written by the `file_uuid` that gives (57 MB in one
+  piece, 2026-12-16).
 - `ocr_log.txt`: a line per read (timings, boxes, heap, text), `boot:` lines (title ID, what the memory fix did),
   `known.txt:`, `meta:`, `dictionary:`, `net:`, `screenshot written/FAILED` lines. Read it first when something
   misbehaves. Past 512 KB it becomes `ocr_log.old.txt` at the next game start.
@@ -201,7 +207,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - On the console: a normal-memory game (Mario & Luigi, Ace Attorney: the memory patch with the VFP save and the
   branch check has not run on hardware yet); Y / A after L/R; saving the same word from a second dictionary; Select
   early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
-- 1.3.0 to `main`: after the owner confirms it on hardware and says to merge (README, CHANGELOG, UPDATING.md are done).
+- 1.3.0 to `main`: after the owner confirms it on hardware and says to merge (README.md and UPDATING.md from `alpha`,
+  CHANGELOG.md from `test`).
 - Known, not fixed: game audio is sometimes silent for a few seconds after a lookup closes (likely the game's sound
   engine after CTRPF's pause; the screenshot write is a smaller suspect). One screen of a both-screens read can fail
   without a message when the other one read (rare since the grey copies are kept). The OCR speed-test hooks
