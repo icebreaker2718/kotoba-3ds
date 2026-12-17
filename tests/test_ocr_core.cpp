@@ -6,6 +6,7 @@
 #include <thread>
 #include <cstring>
 
+#include "bmp_rgb.hpp"
 #include "core/bmp.hpp"
 #include "core/dict.hpp"
 #include "core/textbox.hpp"

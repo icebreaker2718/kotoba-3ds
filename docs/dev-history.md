@@ -611,3 +611,13 @@ results, options the owner chose or declined.
 
 - Owner's choices: the download carries `dicts/jitendex.ktd` and `dicts/jpdb.ktm` instead of `dict.bin`, no pitch accent
   file; no default hotkey on the Old 3DS; the changelog and README as drafted.
+
+## 2026-12-17: the last of Google Lens removed
+
+- Lens OCR (71e087a, 2026-10-22) went on 2026-10-24 (a86ff43); what was left is out now: net.cpp's host name lookup
+  (every address is a number, from parseHostPort or netDiscover), bmp.cpp's BMP -> RGB reader (only the tests used it:
+  now `tests/bmp_rgb.hpp`, same output on 672 made-up pictures) and a .gitignore line. `chunkText` came with Lens too
+  but every lookup uses it. The PC reading path (`/ocr`, ocrprep.py, pick_crop.py, `parseOcrReply`) is older than Lens
+  and stays, for old plugin versions and words saved by them.
+- GitHub's secret scanning alert 1: most likely Chrome's public Lens key in the old `lens.hpp` (in the history only,
+  not the owner's key). The history isn't rewritten for it.
