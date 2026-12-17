@@ -222,8 +222,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - To confirm on the console: the two fixes of 2026-12-17 in `framework_fixes.cpp` on a New 3DS, and System Settings on
   an Old 3DS (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
 - To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
-  (the owner's steps: Ocarina of Time 3D, HOME, Mario & Luigi RPG 3 DX), HOME and back into the same game, and that the
-  web browser and other HOME Menu applets still open over a game (5 MiB less for them).
+  (the owner's steps: Ocarina of Time 3D, HOME, Mario & Luigi RPG 3 DX), and HOME and back into the same game.
+- Known, won't fix (owner, 2026-12-17): on an Old 3DS, opening the web browser over a game freezes the console (restart
+  needed). Likely the 5 MiB that stays with the plugin since `SwapNotNeeded`; not checked, nor whether it froze before.
 - On a New 3DS: the exit wait for a screenshot and the limit put back run for the first time with this build.
 - On the console: a normal-memory game (Mario & Luigi, Ace Attorney: the memory patch with the VFP save and the
   branch check has not run on hardware yet); Y / A after L/R; saving the same word from a second dictionary; Select
