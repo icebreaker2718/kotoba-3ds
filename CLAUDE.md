@@ -241,10 +241,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
   ...108800, ...1AE200, ...0EC200), the first three read, one word saved; no new crash dump. Then 458d236 (2026-12-17): seven games
   started and read, every one linked to Luma's loader at the first try, known words from the PC, a saved word, free
   memory flat at ~300 KB, nothing failed; the owner says everything works well there.
-- The Gemini review's fixes: the New 3DS card has 8c12aa5 (not run yet), the Old 3DS XL card 8cf805a (+ the "exit:" line),
-  which ran through 9 game starts (2026-12-17): reads, screenshots, a saved word, known words from the PC, the limit put
-  back at every exit. To see: a screenshot after a lid close and when the game is closed right after saving; Make Anki
-  cards with Anki closed.
+- The Gemini review's fixes: both cards have 8cf805a (2026-12-17). Old 3DS XL: 9 game starts with it (reads, screenshots, a
+  saved word, known words from the PC, the limit put back at every exit). New 3DS: run with 8c12aa5, the same but for the
+  "exit:" line: two words saved, the game closed right after the first and its screenshot whole on the card all the same,
+  and Make Anki cards with the real Anki and the queue on disk (every word has its card, `waiting_cards/` empty). To
+  see: a screenshot after a lid close; Make Anki cards with Anki closed (done with a stand-in only).
 - On the console: Y / A after L/R; saving the same word from a second dictionary; Select
   early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
 - 1.3.0 to `main`: after the owner confirms it on hardware and says to merge (README.md and UPDATING.md from `alpha`,
