@@ -189,7 +189,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Current state (2026-12-16)
 
-- `main` = **1.2.0**. `test` = `alpha` = **1.3.0** (moved 2026-12-16, the owner's OK): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
+- `main` = **1.2.0**. `test` = `alpha` = **1.3.0** (moved 2026-12-16, then alpha 31c968e as a1805b1 on 2026-12-17, the
+  owner's OK both times; the owner is editing CHANGELOG.md on `test`): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
   accent and frequency files (`.ktm`), stylesheet-aware conversion, the box search in the recognizer's memory, and two
   rounds of review fixes (outside audits checked claim by claim). On the console up to 85a4ed7 (2026-12-05 to 12-12,
   Bowser's Inside Story DX only): no errors, free before a read ~294 KB, flat; Select switches 11-113 ms.
