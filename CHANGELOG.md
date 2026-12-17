@@ -5,6 +5,8 @@ Fixed several issues with the plugin crashing on startup on old Nintendo 3ds mod
 
 Fixed an issue where an error message could display when switching quickly between two games.
 
+I recommend downloading the new tools folder. keep your own config.json, imported.json, and dictionaries folder.
+
 ## 1.3.0
 
 **Support for the Old 3ds**: I have not done extensive testing with this. But it now seems to work properly. I can make no promises that there won't be bugs, so please report them if you find them. Even bug free, reading is significantly slower since the processor is slower.
