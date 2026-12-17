@@ -601,3 +601,13 @@ results, options the owner chose or declined.
   was not even linked), it calls a callback set with `Process::SetProcessEventCallback`. So the exit wait for the
   screenshot writer and the limit's restoration had never run. Its swap events (5, 6) are used to take the memory
   patches out while Luma has the plugin's memory on the SD card.
+- Console result (2026-12-16, Old 3DS XL, 2b5bbe4, Bowser's Inside Story DX): starts ("gave the game back 5120 KB, taken
+  from the system's memory (commit limit 65536 -> 70656 KB)", "patched ... process info 1 ... in use 1": the first run of
+  the memory patches on hardware), 10 reads: top 1.4-2.1 s, touchscreen 1.5-2.0 s, both 3.1-3.3 s (spotter 811 / 613 ms,
+  one worker), lookups open in 79-246 ms, heap free 503 KB, flat. Two reads found no text: screens without any. The HOME
+  Menu swap file was written; no read is logged after it, and no word was saved. No new crash dump.
+
+## 2026-12-16: 1.3.0 to test
+
+- Owner's choices: the download carries `dicts/jitendex.ktd` and `dicts/jpdb.ktm` instead of `dict.bin`, no pitch accent
+  file; no default hotkey on the Old 3DS; the changelog and README as drafted.

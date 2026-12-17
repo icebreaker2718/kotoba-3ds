@@ -59,12 +59,13 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - `.github/workflows/build.yml`: `plugin` (devkitPro + pinned CTRPF), `dictionary` (dict.bin and `dicts/jitendex.ktd`
   from one read of Jitendex, `dicts/jmnedict.ktd`, `dicts/jpdb.ktm`, the OCR model zip (VOCR6 Normal + textspot8 from
   vita-vn-ocr v0.5.0, SHA-256 checked), the native tests on them), `release` (on `main`: the **latest** release, titled
-  with plgInfo's version: `Kotoba3DS.3gx`, `dict.bin`, `Kotoba3DS-ocr-model.zip`, `Kotoba3DS-SD.zip`; notes link
-  CHANGELOG.md and UPDATING.md), `test-release` (on `test`: the **test-build** prerelease, notes = CHANGELOG.md's newest
+  with plgInfo's version: `Kotoba3DS.3gx`, `jitendex.ktd`, `jpdb.ktm`, `Kotoba3DS-ocr-model.zip`, `Kotoba3DS-SD.zip`; notes link
+  CHANGELOG.md and UPDATING.md), `test-release` (on `test`: the **test-build** prerelease, the same files, notes = CHANGELOG.md's newest
   entry), `alpha-release` (on `alpha`: the `alpha-dev` prerelease "DEVELOPMENT ONLY - do not use", with the plugin,
   the .ktd and .ktm files). `test-release` and `alpha-release` wait for the dictionary job (~10 min after a push).
-- `Kotoba3DS-SD.zip` (`.github/workflows/sd-zip.sh`): the plugin as `luma/plugins/default.3gx`, `3ds/kotoba3ds/dict.bin`
-  and the OCR zip's `3ds/kotoba3ds/ocr/`, for installing over Wi-Fi with 3dsDL (Files → the zip → Extract → Here at
+- `Kotoba3DS-SD.zip` (`.github/workflows/sd-zip.sh`): the plugin as `luma/plugins/default.3gx`,
+  `3ds/kotoba3ds/dicts/jitendex.ktd` and `jpdb.ktm` (from 1.3.0, instead of `dict.bin`; no pitch accent file: owner,
+  2026-12-16) and the OCR zip's `3ds/kotoba3ds/ocr/`, for installing over Wi-Fi with 3dsDL (Files → the zip → Extract → Here at
   `sdmc:/`; it asks Overwrite / Skip for existing files, Skip preselected). The QR codes in `docs/` are fixed URLs
   (`releases/latest/download/…`, `releases/download/test-build/…`): regenerate them only if asset names or tags change.
 - Run artifacts can't be downloaded from this environment (their storage host is blocked); release assets can, through
@@ -85,9 +86,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - Old 3DS XL card (set up 2026-12-16 for testing Old 3DS support; Luma with config version 3.16): the alpha plugin at
   `/luma/plugins/default.3gx`; in `/3ds/kotoba3ds/`: `ocr/` (VOCR6.2 + textspot8 and the release zip's model cards /
   attribution files), `dicts/jitendex.ktd` (from alpha-dev; it went on as three pieces joined on the laptop by
-  `Join dictionary pieces.bat`), `dicts/jpdb.ktm`; no settings.txt, known.txt or mined.tsv yet. Its
+  `Join dictionary pieces.bat`), `dicts/jpdb.ktm`, `settings.txt`, `shots/`; no known.txt or mined.tsv yet. Its
   `luma/config.ini` had the plugin loader off: `plugin_loader_enabled` was set to 1 (the only change). Bowser's
-  Inside Story DX crashed at start with 131ef74's build (fixed since, to be confirmed); folders asked for:
+  Inside Story DX crashed at start with 131ef74's build, starts and reads since 2b5bbe4; folders asked for:
   `E:\luma` and `E:\3ds\kotoba3ds`.
 - The owner's own files, not built by CI: `jk-dojg.ktd` (DOJG v2, book content), `nhk2016.ktm`, `kanjium.ktm`,
   `bccwj.ktm`. Rebuild them from the owner's zips with `tools/build_dict.py` when the converter changes in a way that
@@ -161,13 +162,13 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - **Backtest:** every screenshot in the card's `shots/` (QOI decoded with `mine.py`'s `open_screenshot`, ~650 now,
   mostly Mario & Luigi: Dream Team), old vs new CLI, diff the `PARAGRAPH` / `FAILED` lines.
 
-## Current state (2026-12-12)
+## Current state (2026-12-16)
 
-- `main` = `test` = **1.2.0**. `alpha` = 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
+- `main` = **1.2.0**. `test` = `alpha` = **1.3.0** (moved 2026-12-16, the owner's OK): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
   accent and frequency files (`.ktm`), stylesheet-aware conversion, the box search in the recognizer's memory, and two
   rounds of review fixes (outside audits checked claim by claim). On the console up to 85a4ed7 (2026-12-05 to 12-12,
   Bowser's Inside Story DX only): no errors, free before a read ~294 KB, flat; Select switches 11-113 ms.
-- Since then on `alpha`, not yet on the console: saves tracked per match and dictionary; Saved words / Make Anki cards
+- Since then, not yet on the New 3DS: saves tracked per match and dictionary; Saved words / Make Anki cards
   never hold mined.tsv whole (the menu lists the newest 64 KB of words); screenshots written as `.part` then renamed;
   a word whose screenshot is gone becomes a card without it; 8 s exit wait (also for a screenshot put off by a lid
   close); limits on header-driven sizes in `.ktd` / `.ktm` / known.txt; long entries cut instead of refused; the
@@ -191,15 +192,16 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Still to do
 
-- Old 3DS support (on `alpha`): on the console next: does the game start, how long reads take (`ocr_log.txt`), HOME
-  Menu and back, closing the game from the HOME Menu and starting another. Then speed, from the measured times (a
-  second worker on core 1 with a CPU time limit is the first idea), and the README's supported models.
+- Old 3DS: Bowser's Inside Story DX starts and reads (Old 3DS XL, 2026-12-16: one screen 1.4-2.1 s, both 3.1-3.3 s;
+  the spotter 613 / 811 ms of it). Not seen in the log yet: a saved word, reads after HOME and back, closing from the
+  HOME Menu and starting another game, Make Anki cards, any other game. Then speed (a second worker on core 1 with a
+  CPU time limit is the first idea). No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says
+  to set one.
 - On a New 3DS: the exit wait for a screenshot and the limit put back run for the first time with this build.
 - On the console: a normal-memory game (Mario & Luigi, Ace Attorney: the memory patch with the VFP save and the
   branch check has not run on hardware yet); Y / A after L/R; saving the same word from a second dictionary; Select
   early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
-- Release prep for the dictionary work: README and CHANGELOG (dicts/, .ktd / .ktm, Select, pitch / frequency, building
-  your own with `build_dict.py`), the version bump, and what the release ships (below).
+- 1.3.0 to `main`: after the owner confirms it on hardware and says to merge (README, CHANGELOG, UPDATING.md are done).
 - Known, not fixed: game audio is sometimes silent for a few seconds after a lookup closes (likely the game's sound
   engine after CTRPF's pause; the screenshot write is a smaller suspect). One screen of a both-screens read can fail
   without a message when the other one read (rare since the grey copies are kept). The OCR speed-test hooks
@@ -207,7 +209,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Owner decisions pending
 
-What the release ships (dict.bin, the .ktd files, or both: +57 MB); one release tag per version (all releases use
+One release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as
 「聞く，聴く」 (~60 more common words with pitch); every core on each line; an easier dictionary builder or prebuilt
 dictionaries in releases (the simple builder is done: `make_dicts.py`); a workflow diagram in the README; from the 2026-12-14 speed pass: drawing the entry

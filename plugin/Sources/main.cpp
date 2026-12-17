@@ -323,8 +323,9 @@ static bool OpenDict() {
     }
     g_dictHome = g_dictNow = -1;
     if (!g_reader.open(kDictPath)) {
-        g_dictError = firstError.empty() ? std::string("The dictionary isn't on the SD card: ") + kDictPath +
-                                               "\n\nDownload dict.bin from the Kotoba3DS release and copy it there."
+        g_dictError = firstError.empty() ? std::string("The dictionary isn't on the SD card: ") + kDictsDir +
+                                               "/jitendex.ktd\n\nExtract Kotoba3DS-SD.zip from the Kotoba3DS "
+                                               "release to the root of the SD card."
                                          : firstError;
     } else if (!g_dict.open(&g_reader, g_dictError)) {
         if (!firstError.empty()) g_dictError = firstError;  // say what's wrong with the newer file
@@ -3084,7 +3085,7 @@ void PatchProcess(FwkSettings &settings) {
 
 
 int main(void) {
-    PluginMenu *menu = new PluginMenu("Kotoba3DS", 1, 2, 0,  // the version: as in Kotoba3DS.plgInfo
+    PluginMenu *menu = new PluginMenu("Kotoba3DS", 1, 3, 0,  // the version: as in Kotoba3DS.plgInfo
                                       "In-game Japanese dictionary that reads the screen and saves words for Anki.");
     menu->SynchronizeWithFrame(true);
     menu->OnOpening = OnMenuOpening;  // Select: the plugin's own menu, not CTRPF's list
