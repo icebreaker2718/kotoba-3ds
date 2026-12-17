@@ -586,3 +586,18 @@ results, options the owner chose or declined.
   `release-1.1.0` branch (drafted on items 1-2 only) is superseded and can be deleted.
 - Ideas the owner was offered but hasn't decided on: an easier dictionary builder or prebuilt
   dictionaries in releases; a workflow diagram in the README. (Switching dictionaries on the console: built.)
+
+## 2026-12-16: Old 3DS, first run (crash at start)
+
+- Console: Old 3DS XL, Bowser's Inside Story DX (00040000001CA900), alpha 131ef74. The game died at start: data abort,
+  write to address 0 at 0x00285498 (`str r3, [r1]`, r1 = 0) in the game's own code, before the plugin's main ran.
+- Its boot line: APPMEMALLOC 65536 KB, commit limit 65536, committed 8436, app region 65536 (used 3316). 8436 - 3316 =
+  5120 KB: the plugin's block is not in the app region (Luma: SYSTEM region on an Old 3DS) but is in the game's
+  committed memory. The game was 5 MB short, as on a New 3DS, and `GiveGameItsMemory` had refused ("no room in the app
+  region": it wanted 69 MB there, which only holds when the block is in that region).
+- Fix: where the block is gets measured; outside the region, the limit is raised by the share whatever the game's
+  memory mode. The inference (a failed allocation, then the null write) fits the numbers; the console has to confirm it.
+- Found on the way, from the compiled plugin's symbols and code: the pinned CTRPF doesn't call `OnProcessExit()` (it
+  was not even linked), it calls a callback set with `Process::SetProcessEventCallback`. So the exit wait for the
+  screenshot writer and the limit's restoration had never run. Its swap events (5, 6) are used to take the memory
+  patches out while Luma has the plugin's memory on the SD card.

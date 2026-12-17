@@ -2826,12 +2826,13 @@ static void LogBootMemory() {
 // ---------------------------------------------------------------------------
 // Giving the game back the memory the plugin takes
 //
-// On a New 3DS, Luma maps the plugin's memory (5 MiB) into the game and it counts against the
-// game's 64 MB budget (its "commit" limit). A game that asks for fixed amounts (逆転裁判123: a
+// Luma maps the plugin's memory (5 MiB) into the game and it counts against the game's 64 MB budget
+// (its "commit" limit): on a New 3DS, where the block is from the game's region, and on an Old 3DS
+// too, where it is from the system's (log of 2026-12-16: 8436 KB committed, 3316 KB used in the region). A game that asks for fixed amounts (逆転裁判123: a
 // 512 KB heap and 56.5 MB of device memory) goes over that limit; one that sizes its heap from
 // what's left (大逆転裁判2: min(APPMEMALLOC, 64 MB) - memory in use - device memory) comes out
-// 5 MiB short. Either way the game fails an allocation at start. The console has the memory (the
-// app region is 124 MB), so before the game's first instruction:
+// 5 MiB short. Either way the game fails an allocation at start. The console has the memory (a New
+// 3DS's app region is 124 MB; an Old 3DS's is whole, the block isn't in it), so before the game's first instruction:
 //   1. the game's commit limit is raised by the plugin's share (fixed amounts now fit), and
 //   2. every system call the game could use to ask how much memory it uses, or what its limit is,
 //      is patched to leave the plugin's share out of the answer (mem_hooks.s, core/mem_share.cpp).
@@ -2843,6 +2844,26 @@ static s64 g_commitLimitBefore = -1;  // to put back when the game exits
 
 static kt::memshare::Plan g_memPlan;
 static kt::memshare::Counts g_memCounts;
+
+// The patched calls, kept to take the patches out while the plugin's memory is away: on an Old 3DS
+// Luma writes it to the SD card and unmaps it while the HOME Menu is open, and the stand-ins are in it.
+constexpr int kMaxMemSites = 16;
+struct MemSite { u32 at, original[2], patch[2]; };
+static MemSite g_memSites[kMaxMemSites];
+static int g_memSiteCount = 0;  // 0: nothing patched
+
+// Puts the patches (or the game's own code) at every site, all or none: -1, or the site that failed.
+static int WriteMemSites(bool patched) {
+    int failed = -1;
+    for (int s = 0; s < g_memSiteCount && failed < 0; s++) {
+        MemSite &m = g_memSites[s];
+        if (Process::Patch(m.at, patched ? m.patch : m.original, 8)) continue;
+        failed = s;
+        for (int k = 0; k < s; k++) Process::Patch(g_memSites[k].at, patched ? g_memSites[k].original : g_memSites[k].patch, 8);
+    }
+    svcInvalidateEntireInstructionCache();
+    return failed;
+}
 
 extern "C" {
 void KotobaHookGetSystemInfo(void);
@@ -2889,9 +2910,8 @@ static std::string HookMemoryQuestions(u32 plugin, s64 committed) {
         {kLimitValues, KotobaHookLimitValues, "limit"},
         {kCurrentValues, KotobaHookCurrentValues, "in use"},
     };
-    constexpr int kMaxSites = 16;
-    u32 siteAt[kMaxSites];
-    void (*siteFn[kMaxSites])(void);
+    u32 siteAt[kMaxMemSites];
+    void (*siteFn[kMaxMemSites])(void);
     int sites = 0, perKind[4] = {0, 0, 0, 0};
     const u32 *text = (const u32 *)0x00100000;
     const u32 words = Process::GetTextSize() / 4;
@@ -2904,7 +2924,7 @@ static std::string HookMemoryQuestions(u32 plugin, s64 committed) {
         // a call left as it is would give the game a second, different answer
         if (!isPatchableCall(text, words, i, kinds[k].svc))
             return Utils::Format("not patched: a %s call can't be patched", kinds[k].name);
-        if (sites == kMaxSites) return "not patched: more calls than expected";
+        if (sites == kMaxMemSites) return "not patched: more calls than expected";
         siteAt[sites] = 0x00100000 + i * 4;
         siteFn[sites] = kinds[k].standIn;
         sites++;
@@ -2939,30 +2959,31 @@ static std::string HookMemoryQuestions(u32 plugin, s64 committed) {
 
     // all or nothing: patch every site; if one fails, put back the ones done
     g_memPlan = plan;
-    u32 original[kMaxSites][2];
     for (int s = 0; s < sites; s++) {
-        u32 patch[2];
-        buildSitePatch(patch, (u32)(tramp + s * kTrampolineWords));
-        original[s][0] = *(const u32 *)siteAt[s];
-        original[s][1] = *(const u32 *)(siteAt[s] + 4);
-        if (!Process::Patch(siteAt[s], patch, 8)) {
-            for (int t = 0; t < s; t++) Process::Patch(siteAt[t], original[t], 8);
-            svcInvalidateEntireInstructionCache();
-            g_memPlan = Plan();
-            return Utils::Format("not patched: could not write the call at %08lX", (unsigned long)siteAt[s]);
-        }
+        MemSite &m = g_memSites[s];
+        m.at = siteAt[s];
+        m.original[0] = *(const u32 *)siteAt[s];
+        m.original[1] = *(const u32 *)(siteAt[s] + 4);
+        buildSitePatch(m.patch, (u32)(tramp + s * kTrampolineWords));
     }
-    svcInvalidateEntireInstructionCache();
+    g_memSiteCount = sites;
+    const int failed = WriteMemSites(true);
+    if (failed >= 0) {
+        g_memSiteCount = 0;
+        g_memPlan = Plan();
+        return Utils::Format("not patched: could not write the call at %08lX", (unsigned long)siteAt[failed]);
+    }
     return "patched " + found;
 }
 
 static void GiveGameItsMemory() {
     PluginHeader *h = FwkSettings::Header;
     if (!h) return;
-    const u32 plugin = h->heapSize + h->exeSize;  // the block Luma took from the game
+    const u32 plugin = h->heapSize + h->exeSize;  // the block Luma mapped into the game
     const u32 appMemAlloc = *(vu32 *)0x1FF80040;
-    s64 appRegion = 0;
+    s64 appRegion = 0, appUsed = -1;
     svcGetSystemInfo(&appRegion, 0x10000, 0x80);
+    if (R_FAILED(svcGetSystemInfo(&appUsed, 0, 1))) appUsed = -1;
     Handle rl = 0;
     if (R_FAILED(svcGetResourceLimit(&rl, CUR_PROCESS_HANDLE))) return;
     ResourceLimitType t = RESLIMIT_COMMIT;
@@ -2970,14 +2991,21 @@ static void GiveGameItsMemory() {
     svcGetResourceLimitLimitValues(&limit, rl, &t, 1);
     svcGetResourceLimitCurrentValues(&committed, rl, &t, 1);
     const u32 codeSize = Process::GetTextSize() + Process::GetRoDataSize() + Process::GetRwDataSize();
-    std::string why;
-    // only for a game told it has at most 64 MB (the SDK's cap), whose commit already holds the
-    // plugin's block, with room left in the app region
-    const s64 want = (s64)appMemAlloc + plugin;
-    if (appMemAlloc == 0 || appMemAlloc > 0x4000000) why = "APPMEMALLOC above 64 MB";
-    else if (limit < (s64)appMemAlloc) why = "unusual commit limit";
-    else if (committed < (s64)(codeSize + plugin)) why = "the plugin isn't counted in the game's memory";
-    else if (want > appRegion) why = "no room in the app region";
+    kt::memshare::Budget budget;
+    budget.plugin = plugin;
+    budget.appMemAlloc = appMemAlloc;
+    budget.codeSize = codeSize;
+    budget.limit = limit;
+    budget.committed = committed;
+    budget.appRegion = appRegion;
+    budget.appUsed = appUsed;
+    int64_t want = 0;
+    const char *no = kt::memshare::whyNotRaise(budget, want);
+    std::string why = no ? no : "";
+    const bool outside = kt::memshare::blockOutsideAppRegion(budget);
+    // Already raised by exactly this much: the last game was closed from the HOME Menu on an Old 3DS, with the plugin
+    // swapped out and not told (and Luma resets the limit between games on a New 3DS only). Put back when this one exits.
+    if (!no && outside && limit == want) g_commitLimitBefore = appMemAlloc;
     // 1. The commit limit: at least APPMEMALLOC + the plugin's share. Taking the share off both
     //    the limit and the memory in use (step 2) leaves the game's free memory exactly as it is.
     std::string raised;
@@ -2996,16 +3024,17 @@ static void GiveGameItsMemory() {
         LogOcr("boot: memory left as it is: " + why);
         return;
     }
-    LogOcr(Utils::Format("boot: gave the game back %lu KB (%s)", (unsigned long)(plugin / 1024),
+    LogOcr(Utils::Format("boot: gave the game back %lu KB, taken from the %s's memory (%s)",
+                         (unsigned long)(plugin / 1024), outside ? "system" : "game",
                          raised.empty() ? "commit limit already high enough" : raised.c_str()));
     // 2. The questions about memory: only once the limit really is at least APPMEMALLOC + the share
     LogOcr("boot: memory answers: " + HookMemoryQuestions(plugin, committed));
 }
 
-void OnProcessExit(void) {
-    // A screenshot still to write or being written (its thread runs below the game, which may have starved it): let
-    // it finish at the game's priority rather than lose the picture mined.tsv names. Nothing freed here: the
-    // plugin's memory may already be going away.
+// A screenshot still to write or being written (its thread runs below the game, which may have starved it): let it
+// finish at the game's priority rather than lose the picture mined.tsv names. Nothing freed here: when the game
+// exits, the plugin's memory may already be going away. Luma waits 10 s for the plugin's answer.
+static void WaitForScreenshotWriter() {
     if (g_shotDeferred) {  // put off by a lid close and not started yet
         g_shotDeferred = false;
         StartScreenshotThread();
@@ -3014,6 +3043,10 @@ void OnProcessExit(void) {
         svcSetThreadPriority(threadGetHandle(g_shotThread), 0x18);
         threadJoin(g_shotThread, 8000000000ULL);  // the first write of a session has taken up to 3.5 s
     }
+}
+
+static void OnGameExit() {
+    WaitForScreenshotWriter();
     if (g_commitLimitBefore < 0) return;  // put the game's limit back for whatever runs next
     Handle rl = 0;
     if (R_SUCCEEDED(svcGetResourceLimit(&rl, CUR_PROCESS_HANDLE))) {
@@ -3024,7 +3057,24 @@ void OnProcessExit(void) {
     }
 }
 
+// What CTRPF's background thread reports (Process::Event; its numbers, read from the pinned build's code: 0 the
+// game exits, 1-4 sleep / HOME Menu in and out, 5 before the plugin's memory is swapped out, 6 once it is back).
+// 5 and 6 only come on an Old 3DS. This replaces OnProcessExit(), which this CTRPF never calls.
+static void OnProcessEvent(Process::Event event) {
+    switch ((int)event) {
+        case 0: OnGameExit(); break;
+        case 5:
+            // the game may be closed from the HOME Menu, and the plugin isn't told then: the picture first
+            WaitForScreenshotWriter();
+            WriteMemSites(false);
+            break;
+        case 6: WriteMemSites(true); break;
+        default: break;
+    }
+}
+
 void PatchProcess(FwkSettings &settings) {
+    Process::SetProcessEventCallback(OnProcessEvent);
     RotateLog();  // before this session's first line
     LogBootMemory();
     GiveGameItsMemory();

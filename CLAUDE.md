@@ -41,7 +41,18 @@ history (measurements, console results, options chosen or declined) is in `docs/
   built and tested natively. CTRPF is pinned (`CTRPF_COMMIT` in install-ctrpf.sh) and the plugin job fails unless the
   3gx starts with `3GX$0002`: a build whose size jumps without a code change means a different toolchain.
 - When the game closes, the plugin's memory may already be going away: nothing is freed then (`Leaky()`), and
-  `OnProcessExit` only waits for the screenshot writer (up to 8 s, raised to the game's priority).
+  `OnGameExit` only waits for the screenshot writer (up to 8 s, raised to the game's priority) and puts the commit
+  limit back. It runs from CTRPF's process event callback (`OnProcessEvent`): the pinned CTRPF never calls
+  `OnProcessExit()`, so before 2026-12-16 neither ever happened.
+- **Old 3DS** (one plugin file for every model; differences are decided at run time):
+  - Luma takes the block from the SYSTEM region, but mapped into the game it still counts against the game's commit
+    limit, so the game needs `GiveGameItsMemory` there too. `blockOutsideAppRegion` (mem_share.cpp) tells the two apart
+    by measuring, not by model. Luma resets the limit between games on a New 3DS only.
+  - While the HOME Menu is open Luma writes the block to the SD card and unmaps it: nothing of the game's may jump
+    into plugin memory then, so the memory patches are taken out at event 5 and put back at event 6. A game closed
+    from the HOME Menu doesn't tell the plugin.
+  - One core for reading (268 MHz, no L2): `OcrWorkers` = 1, no `RunOnCores` (its first worker is core 2, which an Old
+    3DS doesn't have: never call it there with 1).
 
 ## Branches, CI and releases
 
@@ -75,8 +86,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
   `/luma/plugins/default.3gx`; in `/3ds/kotoba3ds/`: `ocr/` (VOCR6.2 + textspot8 and the release zip's model cards /
   attribution files), `dicts/jitendex.ktd` (from alpha-dev; it went on as three pieces joined on the laptop by
   `Join dictionary pieces.bat`), `dicts/jpdb.ktm`; no settings.txt, known.txt or mined.tsv yet. Its
-  `luma/config.ini` had the plugin loader off: `plugin_loader_enabled` was set to 1 (the only change). The plugin
-  has never run on an Old 3DS: expect slower reads (fewer, slower cores) and less memory to spare for the 5 MiB block.
+  `luma/config.ini` had the plugin loader off: `plugin_loader_enabled` was set to 1 (the only change). Bowser's
+  Inside Story DX crashed at start with 131ef74's build (fixed since, to be confirmed); folders asked for:
+  `E:\luma` and `E:\3ds\kotoba3ds`.
 - The owner's own files, not built by CI: `jk-dojg.ktd` (DOJG v2, book content), `nhk2016.ktm`, `kanjium.ktm`,
   `bccwj.ktm`. Rebuild them from the owner's zips with `tools/build_dict.py` when the converter changes in a way that
   matters to them (older files keep working).
@@ -100,7 +112,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
   `GiveGameItsMemory`: raises the game's commit limit by the plugin's share, then patches every memory-question
   system call in the game's code (`mem_hooks.s` stand-ins through their own trampolines + `core/mem_share.cpp`; all
   calls or none; refused when a branch lands inside a patched call). Large-memory-mode games (APPMEMALLOC above
-  64 MB) are left as they are.
+  64 MB) are left as they are on a New 3DS.
 - `plugin/Sources/core/` (platform independent, built natively for the tests):
   - reading: `textbox.cpp` (flat-colour and shaded text boxes), `text_spot.cpp` (the spotter), `local_ocr.cpp`
     (`localReadScreen` box reader, `readScreenSpot`, `keepLine`), `textlines.cpp` (lines → paragraphs, furigana
@@ -180,9 +192,10 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Still to do
 
-- Old 3DS support: the owner tests on the Old 3DS XL card first (does the game start with the plugin, do reads work,
-  how long they take); start from its `ocr_log.txt` and any crash dumps. Ask the owner whether this work goes on
-  `alpha` or a branch of its own.
+- Old 3DS support (on `alpha`): on the console next: does the game start, how long reads take (`ocr_log.txt`), HOME
+  Menu and back, closing the game from the HOME Menu and starting another. Then speed, from the measured times (a
+  second worker on core 1 with a CPU time limit is the first idea), and the README's supported models.
+- On a New 3DS: the exit wait for a screenshot and the limit put back run for the first time with this build.
 - On the console: a normal-memory game (Mario & Luigi, Ace Attorney: the memory patch with the VFP save and the
   branch check has not run on hardware yet); Y / A after L/R; saving the same word from a second dictionary; Select
   early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
