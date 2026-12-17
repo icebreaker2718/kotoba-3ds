@@ -632,6 +632,13 @@ results, options the owner chose or declined.
   mode, one application thread on core 1; their sound thread is refused there. Found first by gionko's 3DS Link (Ridge
   Racer 3D, Pac-Man & Galaga Dimensions, Ocarina) and fixed the same way in skrimby1's ControlMole 1.3.0, which says
   Ocarina then starts. A Nintendogs + Cats report with another plugin has the same code. Any CTRPF plugin has it.
-- Fix: the worker goes to core 0 (`framework_threads.cpp`), every game, every model. Ours uses cores 0 and 2 only.
+- Fix: the worker goes to core 0 (`framework_fixes.cpp`), every game, every model. Ours uses cores 0 and 2 only.
   3DS Link also found that on an Old 3DS that worker may not have begun when HOME opens, so Luma doesn't stop it and it
   starts in unmapped memory; the move covers that too.
+- Console (98491a6, Old 3DS XL): Ocarina now starts its sound and reaches its first notice screen ("start:" logged), then
+  crashes: data abort, read of address 0 in CTRPF's `PLGLDR__FetchEvent` (its `plgEvent` is null), crash_dump_00000002.
+  The same as System Settings on 2026-12-16 (crash_dump_00000001): `plgLdrInit`'s one `svcConnectToPort("plg:ldr")` failed,
+  KeepThreadMain ignores it, and the first look for an event, ~5 s later, reads through the null pointer. Luma gives the
+  port one session (rosalina main.c) and its loader's, closed just before the game starts, may not be gone yet; Luma's own
+  code retries, CTRPF doesn't. 3DS Link met it on a New 2DS XL (Super Street Fighter IV) and retries too.
+- Fix: `plgLdrInit` retried every 5 ms for up to 2 s; `PLGLDR__FetchEvent` answers "no event" without a link.

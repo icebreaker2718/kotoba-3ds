@@ -53,16 +53,17 @@ jobs:
             echo "::error title=plugin format::Kotoba3DS.3gx is $magic, not 3GX\$0002: 3gxtool changed (see install-ctrpf.sh)"
             exit 1
           fi
-          # framework_threads.cpp only works while CTRPF calls the two functions it stands in for: unused, the linker
-          # drops them without a word and early games (Ocarina of Time 3D) crash at start again
+          # framework_fixes.cpp only works while CTRPF calls the functions it stands in for: unused, the linker drops
+          # them without a word and games (Ocarina of Time 3D) crash at start again
           "$DEVKITPRO/devkitARM/bin/arm-none-eabi-nm" plugin/Kotoba3DS.elf > elf-syms.txt
-          for f in __wrap_svcCreateThread __wrap__ZN18CTRPluginFramework9Scheduler10InitializeEv; do
+          for f in __wrap_svcCreateThread __wrap__ZN18CTRPluginFramework9Scheduler10InitializeEv \
+                   __wrap_plgLdrInit __wrap_PLGLDR__FetchEvent; do
             if ! grep -q " $f\$" elf-syms.txt; then
-              echo "::error title=core 1::$f isn't in the plugin: CTRPF changed (see Sources/framework_threads.cpp)"
+              echo "::error title=CTRPF fixes::$f isn't in the plugin: CTRPF changed (see Sources/framework_fixes.cpp)"
               exit 1
             fi
           done
-          echo "core 1 left to the game: both functions linked"
+          echo "CTRPF fixes: all four functions linked"
 
       - name: Keep CTRPF and 3gxtool for the next alpha build
         if: github.ref == 'refs/heads/alpha' && steps.ctrpf.outputs.cache-hit != 'true'

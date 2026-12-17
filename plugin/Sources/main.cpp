@@ -2802,6 +2802,8 @@ static void Watcher(void) {
 // ---------------------------------------------------------------------------
 // Runs before the game's first instruction: records the game's memory budget as the game will
 // see it (Nintendo's SDK sizes the game's heap from these), for games that crash at start.
+extern "C" int g_loaderTries;  // framework_fixes.cpp
+
 static void LogBootMemory() {
     s64 appRegion = 0, appUsed = 0, sysUsed = 0, baseUsed = 0;
     svcGetSystemInfo(&appRegion, 0x10000, 0x80);  // Luma: the APPLICATION region's size
@@ -3078,6 +3080,8 @@ void PatchProcess(FwkSettings &settings) {
     Process::SetProcessEventCallback(OnProcessEvent);
     RotateLog();  // before this session's first line
     LogBootMemory();
+    if (g_loaderTries < 0) LogOcr("boot: no link to Luma's plugin loader: the plugin won't hear of HOME or the game's exit");
+    else if (g_loaderTries > 1) LogOcr(Utils::Format("boot: linked to Luma's plugin loader at try %d", g_loaderTries));
     GiveGameItsMemory();
     settings.AllowActionReplay = false;
     settings.AllowSearchEngine = false;

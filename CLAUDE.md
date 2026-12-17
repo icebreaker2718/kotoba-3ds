@@ -46,8 +46,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
   `OnProcessExit()`, so before 2026-12-16 neither ever happened.
 - **Core 1 belongs to the game:** CTRPF's scheduler starts an idle worker there before the game runs, and early games
   (Ocarina of Time 3D, Ridge Racer 3D, Pac-Man & Galaga Dimensions) then fail to start their sound thread (ErrDisp
-  0xE0A01839). `framework_threads.cpp` moves that worker to core 0 through two linker wraps (Makefile; CI checks they
-  are linked). Never put a thread or a `Task::SysCore` task on core 1 before the game has started.
+  0xE0A01839). `framework_fixes.cpp` moves that worker to core 0 through linker wraps (Makefile; CI checks they are
+  linked). Never put a thread or a `Task::SysCore` task on core 1 before the game has started.
+- **The link to Luma's plugin loader** (port `plg:ldr`) takes one connection at a time and can still be busy with Luma's
+  own when CTRPF asks, once, before the game: `framework_fixes.cpp` retries for up to 2 s, and answers "no event" if it
+  never came (CTRPF read address 0 in `PLGLDR__FetchEvent` ~5 s into the game). The log says when it took more than one try.
 - **Old 3DS** (one plugin file for every model; differences are decided at run time):
   - Luma takes the block from the SYSTEM region, but mapped into the game it still counts against the game's commit
     limit, so the game needs `GiveGameItsMemory` there too. `blockOutsideAppRegion` (mem_share.cpp) tells the two apart
@@ -213,12 +216,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
   HOME Menu and starting another game, Make Anki cards, any other game. Then speed (a second worker on core 1 with a
   CPU time limit is the first idea). No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says
   to set one.
-- To confirm on the console: Ocarina of Time 3D starts (2026-12-17 build), Old and New 3DS.
+- To confirm on the console: Ocarina of Time 3D starts and plays, and System Settings opens, with both fixes of
+  2026-12-17 (`framework_fixes.cpp`), Old and New 3DS.
 - Open, Old 3DS: Luma's "Couldn't map exe memory block" at the start of a game (a tester: Majora's Mask 3D, Dragon Quest
   VIII; the plugin worked after it). Luma only stores that error when swapping the plugin back in fails and shows it at
   the next game's start, so it may come from the game before. Needed: the code on the screen, how the last game was closed.
-- Open: System Settings (0004001000021000) with the plugin on an Old 3DS: CTRPF crashes in `PLGLDR__FetchEvent`
-  (`plgEvent` is null, probably because its `plgLdrInit` couldn't connect to `plg:ldr`), crash_dump_00000001 of 2026-12-16.
 - On a New 3DS: the exit wait for a screenshot and the limit put back run for the first time with this build.
 - On the console: a normal-memory game (Mario & Luigi, Ace Attorney: the memory patch with the VFP save and the
   branch check has not run on hardware yet); Y / A after L/R; saving the same word from a second dictionary; Select
