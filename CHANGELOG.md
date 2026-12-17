@@ -1,4 +1,8 @@
 # Changelog
+## 1.3.0 Test fix 1:
+
+Fixed several issues with the plugin crashing on startup on old Nintendo 3ds models. 
+Fixed an issue where an error message could display when switching quickly between two games.
 
 ## 1.3.0
 
