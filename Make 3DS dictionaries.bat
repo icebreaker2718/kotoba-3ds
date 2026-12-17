@@ -1,5 +1,5 @@
 @echo off
-rem Makes the 3DS dictionary files from the Yomitan .zip files in tools\dictionaries and copies them to the SD card.
+rem Makes the 3DS dictionary files from the Yomitan .zip files in tools\dictionaries into tools\dictionaries\for-3ds (the SD card is left alone).
 cd /d "%~dp0"
 where py >nul 2>nul
 if %errorlevel%==0 (
