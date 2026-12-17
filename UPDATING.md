@@ -13,16 +13,15 @@ card reader on your computer, or on the 3DS itself with 3dsDL (see
 [Install over Wi-Fi](README.md#install-over-wi-fi-with-3dsdl); choose **Overwrite** when it asks
 about existing files).
 
-This works from any earlier version. The zip has only the plugin, the dictionary and the OCR
-models, so your saved words, screenshots, known words and settings are kept.
+This works from any earlier version. Your saved words, screenshots, known words and settings are
+kept.
 
-- **If you built your own `dict.bin`,** copy it somewhere safe first: the zip replaces it with
-  the standard one.
+- **You can delete the old dictionary.** From 1.3.0 the dictionary is a new file, in
+  `SD:/3ds/kotoba3ds/dicts/`. The old one, `SD:/3ds/kotoba3ds/dict.bin`, isn't used any more, and
+  deleting it frees about 55 MB.
+- **If you built your own `dict.bin`,** make it again as a new file: see
+  [Add more dictionaries](README.md#add-more-dictionaries).
+- **If you made your own `jitendex.ktd` or `jpdb.ktm`,** copy them somewhere safe first: the zip
+  replaces them with the standard ones.
 - **If you installed the plugin for one game only** (`SD:/luma/plugins/<TitleID>/Kotoba3DS.3gx`),
   delete that copy: the zip puts the new plugin at `SD:/luma/plugins/default.3gx`.
-
-## If something goes wrong
-
-Send `SD:/3ds/kotoba3ds/ocr_log.txt` and, for a screen that was read wrong, its screenshot from
-`SD:/3ds/kotoba3ds/shots/` (press **Start** on the lookup screen to keep it). See also
-[Troubleshooting](README.md#troubleshooting).
