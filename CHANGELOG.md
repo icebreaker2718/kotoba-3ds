@@ -3,9 +3,13 @@
 ## 1.3.0
 
 **Support for the Old 3ds**: I have not done extensive testing with this. But it now seems to work properly. I can make no promises that there won't be bugs, so please report them if you find them. Even bug free, reading is significantly slower since the processor is slower.
+
 **Support for yomitan dictionaries** There is a tool for building them for the 3ds. The plugin now ships with the latest Jitendex already converted to the 3ds format. example sentences are there and the layout follows what you would see in the browser extension quite closely.
+
 **Support for multiple dictionaries ** If there are multiple dictionaries, press Select during a read to switch dictionaries. If you have multiple frequency dictionaries they will be shown simultaneously
+
 **Support for Pitch accent** If you want this for some reason. If you have multiple pitch accent dictionaries they will also be shown simultaneously. If multiple dictionaries agree it will only show once.
+
 **Minor bug fixes/changes** fixed a few edge cases that could result in a crash, lookups that start with a number now lookup as if its a kanji form (10 -> 十、3つ->三つ, etc)
 
 
