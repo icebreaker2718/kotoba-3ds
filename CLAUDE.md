@@ -234,7 +234,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
   ...108800, ...1AE200, ...0EC200), the first three read, one word saved; no new crash dump. Then 458d236 (2026-12-17): seven games
   started and read, every one linked to Luma's loader at the first try, known words from the PC, a saved word, free
   memory flat at ~300 KB, nothing failed; the owner says everything works well there.
-- New 3DS card: 8c12aa5 since 2026-12-17 (the Gemini review's fixes), not run yet. To see there: a saved word's
+- Both cards: 8c12aa5's plugin since 2026-12-17 (the Gemini review's fixes; b7ed95f's is the same file), not run yet. To see there: a saved word's
   screenshot written, also after a lid close and when the game is closed right after; Make Anki cards with Anki closed.
 - On the console: Y / A after L/R; saving the same word from a second dictionary; Select
   early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
