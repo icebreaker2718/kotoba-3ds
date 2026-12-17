@@ -659,3 +659,6 @@ results, options the owner chose or declined.
   from HOME (Luma only tells it when it isn't swapped out), as on a New 3DS. Not chosen: shared memory (the swap would
   work and the game's budget wouldn't be charged, but the socket service refuses it: its buffer would have to come out
   of the game's memory before the game starts, and the memory fix would have to change).
+- Seen on the card from that session (20689dc): the swap file holds that build's memory (so Luma did swap), Ocarina and
+  RPG 3 DX both read, every game began with the usual limit (65536 KB) and the same system memory in use (32028 KB):
+  nothing leaked from one game to the next. The fix itself is not on the console yet.

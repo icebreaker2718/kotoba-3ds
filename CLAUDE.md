@@ -214,12 +214,13 @@ history (measurements, console results, options chosen or declined) is in `docs/
 ## Still to do
 
 - Old 3DS: Bowser's Inside Story DX starts and reads (Old 3DS XL, 2026-12-16: one screen 1.4-2.1 s, both 3.1-3.3 s;
-  the spotter 613 / 811 ms of it). Not seen in the log yet: a saved word, reads after HOME and back, closing from the
-  HOME Menu and starting another game, Make Anki cards, any other game. Then speed (a second worker on core 1 with a
+  the spotter 613 / 811 ms of it); Ocarina of Time 3D and Mario & Luigi RPG 3 DX one after the other, known words from
+  the PC, a saved word and its Anki card (2026-12-17, 20689dc). Not seen yet: reads after HOME and back into the same
+  game. Then speed (a second worker on core 1 with a
   CPU time limit is the first idea). No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says
   to set one.
-- To confirm on the console: Ocarina of Time 3D starts and plays, and System Settings opens, with both fixes of
-  2026-12-17 (`framework_fixes.cpp`), Old and New 3DS.
+- To confirm on the console: the two fixes of 2026-12-17 in `framework_fixes.cpp` on a New 3DS, and System Settings on
+  an Old 3DS (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
 - To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
   (the owner's steps: Ocarina of Time 3D, HOME, Mario & Luigi RPG 3 DX), HOME and back into the same game, and that the
   web browser and other HOME Menu applets still open over a game (5 MiB less for them).
