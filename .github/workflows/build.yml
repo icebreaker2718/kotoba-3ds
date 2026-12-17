@@ -53,6 +53,14 @@ jobs:
             echo "::error title=plugin format::Kotoba3DS.3gx is $magic, not 3GX\$0002: 3gxtool changed (see install-ctrpf.sh)"
             exit 1
           fi
+          # SwapNotNeeded (bit 7) and UsePrivateMemory (bit 8) in the header's flags: 3gxtool ignores a key it doesn't
+          # know, and without the first an Old 3DS shows "Couldn't map exe memory block" at the next game's start
+          flags=$(od -A n -t u4 -j 48 -N 4 plugin/Kotoba3DS.3gx | tr -d ' ')
+          printf 'plugin flags: 0x%x\n' "$flags"
+          if [ $(( flags & 0x180 )) -ne $(( 0x180 )) ]; then
+            echo "::error title=plugin flags::SwapNotNeeded / UsePrivateMemory aren't set in Kotoba3DS.3gx (see Kotoba3DS.plgInfo)"
+            exit 1
+          fi
           # framework_fixes.cpp only works while CTRPF calls the functions it stands in for: unused, the linker drops
           # them without a word and games (Ocarina of Time 3D) crash at start again
           "$DEVKITPRO/devkitARM/bin/arm-none-eabi-nm" plugin/Kotoba3DS.elf > elf-syms.txt

@@ -642,3 +642,20 @@ results, options the owner chose or declined.
   port one session (rosalina main.c) and its loader's, closed just before the game starts, may not be gone yet; Luma's own
   code retries, CTRPF doesn't. 3DS Link met it on a New 2DS XL (Super Street Fighter IV) and retries too.
 - Fix: `plgLdrInit` retried every 5 ms for up to 2 s; `PLGLDR__FetchEvent` answers "no event" without a link.
+
+## 2026-12-17: "Couldn't map exe memory block" (0xE0A01BF5) at the start of a game, Old 3DS
+
+- A tester (Majora's Mask 3D, Dragon Quest VIII), then the owner on the Old 3DS XL: Ocarina of Time 3D, then switch to
+  Mario & Luigi RPG 3 DX; the message comes on that game's startup screen, B closes it and everything works (reading,
+  known words from the PC, a saved word and its Anki card).
+- Luma (78d2a27, rosalina plgloader.c / memoryblock.c): on an Old 3DS the block is unmapped, written to
+  `/luma/plugins/.swap` and freed when HOME opens, and mapped again on the way back or when the game is closed. A failed
+  mapping is only stored; it is shown at the next game's start, so the message is about the game before.
+- 0xE0A01BF5 = the address is still in use: the plugin was never unmapped. The kernel's UnmapProcessMemory only takes
+  out shared memory; for private memory it does nothing and reports success (3DS Link's notes on the kernel's code, and
+  it fits the code here; not seen directly), and Luma doesn't look at the result. So any plugin with
+  `UsePrivateMemory: true` gets this, with every game left through HOME, and the swap never did what it was for.
+- Fix: `SwapNotNeeded: true`. No swap, no 5 MB written at each HOME press, and the plugin is told when a game is closed
+  from HOME (Luma only tells it when it isn't swapped out), as on a New 3DS. Not chosen: shared memory (the swap would
+  work and the game's budget wouldn't be charged, but the socket service refuses it: its buffer would have to come out
+  of the game's memory before the game starts, and the memory fix would have to change).

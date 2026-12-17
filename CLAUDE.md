@@ -55,9 +55,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
   - Luma takes the block from the SYSTEM region, but mapped into the game it still counts against the game's commit
     limit, so the game needs `GiveGameItsMemory` there too. `blockOutsideAppRegion` (mem_share.cpp) tells the two apart
     by measuring, not by model. Luma resets the limit between games on a New 3DS only.
-  - While the HOME Menu is open Luma writes the block to the SD card and unmaps it: nothing of the game's may jump
-    into plugin memory then, so the memory patches are taken out at event 5 and put back at event 6. A game closed
-    from the HOME Menu doesn't tell the plugin.
+  - The plugin stays in memory while the HOME Menu is open (`SwapNotNeeded: true` in plgInfo, 2026-12-17; CI checks the
+    flag), as on a New 3DS. Luma's swap to the SD card can't work with `UsePrivateMemory: true`, which the sockets need:
+    the kernel's unmap skips private memory and reports success, and mapping the block again then fails (0xE0A01BF5).
+    Events 5 / 6 (memory patches out / in) are only there for a Luma that swaps all the same. Cost: 5 MiB less for
+    what opens over the HOME Menu (the web browser).
   - One core for reading (268 MHz, no L2): `OcrWorkers` = 1, no `RunOnCores` (its first worker is core 2, which an Old
     3DS doesn't have: never call it there with 1).
 
@@ -218,9 +220,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
   to set one.
 - To confirm on the console: Ocarina of Time 3D starts and plays, and System Settings opens, with both fixes of
   2026-12-17 (`framework_fixes.cpp`), Old and New 3DS.
-- Open, Old 3DS: Luma's "Couldn't map exe memory block" at the start of a game (a tester: Majora's Mask 3D, Dragon Quest
-  VIII; the plugin worked after it). Luma only stores that error when swapping the plugin back in fails and shows it at
-  the next game's start, so it may come from the game before. Needed: the code on the screen, how the last game was closed.
+- To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
+  (the owner's steps: Ocarina of Time 3D, HOME, Mario & Luigi RPG 3 DX), HOME and back into the same game, and that the
+  web browser and other HOME Menu applets still open over a game (5 MiB less for them).
 - On a New 3DS: the exit wait for a screenshot and the limit put back run for the first time with this build.
 - On the console: a normal-memory game (Mario & Luigi, Ace Attorney: the memory patch with the VFP save and the
   branch check has not run on hardware yet); Y / A after L/R; saving the same word from a second dictionary; Select

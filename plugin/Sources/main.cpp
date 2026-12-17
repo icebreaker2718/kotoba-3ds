@@ -3006,8 +3006,7 @@ static void GiveGameItsMemory() {
     const char *no = kt::memshare::whyNotRaise(budget, want);
     std::string why = no ? no : "";
     const bool outside = kt::memshare::blockOutsideAppRegion(budget);
-    // Already raised by exactly this much: the last game was closed from the HOME Menu on an Old 3DS, with the plugin
-    // swapped out and not told (and Luma resets the limit between games on a New 3DS only). Put back when this one exits.
+    // Already raised by exactly this much: the last game ended on an Old 3DS without the plugin being told (and Luma resets the limit between games on a New 3DS only). Put back when this one exits.
     if (!no && outside && limit == want) g_commitLimitBefore = appMemAlloc;
     // 1. The commit limit: at least APPMEMALLOC + the plugin's share. Taking the share off both
     //    the limit and the memory in use (step 2) leaves the game's free memory exactly as it is.
@@ -3062,7 +3061,8 @@ static void OnGameExit() {
 
 // What CTRPF's background thread reports (Process::Event; its numbers, read from the pinned build's code: 0 the
 // game exits, 1-4 sleep / HOME Menu in and out, 5 before the plugin's memory is swapped out, 6 once it is back).
-// 5 and 6 only come on an Old 3DS. This replaces OnProcessExit(), which this CTRPF never calls.
+// 5 and 6 only come on an Old 3DS whose Luma swaps the plugin out all the same: Kotoba3DS.plgInfo asks it not to
+// (SwapNotNeeded). This replaces OnProcessExit(), which this CTRPF never calls.
 static void OnProcessEvent(Process::Event event) {
     switch ((int)event) {
         case 0: OnGameExit(); break;
