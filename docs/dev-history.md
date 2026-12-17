@@ -611,3 +611,107 @@ results, options the owner chose or declined.
 
 - Owner's choices: the download carries `dicts/jitendex.ktd` and `dicts/jpdb.ktm` instead of `dict.bin`, no pitch accent
   file; no default hotkey on the Old 3DS; the changelog and README as drafted.
+
+## 2026-12-17: the last of Google Lens removed
+
+- Lens OCR (71e087a, 2026-10-22) went on 2026-10-24 (a86ff43); what was left is out now: net.cpp's host name lookup
+  (every address is a number, from parseHostPort or netDiscover), bmp.cpp's BMP -> RGB reader (only the tests used it:
+  now `tests/bmp_rgb.hpp`, same output on 672 made-up pictures) and a .gitignore line. `chunkText` came with Lens too
+  but every lookup uses it. The PC reading path (`/ocr`, ocrprep.py, pick_crop.py, `parseOcrReply`) is older than Lens
+  and stays, for old plugin versions and words saved by them.
+- GitHub's secret scanning alert 1: most likely Chrome's public Lens key in the old `lens.hpp` (in the history only,
+  not the owner's key). The history isn't rewritten for it.
+
+## 2026-12-17: Ocarina of Time 3D closes at start (0xE0A01839)
+
+- A tester's Old 3DS, then the owner's Old 3DS XL (JPN, 0004000000033400, 1.3.0): ErrDisp "generic" 0xE0A01839 at
+  0x004660AC, ~3 s after the plugin's boot lines, before its "start:" line. No crash dump (the game stops itself). The
+  memory fix had worked (commit limit raised, "in use 1" patched) and isn't the cause.
+- Cause: CTRPF's `Scheduler::Initialize` (called from KeepThreadMain, before the game's first instruction) starts four
+  workers; in our compiled plugin their cores are 0, 0, 1 and (New 3DS) 2. Early titles run in the kernel's "single"
+  mode, one application thread on core 1; their sound thread is refused there. Found first by gionko's 3DS Link (Ridge
+  Racer 3D, Pac-Man & Galaga Dimensions, Ocarina) and fixed the same way in skrimby1's ControlMole 1.3.0, which says
+  Ocarina then starts. A Nintendogs + Cats report with another plugin has the same code. Any CTRPF plugin has it.
+- Fix: the worker goes to core 0 (`framework_fixes.cpp`), every game, every model. Ours uses cores 0 and 2 only.
+  3DS Link also found that on an Old 3DS that worker may not have begun when HOME opens, so Luma doesn't stop it and it
+  starts in unmapped memory; the move covers that too.
+- Console (98491a6, Old 3DS XL): Ocarina now starts its sound and reaches its first notice screen ("start:" logged), then
+  crashes: data abort, read of address 0 in CTRPF's `PLGLDR__FetchEvent` (its `plgEvent` is null), crash_dump_00000002.
+  The same as System Settings on 2026-12-16 (crash_dump_00000001): `plgLdrInit`'s one `svcConnectToPort("plg:ldr")` failed,
+  KeepThreadMain ignores it, and the first look for an event, ~5 s later, reads through the null pointer. Luma gives the
+  port one session (rosalina main.c) and its loader's, closed just before the game starts, may not be gone yet; Luma's own
+  code retries, CTRPF doesn't. 3DS Link met it on a New 2DS XL (Super Street Fighter IV) and retries too.
+- Fix: `plgLdrInit` retried every 5 ms for up to 2 s; `PLGLDR__FetchEvent` answers "no event" without a link.
+
+## 2026-12-17: "Couldn't map exe memory block" (0xE0A01BF5) at the start of a game, Old 3DS
+
+- A tester (Majora's Mask 3D, Dragon Quest VIII), then the owner on the Old 3DS XL: Ocarina of Time 3D, then switch to
+  Mario & Luigi RPG 3 DX; the message comes on that game's startup screen, B closes it and everything works (reading,
+  known words from the PC, a saved word and its Anki card).
+- Luma (78d2a27, rosalina plgloader.c / memoryblock.c): on an Old 3DS the block is unmapped, written to
+  `/luma/plugins/.swap` and freed when HOME opens, and mapped again on the way back or when the game is closed. A failed
+  mapping is only stored; it is shown at the next game's start, so the message is about the game before.
+- 0xE0A01BF5 = the address is still in use: the plugin was never unmapped. The kernel's UnmapProcessMemory only takes
+  out shared memory; for private memory it does nothing and reports success (3DS Link's notes on the kernel's code, and
+  it fits the code here; not seen directly), and Luma doesn't look at the result. So any plugin with
+  `UsePrivateMemory: true` gets this, with every game left through HOME, and the swap never did what it was for.
+- Fix: `SwapNotNeeded: true`. No swap, no 5 MB written at each HOME press, and the plugin is told when a game is closed
+  from HOME (Luma only tells it when it isn't swapped out), as on a New 3DS. Not chosen: shared memory (the swap would
+  work and the game's budget wouldn't be charged, but the socket service refuses it: its buffer would have to come out
+  of the game's memory before the game starts, and the memory fix would have to change).
+- Seen on the card from that session (20689dc): the swap file holds that build's memory (so Luma did swap), Ocarina and
+  RPG 3 DX both read, every game began with the usual limit (65536 KB) and the same system memory in use (32028 KB):
+  nothing leaked from one game to the next. The fix itself is not on the console yet.
+
+## 2026-12-17: a review of 458d236 by Gemini, checked claim by claim
+
+Eleven findings, each reproduced or followed in the code before anything changed. All pointed at something real; several
+were milder than said.
+
+- F1 (a word counted as a card before it is one): real. Fixed: `/mine` takes a word only when Anki answers and has the
+  note type (its first field filled) and the deck (`mine.check_anki`), else 503 and the 3DS keeps it; a word sent twice
+  while waiting is made once; the log no longer says a lost word "stays saved on the 3DS". Left to the owner then:
+  words still in the queue when the server is closed. Gemini's way (the 3DS waits for each card, 30 s) isn't enough by
+  itself: up to five audio sources are tried at 12 s each. Options: (a) the PC keeps the queue on disk and finishes it at
+  the next start, no change on the 3DS; (b) the 3DS waits for every card; (c) leave it. The owner chose (a): `tools/waiting_cards/`, a .json and a .png a
+  word, written before the "OK" and removed once the card exists; Anki closed partway: the queue waits and goes on when
+  it is back; a word Anki refuses stays on disk and is tried again at each start.
+- F2 (the screenshot writer shared by two threads without a lock): real, a window of a few instructions, never seen. The
+  code taken out of main.cpp and run natively under ASan / TSan: the old one crashes, the new one 20,000 hand-overs clean.
+- F3 (an image's made-up size): real but passing, the request fails and the memory comes back (14 bytes took 0.9 GB for
+  18000x18000). Found with it: `K3RGB565` uploads had the same. Both capped at 1024 a side.
+- F4 (imported.json read while it is written): real (4,778 of 6,811 reads failed in a stress run; marks lost).
+- F5: right for Jitendex. Without JPDB nothing was published already (sd-zip.sh stops). F6: right; test had two pushes 3
+  minutes apart on 2026-12-17.
+- F7 (areas.txt numbers wrapping): real for a damaged file; Gemini's example reads 10 bytes beside the picture, it doesn't
+  crash, other numbers do. F8 (damaged .bmp), F9 (cut-off request), F10 (radicals: nothing in the plugin calls it): real,
+  unlikely. F8's and F10's limits are in the reader, so a dictionary that opened before still opens.
+- F11: only for an entry in Jitendex's markup with no reading, which Jitendex doesn't have; other dictionaries never get
+  there. Jitendex (without ranks) and JMnedict come out byte-identical.
+- From "worth checking", fixed: a line in mined.tsv / marked.txt past 60 KB stops the read instead of filling the heap;
+  a cut-off answer from the PC is an error in `readReply` too; make_dicts.py writes made.json after each dictionary.
+  Left: `str pc` / `stm` with pc right after an svc (compilers don't write it); `sendAll` without a timeout (needs the
+  console to try); all of mined.tsv's words in memory (only matters with thousands saved); what else CTRPF does without
+  its link to Luma after 2 s of tries (not looked at: its source can't be reached from here).
+
+## 2026-12-17: Luma's loader stops (0xD86007F3) when changing games, Old 3DS XL
+
+- 8c12aa5, Luma 13.5: Ocarina of Time 3D (two reads, no word saved), then Mario & Luigi RPG 3 DX: crash_dump_00000003, 20 s
+  after the last line in the log. The process is Luma's `loader`, not the game or the plugin: undefined instruction at
+  0x14001900 is its panic (`assertSuccess(LoadProcessImpl(...))`), r0 = 0xD86007F3 = kernel, out of memory.
+- Which allocation: the stack still has Ocarina's CodeSetHeader (0004000000033400) where RPG 3 DX's would be written after
+  its code is loaded, so it was the first one, `allocateProgramMemory`: 0x581 pages (5.5 MB) in the application region. An
+  Old 3DS has 64 MB there and Ocarina's had not been given back. A New 3DS has 124 MB: both fit, so it can't show there.
+- PM only starts a game once the one before has ended, so what was left is a handle to it. Rosalina has one
+  (`ctx->target`), closed by `WaitForProcessTerminated`, which looks every 50 ms on a low-priority thread. Two cases:
+  (a) the next game was quicker than that; (b) Rosalina wasn't told of the end, or was still waiting for the plugin's
+  answer (up to 10 s) when PM ended the game. Both are in Luma; (b) could have a cause on our side. Not settled.
+- Not the cause: `svcGetThreadList`, which leaves a closed game in memory for good (3DS Link's finding, 1.1.2): our
+  binary has no such call. 3DS Link has the same stop open (Old 3DS, power button, then the game again). The exit path
+  is the same in 458d236, with which the same two games followed each other without a crash, except for the lock.
+- Added: the "exit:" line. Dump within a second or so of it: (a). No line, or a dump long after it: (b).
+- To keep in mind: 3DS Link says the system gives a closing game ~3 s before ending it. If so, our wait for a screenshot
+  (up to 8 s; 0.15-0.6 s seen here) could run into (b).
+- The owner couldn't make it happen again (8cf805a, the same evening): 9 game starts, 8 changes of game without a restart
+  (Ocarina -> RPG 3 DX three times among them), 9 "exit:" lines, all "held up 0 ms", no new dump. So the plugin hears of every end and
+  answers at once; (a) is the likelier case, though the session that crashed had no such line to prove it.

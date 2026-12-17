@@ -674,11 +674,11 @@ def entry_blob(e: Entry) -> str:
     first_misc = e.senses[0][1]
     good_k = [k for k in e.kanji if not (set(k[1]) & BAD_FORM_TAGS)] or e.kanji
     good_r = [r for r in e.kana if not r[3] and not (set(r[1]) & BAD_FORM_TAGS)] or e.kana
-    if not e.kanji or "uk" in first_misc:
-        expr = good_r[0][0] if good_r else e.kana[0][0]
+    if e.kana and (not e.kanji or "uk" in first_misc):  # (a kanji word may come without its reading)
+        expr = good_r[0][0]
     else:
         expr = good_k[0][0]
-    reading = good_r[0][0] if good_r else (e.kana[0][0] if e.kana else expr)
+    reading = good_r[0][0] if good_r else expr
     all_pos = []
     for p, _, _ in e.senses:
         for c in p:

@@ -273,16 +273,22 @@ with tempfile.TemporaryDirectory() as tmp:
                    "content": {"tag": "ul", "data": {"content": "glossary"}, "content": [{"tag": "li", "content": "to run"}]}}}]
     picture = [{"type": "structured-content", "content": {"tag": "img", "path": "a-very-long-picture-file-name.png",
                 "width": 100, "height": 100, "title": "a picture with a long title that makes this row the longest"}}]
+    uk_only = [{"type": "structured-content", "content": {"tag": "div", "data": {"content": "sense"}, "content": [
+        chip("uk", "kana", "word usually written using kana alone", "misc-info"),
+        {"tag": "ul", "data": {"content": "glossary"}, "content": [{"tag": "li", "content": "treasure chest"}]}]}}]
     with zipfile.ZipFile(z3, "w") as zf:
         zf.writestr("index.json", json.dumps({"title": "Shapes", "format": 3, "revision": "1"}))
         zf.writestr("term_bank_1.json", json.dumps([
             ["走る", "はしる", "", "v5", 0, sense_only, 0, ""],
             ["絵", "え", "", "", 0, picture, 0, ""],
-            ["絵", "え", "", "", 0, ["picture"], 0, ""]], ensure_ascii=False))
+            ["絵", "え", "", "", 0, ["picture"], 0, ""],
+            ["宝箱", "", "", "n", 0, uk_only, 0, ""]], ensure_ascii=False))
     got = {e.kanji[0][0]: e for e in b.load_yomitan(z3, keep_display=True)}
     check("走る" in got and got["走る"].paras, "senses marked up without sense groups still show (paragraphs)")
     check("絵" in got and any("picture" in g for s_ in got["絵"].senses for g in s_[2]),
           "a picture-only longest row doesn't drop the entry: the other row's text is its sense")
+    check("uk" in got["宝箱"].senses[0][1] and b.entry_blob(got["宝箱"]).startswith("宝箱\t宝箱\t"),
+          "a kanji word usually written in kana that comes without its reading: shown as written")
 
 print("FAILED" if fails else "all passed")
 sys.exit(1 if fails else 0)

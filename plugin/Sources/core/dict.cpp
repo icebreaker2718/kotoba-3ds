@@ -12,7 +12,8 @@ namespace kt {
 
 static const uint32_t kMaxEntryRead = 64 * 1024, kMachineLineRead = 1024;
 static size_t wholeRuns(const char *runs, size_t n);
-static const uint32_t kMaxFences = 32768, kMaxFenceText = 256 * 1024, kMaxTags = 4096, kMaxTagText = 64 * 1024;
+static const uint32_t kMaxFences = 32768, kMaxFenceText = 256 * 1024, kMaxTags = 4096, kMaxTagText = 64 * 1024,
+                      kMaxRadicals = 1024;
 
 static uint32_t le32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -692,6 +693,8 @@ void sensesFromRuns(const Dictionary &d, const char *runs, size_t n, std::vector
 const std::vector<Radical> &Dictionary::radicals() {
     if (!radicalsLoaded_ && reader_) {
         radicalsLoaded_ = true;
+        // 253 in every file so far: a damaged header must not ask for more memory than there is
+        if (radCount_ > kMaxRadicals || (uint64_t)radOff_ + radCount_ * 32ull > size_) return radicals_;
         radicals_.reserve(radCount_);
         for (uint32_t i = 0; i < radCount_; i++) {
             uint8_t rec[32];

@@ -11,6 +11,7 @@
 #include <thread>
 #include <vector>
 
+#include "bmp_rgb.hpp"
 #include "core/bmp.hpp"
 #include "core/correct.hpp"
 #include "core/local_ocr.hpp"

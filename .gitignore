@@ -7,6 +7,7 @@ jitendex-yomitan.zip
 tests/test_core
 tools/config.json
 tools/imported.json
+tools/waiting_cards/
 tools/cache/
 tools/dictionaries/
 __pycache__/
@@ -19,7 +20,6 @@ tests/libvocr.a
 tests/vocr_*.o
 tests/ocr_cli_arm
 tests/arm_build/
-tests/test_lens
 tests/test_ui
 tests/test_memshare
 tests/test_memhooks_arm

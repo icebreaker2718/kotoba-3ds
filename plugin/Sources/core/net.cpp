@@ -1,7 +1,6 @@
 #include "core/net.hpp"
 
 #include <arpa/inet.h>
-#include <netdb.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -172,16 +171,12 @@ static int connectTo(const std::string &host, int port, int timeoutMs, std::stri
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
-    bool named = inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1;
-    const std::string who = named ? host : "the PC at " + host;
-    if (named) {
-        hostent *he = gethostbyname(host.c_str());  // a name (internet services), not an IP
-        if (!he || he->h_addrtype != AF_INET || !he->h_addr_list || !he->h_addr_list[0]) {
-            error = "could not look up " + host + " (no internet connection?)";
-            return -1;
-        }
-        memcpy(&addr.sin_addr, he->h_addr_list[0], sizeof(addr.sin_addr));
+    // always a number: parseHostPort and netDiscover give nothing else
+    if (inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1) {
+        error = "not an address: " + host;
+        return -1;
     }
+    const std::string who = "the PC at " + host;
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) { error = "could not open a socket" + errStr("socket", errno); return -1; }
     int flags = fcntl(s, F_GETFL, 0);
@@ -208,8 +203,7 @@ static int connectTo(const std::string &host, int port, int timeoutMs, std::stri
             } else if (errno == EINPROGRESS || errno == EALREADY || errno == EWOULDBLOCK) {
                 lastErr = errno;  // still connecting
             } else {
-                error = "could not reach " + who + (named ? "" : " (is ocr_server.py running?)") +
-                        errStr("connect", errno);
+                error = "could not reach " + who + " (is ocr_server.py running?)" + errStr("connect", errno);
                 closeSock(s);
                 return -1;
             }
@@ -286,6 +280,7 @@ static bool readReply(int s, int timeoutMs, std::string &body, std::string &erro
         while (!error.empty() && (error.back() == '\n' || error.back() == '\r')) error.pop_back();
         return false;
     }
+    if (contentLength >= 0 && body.size() < (size_t)contentLength) { error = "the answer was cut short"; return false; }
     return true;
 }
 

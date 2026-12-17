@@ -14,7 +14,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # alpha only: CTRPF (pinned, ~3 min to compile) and 3gxtool are kept from the last build. They are made again
+      # when install-ctrpf.sh changes, or the container's compiler or libctru does. test and main always build them.
+      - name: What the kept CTRPF depends on
+        id: dkp
+        if: github.ref == 'refs/heads/alpha'
+        run: |
+          gcc=$("$DEVKITPRO/devkitARM/bin/arm-none-eabi-gcc" -dumpfullversion)
+          echo "id=$gcc-$(sha256sum "$DEVKITPRO/libctru/lib/libctru.a" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: Kept CTRPF and 3gxtool
+        id: ctrpf
+        if: github.ref == 'refs/heads/alpha'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /opt/devkitpro/libctrpf
+            /opt/devkitpro/tools/bin/3gxtool
+          key: ctrpf-v1-${{ steps.dkp.outputs.id }}-${{ hashFiles('.github/workflows/install-ctrpf.sh') }}
+
       - name: Install CTRPluginFramework + 3gxtool
+        if: steps.ctrpf.outputs.cache-hit != 'true'
         run: bash .github/workflows/install-ctrpf.sh
 
       - name: Build plugin
@@ -34,6 +53,34 @@ jobs:
             echo "::error title=plugin format::Kotoba3DS.3gx is $magic, not 3GX\$0002: 3gxtool changed (see install-ctrpf.sh)"
             exit 1
           fi
+          # SwapNotNeeded (bit 7) and UsePrivateMemory (bit 8) in the header's flags: 3gxtool ignores a key it doesn't
+          # know, and without the first an Old 3DS shows "Couldn't map exe memory block" at the next game's start
+          flags=$(od -A n -t u4 -j 48 -N 4 plugin/Kotoba3DS.3gx | tr -d ' ')
+          printf 'plugin flags: 0x%x\n' "$flags"
+          if [ $(( flags & 0x180 )) -ne $(( 0x180 )) ]; then
+            echo "::error title=plugin flags::SwapNotNeeded / UsePrivateMemory aren't set in Kotoba3DS.3gx (see Kotoba3DS.plgInfo)"
+            exit 1
+          fi
+          # framework_fixes.cpp only works while CTRPF calls the functions it stands in for: unused, the linker drops
+          # them without a word and games (Ocarina of Time 3D) crash at start again
+          "$DEVKITPRO/devkitARM/bin/arm-none-eabi-nm" plugin/Kotoba3DS.elf > elf-syms.txt
+          for f in __wrap_svcCreateThread __wrap__ZN18CTRPluginFramework9Scheduler10InitializeEv \
+                   __wrap_plgLdrInit __wrap_PLGLDR__FetchEvent; do
+            if ! grep -q " $f\$" elf-syms.txt; then
+              echo "::error title=CTRPF fixes::$f isn't in the plugin: CTRPF changed (see Sources/framework_fixes.cpp)"
+              exit 1
+            fi
+          done
+          echo "CTRPF fixes: all four functions linked"
+
+      - name: Keep CTRPF and 3gxtool for the next alpha build
+        if: github.ref == 'refs/heads/alpha' && steps.ctrpf.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /opt/devkitpro/libctrpf
+            /opt/devkitpro/tools/bin/3gxtool
+          key: ${{ steps.ctrpf.outputs.cache-primary-key }}
 
       - name: Symbolize crash addresses
         if: hashFiles('.github/crash-addresses.txt') != ''
@@ -60,27 +107,57 @@ jobs:
 
   dictionary:
     runs-on: ubuntu-latest
+    outputs:
+      rebuilt: ${{ steps.dicts.outputs.cache-hit != 'true' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Get Jitendex + RADKFILE
+      - name: Python packages (the tests need them too)
+        run: pip install jamdict jamdict-data pyftpdlib pillow
+
+      # alpha only: the dictionaries are kept from the last build and made again when the converter changes (or after a
+      # week unused). Change v1 when the downloads or the commands below change. test and main always get the newest
+      # Jitendex and build everything.
+      - name: Kept dictionaries
+        id: dicts
+        if: github.ref == 'refs/heads/alpha'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            dict.bin
+            dicts
+            jitendex-yomitan.zip
+          key: dicts-v1-${{ hashFiles('tools/build_dict.py', 'tools/yomitan.py') }}
+
+      - name: Get Jitendex, JPDB's frequency list and JMnedict
+        if: steps.dicts.outputs.cache-hit != 'true'
         run: |
-          pip install jamdict jamdict-data pyftpdlib pillow
-          curl -fsSL -o jitendex-yomitan.zip \
+          curl -fsSL --retry 3 -o jitendex-yomitan.zip \
             https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip \
             || rm -f jitendex-yomitan.zip
           # JPDB's frequency ranks (anime, VNs, games, novels), from Kuuuube's Yomitan dictionaries
-          curl -fsSL -o jpdb-freq.zip \
+          curl -fsSL --retry 3 -o jpdb-freq.zip \
             https://github.com/Kuuuube/yomitan-dictionaries/raw/main/dictionaries/JPDB_v2.2_Frequency_Kana_2024-10-13.zip \
             || rm -f jpdb-freq.zip
           # JMnedict (names), a second dictionary for dicts/: switching dictionaries is tested with it
-          curl -fsSL -o jmnedict.zip https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMnedict.zip \
+          curl -fsSL --retry 3 -o jmnedict.zip https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMnedict.zip \
             || rm -f jmnedict.zip
+          # what main and test publish is never made without one of them (plain JMdict under jitendex.ktd's name, or a
+          # test left out): the release that is up stays, and the run can be started again
+          if [ "$GITHUB_REF" = refs/heads/main ] || [ "$GITHUB_REF" = refs/heads/test ]; then
+            for f in jitendex-yomitan.zip jpdb-freq.zip jmnedict.zip; do
+              if [ ! -s $f ]; then
+                echo "::error title=$f::download failed: nothing is published. Re-run the job."
+                exit 1
+              fi
+            done
+          fi
 
       - name: Build dict.bin
+        if: steps.dicts.outputs.cache-hit != 'true'
         run: |
           FREQ=""
           if [ -s jpdb-freq.zip ]; then FREQ="--freq jpdb-freq.zip"
@@ -99,11 +176,13 @@ jobs:
           path: dict.bin
 
       - name: Build dicts/jmnedict.ktd (names)
+        if: steps.dicts.outputs.cache-hit != 'true'
         run: |
           if [ -s jmnedict.zip ]; then python tools/build_dict.py --yomitan jmnedict.zip --dicts-out dicts/jmnedict.ktd
           else echo "::warning title=JMnedict::download failed, no second dictionary"; fi
 
       - name: Build dicts/jpdb.ktm (frequency, shown under the word)
+        if: steps.dicts.outputs.cache-hit != 'true'
         run: |
           if [ -s jpdb-freq.zip ]; then python tools/build_dict.py --meta jpdb-freq.zip --meta-out dicts/jpdb.ktm
           else echo "::warning title=JPDB::download failed, no frequency file"; fi
@@ -170,6 +249,19 @@ jobs:
             ASAN_OPTIONS=alloc_dealloc_mismatch=0 tests/test_switch dicts/jitendex.ktd dicts/jmnedict.ktd
           fi
 
+      # only after the tests on them, and only when every download worked
+      - name: Keep the dictionaries for the next alpha build
+        if: >-
+          github.ref == 'refs/heads/alpha' && steps.dicts.outputs.cache-hit != 'true' &&
+          hashFiles('jitendex-yomitan.zip') != '' && hashFiles('dicts/jmnedict.ktd') != '' && hashFiles('dicts/jpdb.ktm') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            dict.bin
+            dicts
+            jitendex-yomitan.zip
+          key: ${{ steps.dicts.outputs.cache-primary-key }}
+
       - name: Test on-device OCR on rendered 3DS screens (VOCR6, and VOCR5 as the fallback)
         run: |
           python tests/test_local_ocr.py ocrpkg/3ds/kotoba3ds/ocr/VOCR6.2_N_w8g2.vocr
@@ -193,6 +285,9 @@ jobs:
       - name: Test the plugin's network code against the OCR server
         run: python tests/test_ocr.py dict.bin
 
+      - name: Test that no word is lost when the card server is closed
+        run: python tests/test_card_queue.py
+
       - name: Test the audio fallbacks
         run: python tests/test_audio.py
 
@@ -206,6 +301,7 @@ jobs:
     needs: [plugin, dictionary]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    concurrency: release-latest
     permissions:
       contents: write
     steps:
@@ -223,6 +319,11 @@ jobs:
         run: |
           ls -la out
           VERSION=$(awk '/Major:/{a=$2} /Minor:/{b=$2} /Revision:/{c=$2} END{print a"."b"."c}' plugin/Kotoba3DS.plgInfo)
+          # an older push whose build ends after a newer one's must not replace it
+          if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...latest" --jq .status 2>/dev/null)" = ahead ]; then
+            echo "::notice title=latest::a newer build is already there, ${GITHUB_SHA::7} not published"
+            exit 0
+          fi
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
           gh release create latest out/Kotoba3DS.3gx out/jitendex.ktd out/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip \
             --target "$GITHUB_SHA" --latest \
@@ -246,10 +347,12 @@ jobs:
   alpha-release:
     # The alpha branch's plugin as a development pre-release ("alpha-dev"), so the console build can be
     # fetched through the REST API and put on the owner's SD card (the owner's OK, 2026-10-28). Not for testers.
-    # With it, the dicts/ dictionary file the alpha plugin reads (full entries), so it waits for the dictionary job.
-    needs: [plugin, dictionary]
+    # Published as soon as the plugin is built, without waiting for the tests (the owner's OK, 2026-12-17): the
+    # dictionary job's result still has to be checked. test and main publish only after every test has passed.
+    needs: [plugin]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/alpha'
     runs-on: ubuntu-latest
+    concurrency: alpha-dev-plugin
     permissions:
       contents: write
     steps:
@@ -257,25 +360,59 @@ jobs:
         with:
           name: Kotoba3DS-plugin
           path: out
-      - uses: actions/download-artifact@v4
-        with:
-          name: Kotoba3DS-dicts
-          path: out
-      - name: Publish the "alpha-dev" pre-release
+      - name: Publish the plugin on the "alpha-dev" pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TITLE: DEVELOPMENT ONLY - do not use (alpha, experimental)
         run: |
-          gh release delete alpha-dev --yes --cleanup-tag 2>/dev/null || true
-          gh release create alpha-dev out/Kotoba3DS.3gx out/*.ktd out/*.ktm --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "DEVELOPMENT ONLY - do not use (alpha, experimental)" \
-            --notes "NOT FOR TESTERS OR PLAYERS. This is the developer's experimental alpha build (${GITHUB_SHA::7}, $(date -u +%Y-%m-%d)), published only so it can be copied onto the developer's own SD card. It may crash, run slowly (it benchmarks every reader on each read) or need files that aren't in any release. For trying new features use the \"Kotoba3DS test build\" pre-release; for normal use, the latest release."
+          NOTES="NOT FOR TESTERS OR PLAYERS. This is the developer's experimental alpha build ($GITHUB_SHA, $(date -u +%Y-%m-%d)), published only so it can be copied onto the developer's own SD card, before its tests have finished. It may crash, run slowly or need files that aren't in any release. For trying new features use the \"Kotoba3DS test build\" pre-release; for normal use, the latest release."
+          if ! gh release view alpha-dev >/dev/null 2>&1; then
+            gh release create alpha-dev out/Kotoba3DS.3gx --target "$GITHUB_SHA" --prerelease --latest=false --title "$TITLE" --notes "$NOTES"
+            exit 0
+          fi
+          # an older push whose build ends after a newer one's must not replace it
+          if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...alpha-dev" --jq .status 2>/dev/null)" = ahead ]; then
+            echo "::notice title=alpha-dev::a newer build is already there, ${GITHUB_SHA::7} not published"
+            exit 0
+          fi
+          # in place: the dictionaries on the release stay
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/alpha-dev" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release upload alpha-dev out/Kotoba3DS.3gx --clobber
+          gh release edit alpha-dev --target "$GITHUB_SHA" --prerelease --latest=false --title "$TITLE" --notes "$NOTES"
+
+  alpha-dictionaries:
+    # The .ktd / .ktm files on "alpha-dev": only when they were built again (or aren't there), after the tests.
+    needs: [alpha-release, dictionary]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/alpha'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Are they needed?
+        id: need
+        run: |
+          have=$(gh release view alpha-dev --json assets --jq '[.assets[].name | select(test("^(jitendex.ktd|jmnedict.ktd|jpdb.ktm)$"))] | length')
+          if [ "${{ needs.dictionary.outputs.rebuilt }}" = true ] || [ "$have" != 3 ]; then echo "upload=true" >> "$GITHUB_OUTPUT"
+          else echo "the dictionaries on alpha-dev are the ones this build used"; fi
+      - uses: actions/download-artifact@v4
+        if: steps.need.outputs.upload == 'true'
+        with:
+          name: Kotoba3DS-dicts
+          path: out
+      - name: Put them on "alpha-dev"
+        if: steps.need.outputs.upload == 'true'
+        run: gh release upload alpha-dev out/*.ktd out/*.ktm --clobber
 
   test-release:
     # The test branch's plugin and OCR models as a pre-release ("test"), for trying on the console before main.
     needs: [plugin, dictionary]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/test'
     runs-on: ubuntu-latest
+    concurrency: release-test-build
     permissions:
       contents: write
     steps:
@@ -304,6 +441,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # an older push whose build ends after a newer one's must not replace it
+          if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...test-build" --jq .status 2>/dev/null)" = ahead ]; then
+            echo "::notice title=test-build::a newer build is already there, ${GITHUB_SHA::7} not published"
+            exit 0
+          fi
           gh release delete test-build --yes --cleanup-tag 2>/dev/null || true
           # the notes: the build's commit, then the changelog's newest entry (what's new in the coming release)
           { echo "Built from the test branch (${GITHUB_SHA::7}, $(date -u +%Y-%m-%d))."

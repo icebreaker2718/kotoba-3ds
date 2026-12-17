@@ -146,9 +146,11 @@ static bool WriteWholeFile(const std::string &path, const std::string &data) {
 }
 
 // Calls fn(line) for each non-empty line of a file ('\r' at the end trimmed), read 4 KB at a time: never the whole
-// file in memory. fn returns false to stop. False when the file couldn't be opened or read.
+// file in memory. fn returns false to stop. False when the file couldn't be opened or read, or has a line too long to
+// be one of ours (a saved word's is a few KB at most; a damaged file may have no line ends at all): it stops there.
 template <typename F>
 static bool ForEachLine(const char *path, F fn) {
+    constexpr size_t kMaxLine = 60 * 1024;
     File f;
     if (File::Open(f, path, File::READ) != File::SUCCESS) return false;
     const u64 size = f.GetSize();
@@ -160,7 +162,11 @@ static bool ForEachLine(const char *path, F fn) {
         if (f.Read(buf.data(), n) != File::SUCCESS) { ok = false; break; }
         off += n;
         for (u32 i = 0; i < n && more; i++) {
-            if (buf[i] != '\n') { line += buf[i]; continue; }
+            if (buf[i] != '\n') {
+                if (line.size() >= kMaxLine) { ok = more = false; break; }
+                line += buf[i];
+                continue;
+            }
             while (!line.empty() && line.back() == '\r') line.pop_back();
             if (!line.empty()) more = fn(line);
             line.clear();
@@ -1092,6 +1098,14 @@ struct ShotJob {
 };
 static ShotJob g_shotJob;
 static Thread g_shotThread = nullptr;
+static bool g_shotDeferred = false;  // a screenshot to write once the console is awake again
+// Guards g_shotThread and g_shotDeferred: the plugin's own thread starts and frees the writer, CTRPF's event thread
+// (OnProcessEvent) waits for it when the game exits. Held for a moment only, never while waiting for the writer.
+static LightLock g_shotLock;
+struct ShotLock {
+    ShotLock() { LightLock_Lock(&g_shotLock); }
+    ~ShotLock() { LightLock_Unlock(&g_shotLock); }
+};
 
 static bool ShotSink(const uint8_t *data, size_t n, void *) {
     g_shotJob.bytes += n;
@@ -1137,25 +1151,41 @@ static void WriteShot(void *) {
     j.ms = (u32)(osGetTime() - t0);
 }
 
-static bool g_shotDeferred = false;  // a screenshot to write once the console is awake again
-static void StartScreenshotThread();
-
 static void ShotDone(u64 waitedMs) {
     LogOcr(Utils::Format("screenshot %s: %lu KB in %lu ms (waited %lu ms for it)", g_shotJob.ok ? "written" : "FAILED",
                          (unsigned long)(g_shotJob.bytes / 1024), (unsigned long)g_shotJob.ms, (unsigned long)waitedMs));
 }
 
-// Waits for the screenshot being written (if any).
-static void FinishScreenshot() {
-    if (g_shotDeferred) {  // still waiting for the console to wake: written now
+// Starts writing the screenshot in g_shotJob. onlyDeferred: only one put off by a lid close, if there is one
+// (whichever thread asks first starts it, once).
+static void StartScreenshotThread(bool onlyDeferred = false) {
+    {
+        ShotLock lock;
+        if (onlyDeferred && !g_shotDeferred) return;
         g_shotDeferred = false;
-        StartScreenshotThread();
+        g_shotThread = threadCreate(WriteShot, nullptr, 32 * 1024, 0x3F, -2, false);
+        if (g_shotThread) return;
     }
-    if (!g_shotThread) return;
+    WriteShot(nullptr);  // no thread: now, then
+    ShotDone(0);
+}
+
+// Waits for the screenshot being written (if any). On the plugin's own thread, the only one that frees the writer.
+static void FinishScreenshot() {
+    StartScreenshotThread(true);  // still waiting for the console to wake: written now
+    Thread writer;
+    {
+        ShotLock lock;
+        writer = g_shotThread;
+    }
+    if (!writer) return;
     const u64 t0 = osGetTime();
-    threadJoin(g_shotThread, U64_MAX);
-    threadFree(g_shotThread);
-    g_shotThread = nullptr;
+    threadJoin(writer, U64_MAX);
+    {
+        ShotLock lock;
+        g_shotThread = nullptr;
+    }
+    threadFree(writer);
     ShotDone(osGetTime() - t0);
 }
 
@@ -1195,18 +1225,11 @@ static void WriteScreenshotLater() {
     // its own thread with room on its stack (CTRPF's tasks have 4 KB), below the game's priority so
     // the game goes on as usual; on the game's core: it mostly waits for the SD card
     if (SleepRequested()) {  // the lid is closing: not now (the SD card and the system are busy with that)
+        ShotLock lock;
         g_shotDeferred = true;
         return;
     }
     StartScreenshotThread();
-}
-
-static void StartScreenshotThread() {
-    g_shotThread = threadCreate(WriteShot, nullptr, 32 * 1024, 0x3F, -2, false);
-    if (!g_shotThread) {  // no thread: now, then
-        WriteShot(nullptr);
-        ShotDone(0);
-    }
 }
 
 // Saves a word to mined.tsv. `status` gets the line to show.
@@ -1506,8 +1529,9 @@ static std::string *g_areaTitlePtr = nullptr;  // the game they are for
 #define g_areaTitle Leaky(g_areaTitlePtr)
 static const unsigned kAreaMinW = 24, kAreaMinH = 16;
 
-static bool AreaFits(const ReadArea &a, int screen) {
-    return a.w >= kAreaMinW && a.h >= kAreaMinH && a.x + a.w <= ScreenW(screen) && a.y + a.h <= 240;
+static bool AreaFits(const ReadArea &a, int screen) {  // written so that no number in a damaged areas.txt wraps around
+    const unsigned W = ScreenW(screen), H = 240;
+    return a.w >= kAreaMinW && a.h >= kAreaMinH && a.w <= W && a.h <= H && a.x <= W - a.w && a.y <= H - a.h;
 }
 
 static void LoadAreas() {
@@ -2777,10 +2801,7 @@ static bool OnMenuOpening() {  // CTRPF's menu key (Select) opens the plugin's o
 
 static void Watcher(void) {
     if (SleepRequested()) return;  // the console is going to sleep: not now
-    if (g_shotDeferred) {
-        g_shotDeferred = false;
-        StartScreenshotThread();
-    }
+    StartScreenshotThread(true);  // one put off by a lid close
     if (g_openMenu) {
         g_openMenu = false;
         Process::Pause();
@@ -2802,6 +2823,8 @@ static void Watcher(void) {
 // ---------------------------------------------------------------------------
 // Runs before the game's first instruction: records the game's memory budget as the game will
 // see it (Nintendo's SDK sizes the game's heap from these), for games that crash at start.
+extern "C" int g_loaderTries;  // framework_fixes.cpp
+
 static void LogBootMemory() {
     s64 appRegion = 0, appUsed = 0, sysUsed = 0, baseUsed = 0;
     svcGetSystemInfo(&appRegion, 0x10000, 0x80);  // Luma: the APPLICATION region's size
@@ -3004,8 +3027,7 @@ static void GiveGameItsMemory() {
     const char *no = kt::memshare::whyNotRaise(budget, want);
     std::string why = no ? no : "";
     const bool outside = kt::memshare::blockOutsideAppRegion(budget);
-    // Already raised by exactly this much: the last game was closed from the HOME Menu on an Old 3DS, with the plugin
-    // swapped out and not told (and Luma resets the limit between games on a New 3DS only). Put back when this one exits.
+    // Already raised by exactly this much: the last game ended on an Old 3DS without the plugin being told (and Luma resets the limit between games on a New 3DS only). Put back when this one exits.
     if (!no && outside && limit == want) g_commitLimitBefore = appMemAlloc;
     // 1. The commit limit: at least APPMEMALLOC + the plugin's share. Taking the share off both
     //    the limit and the memory in use (step 2) leaves the game's free memory exactly as it is.
@@ -3036,18 +3058,37 @@ static void GiveGameItsMemory() {
 // finish at the game's priority rather than lose the picture mined.tsv names. Nothing freed here: when the game
 // exits, the plugin's memory may already be going away. Luma waits 10 s for the plugin's answer.
 static void WaitForScreenshotWriter() {
-    if (g_shotDeferred) {  // put off by a lid close and not started yet
-        g_shotDeferred = false;
-        StartScreenshotThread();
+    StartScreenshotThread(true);  // put off by a lid close and not started yet
+    Handle writer = 0;  // a handle of our own: the plugin's thread may free its one meanwhile (FinishScreenshot)
+    {
+        ShotLock lock;
+        if (g_shotThread) {
+            svcSetThreadPriority(threadGetHandle(g_shotThread), 0x18);
+            if (R_FAILED(svcDuplicateHandle(&writer, threadGetHandle(g_shotThread)))) writer = 0;
+        }
     }
-    if (g_shotThread) {
-        svcSetThreadPriority(threadGetHandle(g_shotThread), 0x18);
-        threadJoin(g_shotThread, 8000000000ULL);  // the first write of a session has taken up to 3.5 s
-    }
+    if (!writer) return;
+    svcWaitSynchronization(writer, 8000000000LL);  // the first write of a session has taken up to 3.5 s
+    svcCloseHandle(writer);
+}
+
+// "exit:" in the log: that the game's end reached the plugin, when, and how long the plugin held it up. No such line
+// before a crash at the next game's start: Luma was never told, and the closed game is still in memory. (Nothing
+// allocated here: see OnGameExit.)
+static void LogExit(u64 since) {
+    const u64 now = osGetTime();
+    const u32 s = (u32)(now / 1000 % 86400);
+    char line[96];
+    const int n = snprintf(line, sizeof(line), "exit: the game closed at %02lu:%02lu:%02lu, held up %lu ms\n",
+                           (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60), (unsigned long)(s % 60),
+                           (unsigned long)(now - since));
+    if (n > 0 && n < (int)sizeof(line)) WriteLog(line, (size_t)n);
 }
 
 static void OnGameExit() {
+    const u64 t0 = osGetTime();
     WaitForScreenshotWriter();
+    LogExit(t0);
     if (g_commitLimitBefore < 0) return;  // put the game's limit back for whatever runs next
     Handle rl = 0;
     if (R_SUCCEEDED(svcGetResourceLimit(&rl, CUR_PROCESS_HANDLE))) {
@@ -3060,7 +3101,8 @@ static void OnGameExit() {
 
 // What CTRPF's background thread reports (Process::Event; its numbers, read from the pinned build's code: 0 the
 // game exits, 1-4 sleep / HOME Menu in and out, 5 before the plugin's memory is swapped out, 6 once it is back).
-// 5 and 6 only come on an Old 3DS. This replaces OnProcessExit(), which this CTRPF never calls.
+// 5 and 6 only come on an Old 3DS whose Luma swaps the plugin out all the same: Kotoba3DS.plgInfo asks it not to
+// (SwapNotNeeded). This replaces OnProcessExit(), which this CTRPF never calls.
 static void OnProcessEvent(Process::Event event) {
     switch ((int)event) {
         case 0: OnGameExit(); break;
@@ -3075,9 +3117,12 @@ static void OnProcessEvent(Process::Event event) {
 }
 
 void PatchProcess(FwkSettings &settings) {
+    LightLock_Init(&g_shotLock);  // before the first event can come
     Process::SetProcessEventCallback(OnProcessEvent);
     RotateLog();  // before this session's first line
     LogBootMemory();
+    if (g_loaderTries < 0) LogOcr("boot: no link to Luma's plugin loader: the plugin won't hear of HOME or the game's exit");
+    else if (g_loaderTries > 1) LogOcr(Utils::Format("boot: linked to Luma's plugin loader at try %d", g_loaderTries));
     GiveGameItsMemory();
     settings.AllowActionReplay = false;
     settings.AllowSearchEngine = false;

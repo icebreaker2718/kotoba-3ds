@@ -43,14 +43,24 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - When the game closes, the plugin's memory may already be going away: nothing is freed then (`Leaky()`), and
   `OnGameExit` only waits for the screenshot writer (up to 8 s, raised to the game's priority) and puts the commit
   limit back. It runs from CTRPF's process event callback (`OnProcessEvent`): the pinned CTRPF never calls
-  `OnProcessExit()`, so before 2026-12-16 neither ever happened.
+  `OnProcessExit()`, so before 2026-12-16 neither ever happened. That callback is on CTRPF's event thread: what it
+  shares with the plugin's own (`g_shotThread`, `g_shotDeferred`) is guarded by `g_shotLock`, never held while waiting.
+- **Core 1 belongs to the game:** CTRPF's scheduler starts an idle worker there before the game runs, and early games
+  (Ocarina of Time 3D, Ridge Racer 3D, Pac-Man & Galaga Dimensions) then fail to start their sound thread (ErrDisp
+  0xE0A01839). `framework_fixes.cpp` moves that worker to core 0 through linker wraps (Makefile; CI checks they are
+  linked). Never put a thread or a `Task::SysCore` task on core 1 before the game has started.
+- **The link to Luma's plugin loader** (port `plg:ldr`) takes one connection at a time and can still be busy with Luma's
+  own when CTRPF asks, once, before the game: `framework_fixes.cpp` retries for up to 2 s, and answers "no event" if it
+  never came (CTRPF read address 0 in `PLGLDR__FetchEvent` ~5 s into the game). The log says when it took more than one try.
 - **Old 3DS** (one plugin file for every model; differences are decided at run time):
   - Luma takes the block from the SYSTEM region, but mapped into the game it still counts against the game's commit
     limit, so the game needs `GiveGameItsMemory` there too. `blockOutsideAppRegion` (mem_share.cpp) tells the two apart
     by measuring, not by model. Luma resets the limit between games on a New 3DS only.
-  - While the HOME Menu is open Luma writes the block to the SD card and unmaps it: nothing of the game's may jump
-    into plugin memory then, so the memory patches are taken out at event 5 and put back at event 6. A game closed
-    from the HOME Menu doesn't tell the plugin.
+  - The plugin stays in memory while the HOME Menu is open (`SwapNotNeeded: true` in plgInfo, 2026-12-17; CI checks the
+    flag), as on a New 3DS. Luma's swap to the SD card can't work with `UsePrivateMemory: true`, which the sockets need:
+    the kernel's unmap skips private memory and reports success, and mapping the block again then fails (0xE0A01BF5).
+    Events 5 / 6 (memory patches out / in) are only there for a Luma that swaps all the same. Cost: 5 MiB less for
+    what opens over the HOME Menu (the web browser).
   - One core for reading (268 MHz, no L2): `OcrWorkers` = 1, no `RunOnCores` (its first worker is core 2, which an Old
     3DS doesn't have: never call it there with 1).
 
@@ -61,8 +71,15 @@ history (measurements, console results, options chosen or declined) is in `docs/
   vita-vn-ocr v0.5.0, SHA-256 checked), the native tests on them), `release` (on `main`: the **latest** release, titled
   with plgInfo's version: `Kotoba3DS.3gx`, `jitendex.ktd`, `jpdb.ktm`, `Kotoba3DS-ocr-model.zip`, `Kotoba3DS-SD.zip`; notes link
   CHANGELOG.md and UPDATING.md), `test-release` (on `test`: the **test-build** prerelease, the same files, notes = CHANGELOG.md's newest
-  entry), `alpha-release` (on `alpha`: the `alpha-dev` prerelease "DEVELOPMENT ONLY - do not use", with the plugin,
-  the .ktd and .ktm files). `test-release` and `alpha-release` wait for the dictionary job (~10 min after a push).
+  entry; like `release`, one at a time, never over a newer commit's, and only when Jitendex, JPDB and JMnedict all
+  downloaded: in force on a branch once it has this build.yml), `alpha-release` (on `alpha`: the `alpha-dev` prerelease "DEVELOPMENT ONLY - do not use", with the plugin,
+  the .ktd and .ktm files). `test-release` waits for the dictionary job and its tests (~12 min after a push).
+- **Fast alpha builds** (owner's OK, 2026-12-17; alpha only): `alpha-release` publishes the plugin as soon as it is
+  built, **before the tests have run**: put it on the card, then still check that the run's `dictionary` job passed and
+  tell the owner if it didn't. The compiled CTRPF + 3gxtool and the dictionaries are kept between builds (actions/cache;
+  made again when install-ctrpf.sh, the container's compiler / libctru, or build_dict.py / yomitan.py change; bump the
+  `v1` in the key when the downloads or build commands in build.yml change). `alpha-dictionaries` replaces the .ktd /
+  .ktm files on alpha-dev only when they were built again. The release's notes hold the full commit hash.
 - **`test`'s README.md and UPDATING.md point at the test build** (owner, 2026-12-16): the `releases/tag/test-build`
   and `releases/download/test-build/` links, `docs/qr-sd-zip-test.png`, the `kotoba-3ds-test` folder name (what Code →
   Download ZIP gives on that branch), "This is the test version of ...". `alpha` keeps the release's wording. So: moving
@@ -104,10 +121,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
   25 MB: a bigger one (jitendex.ktd) is sent with SendUserFile and written by the `file_uuid` that gives (57 MB in one
   piece, 2026-12-16).
 - `ocr_log.txt`: a line per read (timings, boxes, heap, text), `boot:` lines (title ID, what the memory fix did),
-  `known.txt:`, `meta:`, `dictionary:`, `net:`, `screenshot written/FAILED` lines. Read it first when something
+  `known.txt:`, `meta:`, `dictionary:`, `net:`, `screenshot written/FAILED`, `exit:` lines. Read it first when something
   misbehaves. Past 512 KB it becomes `ocr_log.old.txt` at the next game start.
-- The laptop has a copy of `tools/` (ask the owner where; `kotoba-3ds-main` in the home folder may be it): keep it in
-  step with the repo when the PC tools change, and leave its `config.json` and `imported.json` alone.
+- The laptop's copy of `tools/` that is used is in `kotoba-3ds-main` in the home folder (the desktop's "OCR server"
+  shortcut starts it): keep it in step with the repo when the PC tools change, and leave its `config.json`,
+  `imported.json` and `waiting_cards/` alone. `kotoba-3ds-alpha` on the desktop is another copy, for make_dicts.py.
 
 ## Code map
 
@@ -138,7 +156,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   the copying, `--sd` / `--no-copy` and the `z-` naming were taken out), the owner copies the files; `Make 3DS
   dictionaries.bat` at the top runs it), `build_dict.py` (dict.bin, `.ktd` with `--dicts-out`, `.ktm` with `--meta`), `yomitan.py` (Yomitan zips:
   Jitendex's markup, other dictionaries' structured content with their stylesheet, tags), `ocr_server.py` (the PC
-  side of Make Anki cards and "Get them from my PC"), `mine.py` (the same over ftpd / SD; `setup`, `known`),
+  side of Make Anki cards and "Get them from my PC"; it says "OK" to a word, which the 3DS may then forget, only once
+  the word is on disk in `tools/waiting_cards/`, where it stays until it has its card: owner's choice, 2026-12-17), `mine.py` (the same over ftpd / SD; `setup`, `known`),
   `enrich.py`.
 - Formats: `.ktd` = dict.bin v2's layout + a tag table and title; each entry is the machine line (forms, POS mask,
   rank) + display runs. `.ktm` = sorted "expression TAB reading" → value records in 4 KB blocks, readings in
@@ -156,7 +175,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - `tests/build_memhooks_arm.sh`: the memory-hook stand-ins under qemu-arm (`apt-get install gcc-arm-linux-gnueabihf
   g++-arm-linux-gnueabihf qemu-user` works here).
 - Python: `tests/test_display_runs.py` (converter), `tests/test_mine.py` (needs `pyftpdlib`), `tests/test_ocr.py`,
-  `tests/test_make_dicts.py` (made-up zips).
+  `tests/test_make_dicts.py` (made-up zips), `tests/test_card_queue.py` (ocr_server.py killed with words waiting).
 - Converter changes: rebuild Jitendex and JMnedict with the old and new `tools/` (sources: the URLs in build.yml) and
   compare; changes to Jitendex's output are reported entry by entry.
 - `tests/ocr_cli.cpp` / `bench_cli.cpp`: the whole screen reader on screenshots, natively (-O2, no sanitizers, all of
@@ -199,13 +218,35 @@ history (measurements, console results, options chosen or declined) is in `docs/
 ## Still to do
 
 - Old 3DS: Bowser's Inside Story DX starts and reads (Old 3DS XL, 2026-12-16: one screen 1.4-2.1 s, both 3.1-3.3 s;
-  the spotter 613 / 811 ms of it). Not seen in the log yet: a saved word, reads after HOME and back, closing from the
-  HOME Menu and starting another game, Make Anki cards, any other game. Then speed (a second worker on core 1 with a
+  the spotter 613 / 811 ms of it); Ocarina of Time 3D and Mario & Luigi RPG 3 DX one after the other, known words from
+  the PC, a saved word and its Anki card (2026-12-17, 20689dc). Not seen yet: reads after HOME and back into the same
+  game. Then speed (a second worker on core 1 with a
   CPU time limit is the first idea). No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says
   to set one.
+- To confirm on the console: System Settings on an Old 3DS with the two fixes of 2026-12-17 in `framework_fixes.cpp`
+  (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
+- To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
+  (the owner's steps: Ocarina of Time 3D, HOME, Mario & Luigi RPG 3 DX), and HOME and back into the same game.
+- Open, Old 3DS (2026-12-17, 8c12aa5): Luma's loader stopped (crash_dump_00000003, process `loader`, 0xD86007F3) starting
+  Mario & Luigi RPG 3 DX right after Ocarina of Time 3D: Ocarina was still in memory. Once; not
+  again in 8 changes of game with 8cf805a, where every exit reached the plugin and was answered at once (0 ms), so most
+  likely Luma's own timing. If it comes back: the log's "exit:" line against the dump's time (`docs/dev-history.md`).
+- Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
+  error -115)" (2026-12-17): newlib's 115 is ENETDOWN, so likely no Wi-Fi connection in that game; it worked in Mario &
+  Luigi RPG 3 DX a minute later. Not looked into; the message should at least say it.
+- Known, won't fix (owner, 2026-12-17): on an Old 3DS, opening the web browser over a game freezes the console (restart
+  needed). Likely the 5 MiB that stays with the plugin since `SwapNotNeeded`; not checked, nor whether it froze before.
 - On a New 3DS: the exit wait for a screenshot and the limit put back run for the first time with this build.
-- On the console: a normal-memory game (Mario & Luigi, Ace Attorney: the memory patch with the VFP save and the
-  branch check has not run on hardware yet); Y / A after L/R; saving the same word from a second dictionary; Select
+- New 3DS, 1.3.0 test build (ocr_log.txt, 2026-12-17): four normal-memory games start with the memory fix (0004000000060600,
+  ...108800, ...1AE200, ...0EC200), the first three read, one word saved; no new crash dump. Then 458d236 (2026-12-17): seven games
+  started and read, every one linked to Luma's loader at the first try, known words from the PC, a saved word, free
+  memory flat at ~300 KB, nothing failed; the owner says everything works well there.
+- The Gemini review's fixes: both cards have 8cf805a (2026-12-17). Old 3DS XL: 9 game starts with it (reads, screenshots, a
+  saved word, known words from the PC, the limit put back at every exit). New 3DS: run with 8c12aa5, the same but for the
+  "exit:" line: two words saved, the game closed right after the first and its screenshot whole on the card all the same,
+  and Make Anki cards with the real Anki and the queue on disk (every word has its card, `waiting_cards/` empty). To
+  see: a screenshot after a lid close; Make Anki cards with Anki closed (done with a stand-in only).
+- On the console: Y / A after L/R; saving the same word from a second dictionary; Select
   early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
 - 1.3.0 to `main`: after the owner confirms it on hardware and says to merge (README.md and UPDATING.md from `alpha`,
   CHANGELOG.md from `test`).

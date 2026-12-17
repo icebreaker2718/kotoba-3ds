@@ -318,7 +318,8 @@ Setup is done. You don't need to repeat it.
    becomes a card in Anki. Words you already have cards for are skipped. At the end the 3DS says
    how many cards were made, and offers to remove those words from *Saved words* (their
    screenshots stay on the SD card).
-3. **When you're done**, close the terminal window (or press **Ctrl + C** in it).
+3. **When you're done**, close the terminal window (or press **Ctrl + C** in it). Words whose cards
+   weren't made yet are kept on the PC and finished the next time you start it.
 
 The 3DS finds the PC by itself. If it can't, go to **Select → PC → Type its address** and enter
 the address the PC printed.

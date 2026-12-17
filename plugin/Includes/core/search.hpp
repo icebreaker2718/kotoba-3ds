@@ -41,7 +41,7 @@ bool kanjiNumberAt(const std::string &text, size_t start, size_t &bytes, std::st
 SearchOutput scanWordAt(Dictionary &dict, const std::string &text, size_t start, uint32_t maxChars = 14,
                         uint32_t maxResults = 40);
 
-// Splits text into words for the "tap a word" list without a PC: greedy longest dictionary
+// Splits text into words for the "tap a word" list: greedy longest dictionary
 // match from each position, one character where nothing matches. The pieces join back to `text`.
 std::vector<std::string> chunkText(Dictionary &dict, const std::string &text, uint32_t maxChars = 12);
 

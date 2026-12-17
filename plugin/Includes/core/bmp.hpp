@@ -11,9 +11,6 @@ namespace kt {
 // Reads at most 400x480 (a screenshot of one screen, or of both).
 bool screenshotRGB565(Reader &bmp, std::string &out, std::string &error);
 
-// The top screen (up to 400x240) as R, G, B bytes, malloc'd (free() it). nullptr on failure.
-uint8_t *topScreenRGB888(Reader &bmp, unsigned &w, unsigned &h, std::string &error);
-
 // Framebuffer pixels (GSP format: 0 RGBA8, 1 BGR8, 2 RGB565, 3 RGB5A1, 4 RGBA4; bpp bytes
 // each) -> R, G, B bytes. Same channel layout as CTRPF's own pixel reader.
 void framebufferToRGB(const uint8_t *px, unsigned count, int format, unsigned bpp, uint8_t *rgb);

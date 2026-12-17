@@ -225,6 +225,12 @@ def main(argv=None):
         state = {}
     tools = tools_signature()
     new_state, failed = {}, []
+
+    def save_made(made):
+        with open(state_path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(made, f, indent=1, ensure_ascii=False)
+        os.replace(state_path + ".tmp", state_path)
+
     say()
     for i in items:
         want = {"zip": zip_signature(i["path"]), "tools": tools, "out": os.path.basename(i["out"]),
@@ -241,6 +247,8 @@ def main(argv=None):
                 if i["name"] in state:  # keep the last good one, and try again next time
                     new_state[i["name"]] = dict(state[i["name"]], zip=[0, 0])
                 continue
+            # written down at once: stopped at a later dictionary (Ctrl+C), this one isn't made again
+            save_made({**state, **new_state, i["name"]: want})
         new_state[i["name"]] = want
     # files made from zips that are gone
     keep = {os.path.basename(i["out"]) for i in items} | {s.get("out") for s in new_state.values()}
@@ -248,8 +256,7 @@ def main(argv=None):
         if n.lower().endswith((".ktd", ".ktm")) and n not in keep:
             os.remove(os.path.join(out_dir, n))
             say(f"{n}: removed (no zip in the folder makes it now)")
-    with open(state_path, "w", encoding="utf-8") as f:
-        json.dump(new_state, f, indent=1, ensure_ascii=False)
+    save_made(new_state)
     say(f"\nThe files are in {out_dir}")
     ktds = sorted(n for n in os.listdir(out_dir) if n.lower().endswith(".ktd"))
     if ktds:
