@@ -487,17 +487,15 @@ The plugin's own dictionary files (`3ds/kotoba3ds/dicts/` on the SD card) are ma
 1. Put the dictionaries' `.zip` files in `tools/dictionaries/` (the folder `mine.py` reads for Anki cards too):
    term dictionaries such as [Jitendex](https://jitendex.org) or JMnedict, pitch accent dictionaries such as
    Kanjium, frequency dictionaries such as JPDB.
-2. Plug in the SD card, then double-click **Make 3DS dictionaries.bat** (Windows) or run
-   `python tools/make_dicts.py`.
+2. Double-click **Make 3DS dictionaries.bat** (Windows) or run `python tools/make_dicts.py`.
+3. Copy the files you want from `tools/dictionaries/for-3ds/` to `SD:/3ds/kotoba3ds/dicts/` (the builder doesn't
+   touch the SD card).
 
 Each zip is recognized by what's in it and becomes a `.ktd` (term dictionary) or `.ktm` (pitch accent / frequency)
-file named after the dictionary, made in `tools/dictionaries/for-3ds/` and copied to the card. Only new or changed
-zips are made again; a file already on the card for the same dictionary is replaced, nothing else on the card is
-touched. Words are listed most common first by a frequency dictionary in the folder (JPDB's when there is one). The
-3DS opens the first `.ktd` by file name and Select switches to the next: a new dictionary never takes the place of
-the one that opens first (`z-` goes in front of its name when it would), and on a card without any, Jitendex opens
-first. Options: `--folder` (another folder of zips),
-`--sd` (the card, when it isn't found), `--no-copy`, `--rebuild`.
+file named after the dictionary. Only new or changed zips are made again. Words are listed most common first by a
+frequency dictionary in the folder (JPDB's when there is one). The 3DS opens the first `.ktd` in `dicts/` by file
+name and Select switches to the next, so rename the files to change the order. Options: `--folder` (another folder
+of zips), `--rebuild`.
 
 `dict.bin`, the single file older versions read, can be built from Jitendex, JMdict or any Yomitan dictionary:
 

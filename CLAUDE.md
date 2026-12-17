@@ -127,9 +127,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   vita-vn-ocr wherever its components are mentioned in user-facing docs), with our ARM11 kernels.
 - `tools/`: `make_dicts.py` (the simple builder: every Yomitan zip in `tools/dictionaries/`, mine.py's folder, made
   into `.ktd` / `.ktm` in `for-3ds/` by what it is, only when new or changed (`made.json`: zip size + mtime, a hash of
-  build_dict.py + yomitan.py, the ranking frequency zip), copied to the SD card it finds (`3ds/kotoba3ds/` on drives
-  D-Z, /Volumes, /media), replacing the card's file with the same title inside, whatever its name; a new .ktd that
-  would sort before the card's first gets `z-` in front, on a card without any Jitendex / JMdict is first; `Make 3DS
+  build_dict.py + yomitan.py, the ranking frequency zip); it never touches the SD card (owner's choice, 2026-12-16:
+  the copying, `--sd` / `--no-copy` and the `z-` naming were taken out), the owner copies the files; `Make 3DS
   dictionaries.bat` at the top runs it), `build_dict.py` (dict.bin, `.ktd` with `--dicts-out`, `.ktm` with `--meta`), `yomitan.py` (Yomitan zips:
   Jitendex's markup, other dictionaries' structured content with their stylesheet, tags), `ocr_server.py` (the PC
   side of Make Anki cards and "Get them from my PC"), `mine.py` (the same over ftpd / SD; `setup`, `known`),
@@ -150,7 +149,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - `tests/build_memhooks_arm.sh`: the memory-hook stand-ins under qemu-arm (`apt-get install gcc-arm-linux-gnueabihf
   g++-arm-linux-gnueabihf qemu-user` works here).
 - Python: `tests/test_display_runs.py` (converter), `tests/test_mine.py` (needs `pyftpdlib`), `tests/test_ocr.py`,
-  `tests/test_make_dicts.py` (made-up zips and SD card).
+  `tests/test_make_dicts.py` (made-up zips).
 - Converter changes: rebuild Jitendex and JMnedict with the old and new `tools/` (sources: the URLs in build.yml) and
   compare; changes to Jitendex's output are reported entry by entry.
 - `tests/ocr_cli.cpp` / `bench_cli.cpp`: the whole screen reader on screenshots, natively (-O2, no sanitizers, all of
