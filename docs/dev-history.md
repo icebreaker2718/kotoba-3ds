@@ -712,3 +712,6 @@ were milder than said.
 - Added: the "exit:" line. Dump within a second or so of it: (a). No line, or a dump long after it: (b).
 - To keep in mind: 3DS Link says the system gives a closing game ~3 s before ending it. If so, our wait for a screenshot
   (up to 8 s; 0.15-0.6 s seen here) could run into (b).
+- The owner couldn't make it happen again (8cf805a, the same evening): 9 game starts, 8 changes of game without a restart
+  (Ocarina -> RPG 3 DX three times among them), 9 "exit:" lines, all "held up 0 ms", no new dump. So the plugin hears of every end and
+  answers at once; (a) is the likelier case, though the session that crashed had no such line to prove it.

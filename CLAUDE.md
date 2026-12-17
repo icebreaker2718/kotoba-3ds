@@ -228,8 +228,12 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
   (the owner's steps: Ocarina of Time 3D, HOME, Mario & Luigi RPG 3 DX), and HOME and back into the same game.
 - Open, Old 3DS (2026-12-17, 8c12aa5): Luma's loader stopped (crash_dump_00000003, process `loader`, 0xD86007F3) starting
-  Mario & Luigi RPG 3 DX right after Ocarina of Time 3D: Ocarina was still in memory. Once; the same switch worked
-  before. The log's "exit:" line against the dump's time tells which case it is (`docs/dev-history.md`).
+  Mario & Luigi RPG 3 DX right after Ocarina of Time 3D: Ocarina was still in memory. Once; not
+  again in 8 changes of game with 8cf805a, where every exit reached the plugin and was answered at once (0 ms), so most
+  likely Luma's own timing. If it comes back: the log's "exit:" line against the dump's time (`docs/dev-history.md`).
+- Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
+  error -115)" (2026-12-17): newlib's 115 is ENETDOWN, so likely no Wi-Fi connection in that game; it worked in Mario &
+  Luigi RPG 3 DX a minute later. Not looked into; the message should at least say it.
 - Known, won't fix (owner, 2026-12-17): on an Old 3DS, opening the web browser over a game freezes the console (restart
   needed). Likely the 5 MiB that stays with the plugin since `SwapNotNeeded`; not checked, nor whether it froze before.
 - On a New 3DS: the exit wait for a screenshot and the limit put back run for the first time with this build.
@@ -237,8 +241,10 @@ history (measurements, console results, options chosen or declined) is in `docs/
   ...108800, ...1AE200, ...0EC200), the first three read, one word saved; no new crash dump. Then 458d236 (2026-12-17): seven games
   started and read, every one linked to Luma's loader at the first try, known words from the PC, a saved word, free
   memory flat at ~300 KB, nothing failed; the owner says everything works well there.
-- Both cards: 8c12aa5's plugin since 2026-12-17 (the Gemini review's fixes; b7ed95f's is the same file), not run yet. To see there: a saved word's
-  screenshot written, also after a lid close and when the game is closed right after; Make Anki cards with Anki closed.
+- The Gemini review's fixes: the New 3DS card has 8c12aa5 (not run yet), the Old 3DS XL card 8cf805a (+ the "exit:" line),
+  which ran through 9 game starts (2026-12-17): reads, screenshots, a saved word, known words from the PC, the limit put
+  back at every exit. To see: a screenshot after a lid close and when the game is closed right after saving; Make Anki
+  cards with Anki closed.
 - On the console: Y / A after L/R; saving the same word from a second dictionary; Select
   early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
 - 1.3.0 to `main`: after the owner confirms it on hardware and says to merge (README.md and UPDATING.md from `alpha`,
