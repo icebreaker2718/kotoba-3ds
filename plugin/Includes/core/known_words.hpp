@@ -35,6 +35,7 @@ public:
     // end) is kept in memory instead, up to kMaxSpill of them (the rest are left out: spillDropped()).
     // False when it couldn't be read or memory ran out (then the list is empty).
     static const size_t kMaxSpill = 4096;
+    static const uint32_t kMaxBlockBytes = 64 * 1024;  // openFile refuses a list whose blocks get bigger
     bool openFile(Reader *r, size_t blockBytes = 2048);
     size_t spillDropped() const { return spillDropped_; }
     size_t fileWords() const { return fileCount_; }

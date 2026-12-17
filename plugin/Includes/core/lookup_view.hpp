@@ -8,6 +8,8 @@
 #include <vector>
 
 #include "core/dict.hpp"
+#include "core/entry_layout.hpp"
+#include "core/meta_dict.hpp"
 #include "core/known_words.hpp"
 #include "core/search.hpp"
 #include "core/ui_text.hpp"
@@ -19,7 +21,7 @@ public:
     // Touchscreen 320x240, top screen 400x240.
     static constexpr int kBottomW = 320, kBottomH = 240, kTopW = 400, kTopH = 240;
 
-    LookupView(Dictionary &dict, TextRenderer &text) : dict_(dict), tr_(text) {}
+    LookupView(Dictionary &dict, TextRenderer &text) : dict_(dict), tr_(text), layout_(text) { layout_.reserve(); }
 
     // The text blocks that were read. A '\n' in a block is where the game broke the line: the text
     // starts a new row there too (and is shrunk, down to a point, so the game's lines fit), but
@@ -42,6 +44,8 @@ public:
     // Words the player has already (Anki cards, saved words) show in green; prefetch() finds them.
     // markSaved() adds the saved word to it. nullptr: none.
     void setKnown(KnownWords *known) { known_ = known; }
+    // Off: words the player has already aren't looked for or drawn green (saves still update the list)
+    void setShowKnown(bool on) { showKnown_ = on; }
     // True once since prefetch() found a known word (the screens should be drawn again).
     bool takeRedraw() { bool r = redraw_; redraw_ = false; return r; }
     void setRedraw() { redraw_ = true; }  // ask again (not drawn yet)
@@ -65,6 +69,8 @@ public:
     void markSaved(const std::string &tag = "");
     // The selected word was saved in this lookup: its tag (the Save button then reads Undo).
     const std::string *savedTag() const;
+    // the spellings the save shown now was made with (made known by it), or null
+    const std::vector<std::string> *savedForms() const;
     void unmarkSaved();                           // takes the selection's save back
     bool anySaved() const { return !saved_.empty(); }
     // The spellings the selected word is known under (for marking it known by hand); empty if
@@ -73,6 +79,24 @@ public:
     // The known words changed: every word checked already is shown again as known or not.
     void refreshKnown();
     void setStatus(const std::string &s, Rgb c) { status_ = s; statusColor_ = c; }
+    // Another dictionary file is open (Select): the lookups are done again in it, from the same character.
+    // Where words start, and the known-word marks, stay as the first dictionary split the text.
+    void dictionaryChanged();
+    // Before switching away from the first dictionary: the whole text split into words now, while it is the
+    // one open (the Circle Pad steps between these word starts in every dictionary).
+    void splitAll();
+    // Whether the dictionary open is the first one: known words are only checked in it (the marks found so far
+    // stay while another is open, the rest wait until the first is back).
+    void setOnHomeDictionary(bool home);
+    // Shown after the dictionary's name: "2/3 · Select" when there are others to switch to (count > 1).
+    void setDictionaryPlace(int index, int count);
+    // Pitch accent and frequency files shown under the word (nullptr: none).
+    void setMeta(MetaSet *m) {
+        if (m == meta_) return;
+        meta_ = m;
+        metaMemo_.clear();
+        if (selBlock_ >= 0) buildEntry();
+    }
 
     // ---- drawing ----
     // How a screen's panel is shown: normally; see-through (the text panel without its
@@ -108,6 +132,9 @@ public:
 private:
     Dictionary &dict_;
     TextRenderer &tr_;
+public:
+    const EntryLayout &entryLayout() const { return layout_; }  // for the tests
+private:
     std::vector<std::string> blocks_;
     std::vector<std::vector<size_t>> breaks_;  // per block: byte offsets that start a game line
     std::vector<Cell> cells_;
@@ -122,11 +149,9 @@ private:
     size_t selByte_ = 0, selLen_ = 0;
     SearchOutput so_;
     size_t resultIdx_ = 0;
-    // the entry on the top screen
-    struct Span { std::string text; Rgb color; int size = 0; };  // size 0 = the line's
-    struct Line { std::vector<Span> spans; int size = 16, height = 21; };
-    std::vector<Line> entry_;
-    int topScroll_ = 0;
+    // the entry on the top screen: rows of spans in memory taken once (EntryLayout)
+    EntryLayout layout_;
+    int topScroll_ = 0;  // the first row shown
     bool hidden_ = false, textOnTop_ = false;
     // the layout's sizes, by where the text goes
     int textW() const;
@@ -137,12 +162,25 @@ private:
     void drawTextPanel(Canvas &c, Panel p);
     void drawEntryPanel(Canvas &c, Panel p, bool bandShaded);
     void drawButtons(Canvas &c);
-    struct Saved { int block; size_t byte, len; std::string tag; };
+    // a save is of one match (L/R) of one dictionary (Select) at one place in the text
+    struct Saved { int block; size_t byte, len; int dict; uint32_t entryId; std::string tag; std::vector<std::string> forms; };
+    const Saved *savedHere() const;
     std::vector<Saved> saved_;
     std::string status_;
+    int dictIndex_ = 0, dictCount_ = 1;
+    MetaSet *meta_ = nullptr;
+    void addPitchAndFrequency(const Entry &e, const std::string &expr);
+    // The pitch / frequency files' answers this lookup has had (each is 2+ SD card reads), the neighbours' fetched
+    // while the player reads (prefetch), so a move to the next word reads nothing from those files.
+    struct MetaAnswer { int file; size_t cap; bool found; std::string key, value; };
+    std::vector<MetaAnswer> metaMemo_;
+    static const size_t kMetaMemoMax = 64;
+    bool metaFind(int i, const std::string &expression, const std::string &reading, char *out, size_t cap);
+    bool metaFor(int i, const Entry &e, const std::string &expr, char *out, size_t cap);  // file i's value for the entry
+    bool warmMeta(int block, size_t byte);
     Rgb statusColor_;
 
-    struct Cached { int block; size_t byte; SearchOutput so; };
+    struct Cached { int block; size_t byte; SearchOutput so; bool metaWarm = false; };
     std::vector<Cached> cache_;
     // known words: per block, per word character
     // a word character: whether the longest word starting there is known (state 0 not checked
@@ -154,8 +192,11 @@ private:
     bool redraw_ = false;
     bool checkKnown();
     // word: the length of the match to take (0: the longest)
+    // pick: that match (the one on screen) instead of the longest
     void formsOf(const SearchOutput &so, std::vector<std::string> &forms, size_t &len, bool *kanjiSurface = nullptr,
-                 size_t word = 0);
+                 size_t word = 0, const Result *pick = nullptr);
+    bool onHomeDict_ = true;
+    bool showKnown_ = true;
     bool isKnown(const Cell &c) const;
 
     void layout();

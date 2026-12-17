@@ -8,9 +8,13 @@
 @ answer, and carries on with every other register as the svc leaves it. Nothing shared: game
 @ threads can call at the same time.
 @
+@ KotobaMemHookAdjust is C++ built with -mfloat-abi=hard, so it may use d0-d7 and FPSCR (64-bit copies can go
+@ through VFP registers); the game expects them as they were, so they are saved around it too.
+@
 @ Frame (8-byte aligned for the C call): [0..2] the call's outputs r0-r2, [4..7] its inputs r0-r3.
 
     .arm
+    .fpu    vfp
     .section .text.kotoba_mem_hooks, "ax", %progbits
     .align 2
 
@@ -19,6 +23,8 @@
     .type \name, %function
 \name:
     push    {r3-r11, lr}                @ what the svc keeps, and the game's lr (40 bytes)
+    vpush   {d0-d7}                     @ the VFP registers a C call may change (the game's svc changes none)
+    vmrs    r6, fpscr                   @ and its status register (r6 kept across the call: callee-saved)
     mov     r4, sp
     bic     sp, sp, #7
     sub     sp, sp, #32
@@ -38,6 +44,8 @@
     ldmia   sp, {r0-r2}
     msr     cpsr_f, r5
     mov     sp, r4
+    vmsr    fpscr, r6
+    vpop    {d0-d7}
     pop     {r3-r11, lr}
     pop     {r12}                       @ the game's r12 (from the trampoline)
     pop     {pc}                        @ carry on in the trampoline; sp is the game's again

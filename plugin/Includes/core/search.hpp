@@ -29,6 +29,18 @@ SearchOutput search(Dictionary &dict, const std::string &raw, uint32_t maxResult
 SearchOutput scanAt(Dictionary &dict, const std::string &text, size_t start, uint32_t maxChars = 14,
                     uint32_t maxResults = 40);
 
+// A number written in digits at byte `start` of text (ASCII or full-width digits; thousands may be set off by commas,
+// 1,000): sets bytes to its length and kanji to the number as kanji write it (2 -> 二, 20 -> 二十, 1000 -> 千,
+// 10000 -> 一万, 0 -> 零). False when there is none, start is inside a number, it has a decimal part, or it's longer
+// than 12 digits.
+bool kanjiNumberAt(const std::string &text, size_t start, size_t &bytes, std::string &kanji);
+
+// scanAt for the lookup screen: a word that starts with a number is also looked up with the number in kanji (2人 ->
+// 二人, 20歳 -> 二十歳, 3つ -> 三つ). Those matches come first, those that cover the whole number only; their surface
+// is the text as written (2人), their matchedKey the dictionary's (二人). The plain matches follow, once each.
+SearchOutput scanWordAt(Dictionary &dict, const std::string &text, size_t start, uint32_t maxChars = 14,
+                        uint32_t maxResults = 40);
+
 // Splits text into words for the "tap a word" list without a PC: greedy longest dictionary
 // match from each position, one character where nothing matches. The pieces join back to `text`.
 std::vector<std::string> chunkText(Dictionary &dict, const std::string &text, uint32_t maxChars = 12);

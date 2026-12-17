@@ -5,12 +5,12 @@ reads the text on the screen, you tap a word to look it up, and you can save it.
 script on your PC turns the saved words into Anki cards, each with the sentence and a
 screenshot of the game.
 
-It runs on a modded New 3DS, New 3DS XL or New 2DS XL with Luma3DS, in any game. Reading and
-looking up happen on the console itself: no PC or internet needed while you play.
+It runs on any modded 3DS or 2DS with Luma3DS. Reading and looking up happen on the console
+itself: no PC or internet needed while you play.
 
-**Latest version: 1.2.0.** Faster reading, installing over Wi-Fi with one zip, and no more
-running out of memory in long sessions. See [CHANGELOG.md](CHANGELOG.md) for everything that
-changed. **Already using Kotoba3DS?** See [UPDATING.md](UPDATING.md).
+**Latest version: 1.3.0.** Works on the original 3DS, shows full dictionary entries, and lets you
+add your own dictionaries. See [CHANGELOG.md](CHANGELOG.md) for everything that changed.
+**Already using Kotoba3DS?** See [UPDATING.md](UPDATING.md).
 
 Massive thanks go to bee-san and the [vita-ocr](https://github.com/bee-san/vita-vn-ocr) model she built. Without it this project would not be possible!
 
@@ -20,6 +20,7 @@ Massive thanks go to bee-san and the [vita-ocr](https://github.com/bee-san/vita-
 - [Quick start](#quick-start)
 - [Install on the 3DS](#install-on-the-3ds)
 - [Use it while playing](#use-it-while-playing)
+- [Add more dictionaries](#add-more-dictionaries)
 - [Make Anki cards on your PC](#make-anki-cards-on-your-pc)
 - [Files on the SD card](#files-on-the-sd-card)
 - [Troubleshooting](#troubleshooting)
@@ -29,14 +30,17 @@ Massive thanks go to bee-san and the [vita-ocr](https://github.com/bee-san/vita-
 
 **On the 3DS**
 - **Reads the screen for you.** Press **ZL + ZR** (or any buttons you choose) and the game
-  pauses while the 3DS reads the text, in about a quarter of a second. The touchscreen, or both
-  screens, can be read too, each with its own hotkey.
+  pauses while the 3DS reads the text. This takes about a quarter of a second on a New 3DS, and
+  about 2 seconds on an original 3DS. The touchscreen, or both screens, can be read too, each
+  with its own hotkey.
 - **Finds text anywhere.** Dialogue boxes, speech bubbles, menus and subtitles over the game are
   all found. Furigana and the "next" arrow are left out, and the dictionary fixes kanji the
   reader wasn't sure of (造跡 → 遺跡).
 - **Tap a word to look it up.** The full [Jitendex](https://jitendex.org) entry shows over the
-  paused game, with the reading and how common the word is. Conjugated words are recognised
-  (食べられなかった → 食べる).
+  paused game, with the reading, example sentences and how common the word is. Conjugated words
+  are recognised (食べられなかった → 食べる).
+- **Use your own dictionaries.** Add other Yomitan dictionaries, including pitch accent and
+  frequency ones, and switch between them with one button.
 - **Save words with one button.** The word is saved with its sentence and a screenshot. Saving
   is instant, and a mistaken save can be undone just as quickly.
 - **Words you know show in green:** words you saved, words you marked as known, and the words of
@@ -57,16 +61,19 @@ Massive thanks go to bee-san and the [vita-ocr](https://github.com/bee-san/vita-
    **Plugin loader: [Enabled]**.
 3. **Start a game**, wait a few seconds, and press **ZL + ZR** when there's text on the top
    screen. Tap a word to look it up, **A** to save it, **B** to go back to the game.
+   **On an original 3DS, 3DS XL or 2DS**, which don't have ZL and ZR, press **Select** first,
+   choose *Read the top screen*, and hold the buttons you want to use instead.
 4. **Press Select** in a game for the plugin's menu: other hotkeys, reading modes, your saved
    words, and *Make Anki cards*.
 
 ## Install on the 3DS
 
-You need a New 3DS, New 3DS XL or New 2DS XL with [Luma3DS](https://github.com/LumaTeam/Luma3DS)
-(custom firmware). Making Anki cards over Wi-Fi needs Luma v13.2 or newer.
+You need a 3DS or 2DS of any model with [Luma3DS](https://github.com/LumaTeam/Luma3DS) (custom
+firmware). Making Anki cards over Wi-Fi needs Luma v13.2 or newer.
 
 Everything comes in one zip, **Kotoba3DS-SD.zip**, with the files already in their folders:
-the plugin, the dictionary (`dict.bin`, ~55 MB) and the OCR models.
+the plugin, the dictionaries and the files it needs to read text. They take up about 70 MB on the
+SD card.
 
 ### Install over Wi-Fi with 3dsDL
 
@@ -94,7 +101,8 @@ to the root of the SD card. Or copy the files one by one:
 | File (from the release) | Put it at |
 |---|---|
 | `Kotoba3DS.3gx` | `SD:/luma/plugins/default.3gx` (every game), **or** `SD:/luma/plugins/<TitleID>/Kotoba3DS.3gx` (one game) |
-| `dict.bin` | `SD:/3ds/kotoba3ds/dict.bin` |
+| `jitendex.ktd` (the dictionary) | `SD:/3ds/kotoba3ds/dicts/jitendex.ktd` |
+| `jpdb.ktm` (how common words are) | `SD:/3ds/kotoba3ds/dicts/jpdb.ktm` |
 | `Kotoba3DS-ocr-model.zip` | unzip to the root of the SD card (it makes `SD:/3ds/kotoba3ds/ocr/`) |
 
 ### Turn it on
@@ -102,7 +110,7 @@ to the root of the SD card. Or copy the files one by one:
 Open the Rosalina menu (**L + D-Pad Down + Select**), set **Plugin loader: [Enabled]**, and
 start a game. After a few seconds the plugin is ready; press **Select** to open its menu.
 
-> The plugin turns off CTRPF's cheat and search tools; only its own menu is shown.
+> Luma runs one plugin at a time, so Kotoba3DS and a cheat plugin can't be used together.
 
 ## Use it while playing
 
@@ -112,9 +120,9 @@ start a game. After a few seconds the plugin is ready; press **Select** to open 
    the top screen. (For the touchscreen, set a hotkey for *Read the touchscreen* or *Read both
    screens* in the Select menu.)
 2. The text appears in large type on the touchscreen. **Tap a word**: its dictionary entry shows
-   on the top screen over the dimmed game, with the word in yellow, its reading in blue, how
-   common it is (its [JPDB](https://jpdb.io) rank, like #1,234) and, for a conjugated word, the
-   conjugation. (The layout follows [Rubi for Vita](https://github.com/bee-san/Rubi_for_vita)'s.)
+   on the top screen over the dimmed game, with the word in yellow, its reading in blue, and how
+   common it is (its [JPDB](https://jpdb.io) rank: the lower the number, the more common the
+   word). A conjugated word shows its conjugation too. (The layout follows [Rubi for Vita](https://github.com/bee-san/Rubi_for_vita)'s.)
 3. Press **A** to save the word, or **B** to close and go back to the game.
 
 | Button | Does |
@@ -126,6 +134,7 @@ start a game. After a few seconds the plugin is ready; press **Select** to open 
 | D-Pad ◀ ▶ (or L / R) | other matches at the same spot (shown as 1/3): words spelled the same, most common first, then shorter words |
 | **A** (or the Save button) | save the word; press again on a word you just saved to undo |
 | **Y** | mark the word as known without saving it (grammar, words you already know); Y again undoes it |
+| **Select** | switch to your next dictionary, for this lookup only (see [Add more dictionaries](#add-more-dictionaries)) |
 | **X** (or Hide) | see the game behind the lookup (see-through or hidden, set under *Hide (X)*); X again to come back |
 | **Start** | keep the screenshot without saving a word, for a screen that was read wrong (Start again undoes it) |
 | **B** (or Close) | close; the game continues once you let go of the buttons |
@@ -143,14 +152,13 @@ cards. *Saved words* in the Select menu lists them with their entries (Y deletes
 
 Words you've saved, words you marked with **Y**, and the words of your Anki cards (once you've
 used *Known words*, below) show in green wherever they appear. The list of Anki words can be as
-long as you like: it's looked up on the SD card, not loaded into memory.
+long as you like. To turn the green off, use *Known words in green* in the Select menu.
 
-### Three ways to read the screen
+### Two ways to read the screen
 
 | Mode | What it reads | Best for |
 |---|---|---|
 | **Normal** (the default) | every line of text on the screen, wherever it is | most games: dialogue, speech bubbles, subtitles over the scene |
-| **Text boxes only** | only text boxes of one flat colour (most dialogue boxes) | games where menu text or labels get in the way; may miss text over the scene or in shaded bubbles |
 | **Reading area** | one part of the screen that you choose, per game | games whose text is always in the same place (a fixed dialogue box, subtitles); the quickest and cleanest |
 
 To set a reading area, pause a game with text showing, open **Select → Reading area** and press
@@ -178,8 +186,8 @@ the area.
 | *Read the top screen* / *Read the touchscreen* / *Read both screens* | set each one's hotkey: hold the button(s) you want, then let go (or *Turn off*) |
 | *Touchscreen text shows on* | where the text of a touchscreen read goes: the touchscreen (tap the words) or the top screen (the entry then goes on the touchscreen) |
 | *Hide (X)* | what X does: see-through, hidden, or see-through then hidden |
+| *Known words in green* | turn the green for words you know on or off |
 | *Saved words are written* | in kanji (the word's usual spelling, even if the game used kana: ちょっと → 一寸) or as in the game (たべた → たべる) |
-| *Text boxes only* | on / off (see the reading modes above) |
 | *Reading area* | set or clear this game's reading area |
 | *Last lookup* | reopen the text of your last lookup |
 | *Saved words* | review your saved words; Y deletes one |
@@ -190,14 +198,37 @@ the area.
 
 ### Good to know
 
-- **Speed:** while a lookup is open, the console runs at full speed and reads on up to three of
-  its four CPU cores; the game's own speed setting comes back when you close it.
-- **The OCR** is VOCR6 from bee-san's [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr),
+- **Speed:** reading takes about a quarter of a second on a New 3DS. An original 3DS, 3DS XL or
+  2DS is a much slower console, so it takes about 2 seconds for one screen and 3 for both, or
+  longer when there's a lot of text. A *Reading area* makes it quicker.
+- **The text reader** is VOCR6 from bee-san's [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr),
   the same reader [Rubi](https://github.com/bee-san/Rubi_for_vita) uses on the PS Vita, trained
-  for game dialogue. Its line spotter (textspot8) finds the text. The model files are for
-  **non-commercial use only**.
+  for game dialogue. Another part of the same project, textspot8, finds where the text is on the
+  screen. Both are for **non-commercial use only**.
 - **A screen that couldn't be read** is kept as `shots/failed_*.qoi`, which helps when reporting
   a problem. Each read is also noted in `SD:/3ds/kotoba3ds/ocr_log.txt`.
+
+## Add more dictionaries
+
+The plugin comes with Jitendex, a Japanese-English dictionary. You can add other Yomitan
+dictionaries too: names, grammar, pitch accent, or how common words are. You need a PC with
+[Python](https://www.python.org/downloads/) 3.9 or newer (on Windows, tick **"Add python.exe to
+PATH"** when you install it).
+
+1. **Download the PC tools:** on this page, click **Code → Download ZIP**, and unzip it.
+2. **Add your dictionaries:** make a folder named `dictionaries` inside the `tools` folder, and put
+   the dictionaries' `.zip` files in it, without unzipping them. (Anki cards use this folder too.)
+3. **Make the files for the 3DS:** double-click **Make 3DS dictionaries.bat**. On a Mac or Linux,
+   run `python3 tools/make_dicts.py` instead. A big dictionary takes a minute or two.
+4. **Copy them to the SD card:** the new files are in `tools/dictionaries/for-3ds`. Copy the ones
+   you want to `SD:/3ds/kotoba3ds/dicts/`.
+
+In a lookup, **Select** switches to your next dictionary. Pitch accent and frequency show under the
+word by themselves, whichever dictionary is open.
+
+**Keep Jitendex (or another full dictionary) first.** The plugin also uses the first dictionary to
+tell where each word starts and ends. Dictionaries open in alphabetical order by file name, so if
+one comes before `jitendex.ktd`, rename it: `dojg.ktd` to `z-dojg.ktd`, for example.
 
 ## Make Anki cards on your PC
 
@@ -400,8 +431,8 @@ as long as it returns an audio file or Yomitan's JSON audio-source list:
 
 ```
 /luma/plugins/default.3gx      the plugin
-/3ds/kotoba3ds/dict.bin        the dictionary
-/3ds/kotoba3ds/ocr/            the OCR models
+/3ds/kotoba3ds/dicts/          the dictionaries
+/3ds/kotoba3ds/ocr/            the files for reading text
 /3ds/kotoba3ds/mined.tsv       your saved words
 /3ds/kotoba3ds/shots/          screenshots of the screens you read
 /3ds/kotoba3ds/known.txt       the words of your Anki cards (green in lookups)
@@ -418,18 +449,21 @@ was read wrong, its screenshot from `SD:/3ds/kotoba3ds/shots/` (press **Start** 
 screen to keep one).
 
 **On the 3DS**
+- **Nothing happens when I press ZL + ZR on an original 3DS, 3DS XL or 2DS:** those consoles don't
+  have these buttons. Press **Select**, choose *Read the top screen*, and pick your own.
 - **The menu doesn't open:** check that the plugin loader is enabled, that the plugin is at
   `SD:/luma/plugins/default.3gx` (or in the game's title ID folder), and wait about 5 seconds
   after the game starts.
 - **The game crashes or shows an error at start:** update to the latest release. If it still
   happens, turn the plugin loader off in the Rosalina menu to play, and please report the game.
-- **"The dictionary isn't on the SD card":** the file must be exactly
-  `SD:/3ds/kotoba3ds/dict.bin`.
-- **"wrong format / truncated":** download `dict.bin` (or the SD zip) again and copy it again.
+- **"The dictionary isn't on the SD card":** extract Kotoba3DS-SD.zip to the root of the SD card.
+  The dictionary should end up at `SD:/3ds/kotoba3ds/dicts/jitendex.ktd`.
+- **"wrong format / truncated":** the dictionary file is damaged. Download the zip and extract it
+  again.
 - **"Couldn't read the screen: No OCR model found":** extract Kotoba3DS-SD.zip (or
   `Kotoba3DS-ocr-model.zip`) to the root of the SD card.
-- **"Not enough memory" messages:** update to 1.2.0, which fixes running out of memory in long
-  sessions. If it still happens, please report it with the log.
+- **"Not enough memory" messages:** update to the latest version. If it still happens, please
+  report it with the log.
 - **Japanese shows as boxes:** the plugin uses the console's system font. Please report it, with
   your console's region.
 
@@ -452,7 +486,7 @@ Most people don't need this: the [latest release](../../releases/latest) has eve
 1. Fork this repository.
 2. Open your fork's **Actions** tab and turn workflows on (GitHub asks the first time). Then
    pick the `build` workflow and press **Run workflow**. After that it also runs on every push.
-3. When it's green, download the **Kotoba3DS-plugin**, **Kotoba3DS-dict** and
+3. When it's green, download the **Kotoba3DS-plugin**, **Kotoba3DS-dicts** and
    **Kotoba3DS-ocr-model** artifacts from the run's page.
 
 ### Build the plugin on your PC
@@ -479,26 +513,6 @@ make -C plugin            # -> plugin/Kotoba3DS.3gx
 ```
 
 Keep the project's path free of spaces.
-
-### Build your own dictionary
-
-`dict.bin` can be built from Jitendex, JMdict or any Yomitan dictionary (Python 3.9+):
-
-```sh
-pip install jamdict jamdict-data        # provides RADKFILE (kanji parts) and a fallback JMdict
-
-# From Jitendex (recommended): jitendex-yomitan.zip from https://jitendex.org, with JPDB's
-# frequency ranks (shown as #1,234 on the 3DS; words spelled the same are listed most common
-# first) from https://github.com/Kuuuube/yomitan-dictionaries (JPDB v2.2 Frequency Kana)
-python tools/build_dict.py --yomitan jitendex-yomitan.zip --freq JPDB_v2.2_Frequency_Kana_2024-10-13.zip -o dict.bin
-
-# Any Yomitan term dictionary works the same way: repeat --yomitan to combine several, and
-# add --freq <frequency dictionary .zip> to list common words first.
-
-# Or plain JMdict:
-python tools/build_dict.py -o dict.bin                       # the bundled copy
-python tools/build_dict.py --jmdict JMdict_e.gz -o dict.bin  # the current one from EDRDG
-```
 
 ### Developing
 

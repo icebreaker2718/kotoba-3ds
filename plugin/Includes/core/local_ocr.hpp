@@ -77,7 +77,7 @@ public:
     bool headGate() const { return gate_; }
     bool twoLevel() const { return twoLevel_; }
     // With a fixer, each line's uncertain characters are passed to it (see fixOcrLine in correct.hpp).
-    void setFixer(LineFixer fixer, void *user) { fixer_ = fixer; fixerUser_ = user; }  // how many the last read used
+    void setFixer(LineFixer fixer, void *user) { fixer_ = fixer; fixerUser_ = user; }
     const std::string &modelInfo() const { return info_; }
 
     // grey: w*h bytes (row-major), grey = (77 R + 150 G + 29 B) >> 8 as the model expects.
@@ -145,12 +145,7 @@ private:
 enum { kProfInput = 62, kProfOther = 63, kProfSlots = 64 };
 void ocrProfile(bool on, uint64_t (*clock)());
 const uint64_t *ocrProfileTicks();
-// The ARM11 kernel that multiplies two positions at a time (default), or one at a time as
-// before: the same text, for the speed test.
-void ocrUsePairKernel(bool on);
 
-// The top 400x240 of a CTRPF screenshot as grey bytes (malloc'd; caller frees with free()).
-uint8_t *topScreenGrey(Reader &bmp, unsigned &w, unsigned &h, std::string &error);
 // R, G, B bytes -> grey bytes as the model expects (malloc'd; nullptr if out of memory).
 uint8_t *greyFromRGB(const uint8_t *rgb, unsigned w, unsigned h);
 // The same into out (w x h bytes), for a buffer kept by the caller.
@@ -163,7 +158,7 @@ bool localReadScreen(LocalOcr &ocr, const uint8_t *grey, unsigned w, unsigned h,
                      std::vector<std::string> &paragraphs, std::string &error,
                      void (*progress)(unsigned i, unsigned n) = nullptr, int *usedBox = nullptr);
 
-// What readScreenScored did, for the log.
+// What the line checks (keepLine) did, for the log.
 struct ScoredReadStats {
     unsigned boxLines = 0, boxDropped = 0;        // lines read in text boxes, and dropped as junk
     unsigned bandCandidates = 0, bandRead = 0;    // band lines found / recognized
@@ -175,19 +170,6 @@ struct ScoredReadStats {
     uint32_t boxMs = 0, bandFindMs = 0, bandReadMs = 0, dictMs = 0;
 };
 
-// Option 1: a text box is a hint, not a gate. Reads the text boxes (if any) and keeps each line
-// only if it reads like text: the recognizer was sure of it, or the dictionary finds words in it.
-// When the boxes give no such text, the screen is searched in horizontal bands instead (subtitles
-// over the scene, labels, boxes the box finder didn't see): each candidate line is ranked by how
-// text-like its pixels are, the likeliest recognized, and the same test keeps the real ones.
-// dict may be null (then only the recognizer's confidence counts).
-bool readScreenScored(LocalOcr &ocr, Dictionary *dict, const uint8_t *grey, unsigned w, unsigned h,
-                      const std::vector<TextBox> &boxes, std::vector<std::string> &paragraphs, std::string &error,
-                      void (*progress)(unsigned i, unsigned n) = nullptr, ScoredReadStats *stats = nullptr);
-
-// How text-like a candidate line's pixels look, before reading it (higher: likelier text). Cheap:
-// a threshold, ink columns, edges and contrast over the line's box. Exposed for the tests.
-float textLikeness(const uint8_t *grey, unsigned w, unsigned h, const LocalOcr::LineBox &b);
 
 // What readScreenSpot did, for the log.
 struct SpotReadStats {

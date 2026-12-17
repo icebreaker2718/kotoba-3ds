@@ -11,6 +11,7 @@
 #include "core/bmp.hpp"
 #include "core/kana.hpp"
 #include "core/known_words.hpp"
+#include "core/local_ocr.hpp"  // greyFromRGBInto
 #include "core/net.hpp"  // MemReader
 #include "core/lookup_view.hpp"
 #include "core/menu_view.hpp"
@@ -119,6 +120,67 @@ int main(int argc, char **argv) {
             check(ok, "framebuffer format " + std::to_string(fmt) + " round trip");
         }
     }
+    {   // the kept picture painted onto a screen (dimmed, see-through, the entry's band): the same bytes as the
+        // per-pixel arithmetic it replaced (picturePixelRGB, the tone, the band's shade, rgbToFramebuffer), every
+        // channel value, both picture sizes, every format, tone and a few shades
+        auto reference = [](const uint8_t *pic, unsigned n, unsigned pb, int tone, unsigned from, unsigned keep, int fmt,
+                            unsigned bpp, uint8_t *fb) {
+            for (unsigned i = 0; i < n; i++, pic += pb, fb += bpp) {
+                uint8_t c[3];
+                picturePixelRGB(pic, pb, c);
+                unsigned r = c[0], g = c[1], b = c[2];
+                if (tone == 1) r = (r >> 3) + (r >> 4), g = (g >> 3) + (g >> 4), b = (b >> 3) + (b >> 4);
+                else if (tone == 2) r >>= 1, g >>= 1, b >>= 1;
+                if (i >= from) r = (r * keep) >> 8, g = (g * keep) >> 8, b = (b * keep) >> 8;
+                const uint8_t o[3] = {(uint8_t)r, (uint8_t)g, (uint8_t)b};
+                rgbToFramebuffer(o, fmt, fb);
+            }
+        };
+        bool same = true;
+        unsigned cases = 0;
+        const unsigned n = 256 * 3;  // every value of each channel, a column's worth at a time, half of it in the band
+        std::vector<uint8_t> pic(n * 3), a(n * 4), b(n * 4);
+        for (unsigned pb : {2u, 3u})
+            for (int fmt = 0; fmt < 5 && same; fmt++)
+                for (int tone = 0; tone < 3 && same; tone++)
+                    for (unsigned keep : {255u - 185u, 0u, 128u, 255u})
+                        for (int pass = 0; pass < 4 && same; pass++) {
+                            for (unsigned i = 0; i < n; i++) {  // pass 0-2: channel `pass` runs through every value
+                                const unsigned v = i & 255, o = (i * 2654435761u) >> 8;
+                                const unsigned r = pass == 0 ? v : o & 255, g = pass == 1 ? v : (o >> 8) & 255,
+                                               bb = pass == 2 ? v : (o >> 16) & 255;
+                                if (pb == 3) {
+                                    pic[i * 3] = (uint8_t)r, pic[i * 3 + 1] = (uint8_t)g, pic[i * 3 + 2] = (uint8_t)bb;
+                                } else {  // the 16-bit picture: every value of the field (the low bits of v)
+                                    const unsigned px = pass == 3 ? (i * 40503u) & 0xFFFF
+                                                                  : ((r & 31) << 11) | ((g & 63) << 5) | (bb & 31);
+                                    pic[i * 2] = (uint8_t)px, pic[i * 2 + 1] = (uint8_t)(px >> 8);
+                                }
+                            }
+                            const unsigned bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
+                            std::fill(a.begin(), a.end(), 0x5A);
+                            std::fill(b.begin(), b.end(), 0x5A);
+                            for (unsigned from : {0u, n / 2, n}) {
+                                reference(pic.data(), n, pb, tone, from, keep, fmt, bpp, a.data());
+                                pictureColumnToFramebuffer(pic.data(), n, pb, tone, from, keep, fmt, bpp, b.data());
+                                same = same && a == b;
+                                cases++;
+                            }
+                        }
+        check(same && cases == 2 * 5 * 3 * 4 * 4 * 3, "painted picture: the same bytes as the per-pixel arithmetic");
+        // the screen straight to grey: the same as through the colour copy
+        bool grey = true;
+        std::vector<uint8_t> fb(40 * 24 * 4), rgb(40 * 24 * 3), g1(40 * 24), g2(40 * 24);
+        for (size_t i = 0; i < fb.size(); i++) fb[i] = (uint8_t)((i * 2654435761u) >> 11);
+        for (int fmt = 0; fmt < 5; fmt++) {
+            const unsigned bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
+            framebufferColumnsToRGB(fb.data(), 40, 24, fmt, bpp, rgb.data());
+            greyFromRGBInto(rgb.data(), 40, 24, g1.data());
+            framebufferColumnsToGrey(fb.data(), 40, 24, fmt, bpp, g2.data());
+            grey = grey && g1 == g2;
+        }
+        check(grey, "framebuffer straight to grey: the same as through the colour copy, every format");
+    }
     if (argc < 2) {
         printf(fails ? "%d FAILED\n" : "ALL PASSED (no dictionary: view tests skipped)\n", fails);
         return fails ? 1 : 0;
@@ -128,6 +190,31 @@ int main(int argc, char **argv) {
     std::string err;
     if (!dict.open(&dr, err)) { printf("dictionary: %s\n", err.c_str()); return 1; }
     LookupView v(dict, tr);
+    {   // the entry laid out from the dictionary's display runs (dicts/ files) or its sense lines (dict.bin)
+        LookupView e(dict, tr);
+        e.setText({"食べる"});
+        const EntryLayout &l = e.entryLayout();
+        bool chip = false, numbered = false, title = dict.title().empty(), furigana = false;
+        for (int r = 0; r < l.rowCount(); r++)
+            for (int k = l.row(r).first; k < l.row(r).first + l.row(r).count; k++) {
+                const EntryLayout::Span &sp = l.span(k);
+                const std::string t(l.text(sp), sp.len);
+                chip |= sp.kind == EntryLayout::K_CHIP;
+                furigana |= sp.kind == EntryLayout::K_RUBY;
+                numbered |= t.rfind("1. ", 0) == 0;
+                title |= t == dict.title();
+            }
+        check(l.rowCount() > 3 && numbered, "entry: rows laid out, the first sense numbered");
+        check(title, "entry: the dictionary's name shown (dicts/ files)");
+        if (dict.version() >= 3) check(chip && furigana, "entry: tag chips and furigana in a dicts/ file's entry");
+        RgbCanvas top(400, 240);
+        e.drawTop(top);
+        bool drawn = false;
+        for (int y = 60; y < 200 && !drawn; y++)
+            for (int x = 10; x < 300 && !drawn; x++) drawn = top.at(x, y).r > 200;
+        check(drawn, "entry: drawn below the headword");
+        check(!e.scroll(-1), "entry: can't scroll above the top");
+    }
     {   // frequency ranks (dict.bin built with --freq): shown, and homographs listed most common first
         SearchOutput so = scanAt(dict, "しょうか", 0);
         std::vector<uint32_t> ranks;
@@ -423,6 +510,116 @@ int main(int argc, char **argv) {
             check(v2.cellKnown(cellOf(v2, "天")) && v2.cellKnown(cellOf(v2, "食")) && !v2.cellKnown(cellOf(v2, "今")),
                   "known words searched on the card are green");
         }
+        {   // an unsorted list (or many card words appended): blocks stay small, every word still found
+            std::string text;
+            std::vector<std::string> words;
+            for (int i = 2999; i >= 0; i--) {  // in reverse order: all but the first out of order
+                words.push_back("w" + std::to_string(100000 + i));
+                text += words.back() + "\n";
+            }
+            text += "zz1\nzz2\n";  // in order again after the run
+            MemReader file(text);
+            KnownWords ku;
+            const bool opened = ku.openFile(&file, 256);
+            check(opened && ku.fileBlocks() > text.size() / 512,
+                  "an unsorted known.txt: still cut into small blocks (" + std::to_string(ku.fileBlocks()) + ")");
+            bool all = ku.has("zz1") && ku.has("zz2") && !ku.has("w0") && !ku.has("zz");
+            for (const std::string &w : words) all = all && ku.has(w);
+            check(all, "an unsorted known.txt: every word found, nothing else");
+            MemReader huge(std::string(100 * 1024, 'a') + "\n");
+            KnownWords kh;
+            check(!kh.openFile(&huge, 2048), "a known.txt with a 100 KB line is refused, not read into one big block");
+        }
+    }
+    {   // display runs: plain paragraphs (dictionaries other than Jitendex) give mined.tsv its definition
+        std::vector<std::string> senses;
+        const std::string plain = std::string("\x01\x01\x01") + "a meaning" + "\x01\x01\x01" + "another";
+        sensesFromRuns(dict, plain.data(), plain.size(), senses);
+        check(senses.size() == 2 && senses[0] == "1. a meaning" && senses[1] == "2. another",
+              "plain paragraphs are the senses when there are no others: " + (senses.empty() ? "" : senses[0]));
+        const std::string mixed = std::string("\x01\x03\x01") + "the sense" + "\x01\x01\x01" + "a plain line";
+        sensesFromRuns(dict, mixed.data(), mixed.size(), senses);
+        check(senses.size() == 1 && senses[0] == "1. the sense", "with real senses, plain lines stay out (Jitendex)");
+        // a broken ruby run (no end, the reading's mark last): nothing read past the runs
+        const std::string ruby = std::string("\x01\x01\x01") + "x\x05" + "\xe6\xbc\xa2" + "\x06";
+        char text[64];
+        runsAsText(ruby.data(), ruby.size(), dict, text, sizeof(text));
+        BoxFont font;
+        TextRenderer rr(font);
+        EntryLayout lay(rr);
+        lay.reserve();
+        lay.clear(12, 376);
+        lay.addRuns(ruby.data(), ruby.size(), dict);
+        check(std::string(text).find("x") == 0, "a ruby run cut short: no read past its end");
+    }
+    {   // text with no word in it: Select (another dictionary) has nothing to look up again
+        LookupView v(dict, tr);
+        v.setText({"「…！」"});
+        v.dictionaryChanged();
+        v.setDictionaryPlace(1, 2);
+        check(!v.result() && v.selectedForms().empty(), "punctuation only: Select doesn't crash, nothing selected");
+    }
+    {   // L/R: Y and A act on the match on screen, not the first one
+        LookupView v(dict, tr);
+        v.setText({"今日は"});
+        const std::vector<std::string> first = v.selectedForms();
+        bool paged = v.page(1);
+        const Result *r = v.result();
+        const std::vector<std::string> other = v.selectedForms();
+        check(paged && r && !first.empty() && !other.empty() && first != other &&
+                  std::find(other.begin(), other.end(), r->surface) != other.end(),
+              "the forms follow the match on screen: " + (other.empty() ? std::string() : other[0]));
+    }
+    {   // a save belongs to its match: L/R to another match can save that one; undo gives back the saved spellings
+        LookupView v(dict, tr);
+        v.setText({"今日は"});
+        const std::vector<std::string> first = v.selectedForms();
+        v.markSaved("line one");
+        const bool here = v.savedTag() && *v.savedTag() == "line one";
+        v.page(1);
+        const bool otherFree = !v.savedTag();
+        v.page(-1);
+        const std::vector<std::string> *forms = v.savedForms();
+        const bool same = forms && *forms == first;
+        v.setDictionaryPlace(1, 2);  // as after Select: another dictionary's match at the same place
+        const bool otherDict = !v.savedTag();
+        v.setDictionaryPlace(0, 2);
+        v.unmarkSaved();
+        check(here && otherFree && same && otherDict && !v.savedTag() && !v.anySaved(),
+              "saves are per match and dictionary; undo uses the spellings saved");
+    }
+    {   // "Known words in green" off: nothing looked for, nothing green
+        KnownWords kw;
+        const char list[] = "天気\n";
+        kw.load(list, sizeof(list) - 1);
+        LookupView v(dict, tr);
+        v.setKnown(&kw);
+        v.setShowKnown(false);
+        v.setText({"今日はいい天気だから"});
+        int guard = 0;
+        while (v.prefetch() && guard++ < 1000) {}
+        const bool off = !v.cellKnown(cellOf(v, "天"));
+        v.setShowKnown(true);
+        guard = 0;
+        while (v.prefetch() && guard++ < 1000) {}
+        check(off && v.cellKnown(cellOf(v, "天")), "known words in green can be turned off (and on again)");
+    }
+    {   // another dictionary open (Select): known words wait for the first one to come back
+        KnownWords kw;
+        const char list[] = "天気\n";
+        kw.load(list, sizeof(list) - 1);
+        LookupView v(dict, tr);
+        v.setKnown(&kw);
+        v.setText({"今日はいい天気だから\nケーキを食べた"});
+        v.splitAll();
+        v.setOnHomeDictionary(false);
+        int guard = 0;
+        while (v.prefetch() && guard++ < 1000) {}
+        check(!v.cellKnown(cellOf(v, "天")), "known words aren't checked while another dictionary is open");
+        v.setOnHomeDictionary(true);
+        guard = 0;
+        while (v.prefetch() && guard++ < 1000) {}
+        check(v.cellKnown(cellOf(v, "天")), "...and are once the first one is back");
     }
     {   // hotkeys: names, and one that is part of another waits for it
         check(keyComboName(keys::ZL | keys::ZR) == "ZL + ZR" && keyComboName(0) == "Off" &&
@@ -472,6 +669,51 @@ int main(int argc, char **argv) {
         RgbCanvas qb(320, 240);
         q.drawBottom(qb);
         check(q.selected() == -1, "a message screen has no rows");
+    }
+    {   // a word that starts with a number is looked up with the number in kanji (2人 as 二人)
+        auto num = [](const std::string &t, size_t at, size_t wantBytes, const char *want) {
+            size_t bytes = 0;
+            std::string k;
+            const bool ok = kanjiNumberAt(t, at, bytes, k);
+            return want ? ok && bytes == wantBytes && k == want : !ok;
+        };
+        check(num("2人", 0, 1, "二") && num("20歳", 0, 2, "二十") && num("100円", 0, 3, "百") && num("1000", 0, 4, "千") &&
+                  num("10000", 0, 5, "一万") && num("12345", 0, 5, "一万二千三百四十五") && num("0点", 0, 1, "零") &&
+                  num("100000000", 0, 9, "一億") && num("２人", 0, 3, "二") && num("１０日", 0, 6, "十"),
+              "numbers in kanji: 2 二, 20 二十, 100 百, 1000 千, 10000 一万, 12345, 0 零, 一億, full-width digits");
+        check(num("1,000円", 0, 5, "千") && num("12,345,678", 0, 10, "千二百三十四万五千六百七十八") &&
+                  num("1,00", 0, 1, "一") && num("1234,567", 0, 4, "千二百三十四"),
+              "thousands commas: 1,000 千; a comma not followed by three digits ends the number");
+        check(num("1.5倍", 0, 0, nullptr) && num("21日", 1, 0, nullptr) && num("1234567890123", 0, 0, nullptr) &&
+                  num("人", 0, 0, nullptr),
+              "not a number of its own: a decimal, the 1 of 21, more than 12 digits, no digit");
+        SearchOutput so = scanWordAt(dict, "2人で行く", 0);
+        check(!so.results.empty() && so.results[0].matchedKey == "二人" && so.results[0].surface == "2人" &&
+                  so.query == "2人",
+              "2人で行く: 二人 first, as written 2人 (" + (so.results.empty() ? std::string("none") : so.results[0].matchedKey) + ")");
+        SearchOutput plain = scanWordAt(dict, "人で", 0), same = scanAt(dict, "人で", 0);
+        bool sameResults = plain.results.size() == same.results.size() && plain.query == same.query;
+        for (size_t i = 0; sameResults && i < plain.results.size(); i++)
+            sameResults = plain.results[i].entryId == same.results[i].entryId && plain.results[i].surface == same.results[i].surface;
+        check(sameResults, "no number there: scanAt's results as they were");
+        LookupView n(dict, tr);
+        n.setText({"2人で20歳の誕生日を祝った"});
+        const EntryLayout &l = n.entryLayout();
+        const std::string head = l.rowCount() ? std::string(l.text(l.span(l.row(0).first)), l.span(l.row(0).first).len) : "";
+        check(n.selectedText() == "2人" && head == "二人", "the lookup opens on 2人 shown as 二人 [" + n.selectedText() + "] " + head);
+        n.moveWord(1);
+        check(n.selectedText() == "で", "the next word after 2人 is で, not 人 [" + n.selectedText() + "]");
+        n.moveWord(1);
+        check(n.selectedText() == "20歳", "20歳 as 二十歳 [" + n.selectedText() + "]");
+        n.moveWord(-1);
+        n.moveWord(-1);
+        check(n.selectedText() == "2人", "back to 2人 in two moves [" + n.selectedText() + "]");
+        LookupView m3(dict, tr);
+        m3.setText({"3つある"});
+        const std::vector<std::string> forms = m3.selectedForms();
+        check(m3.selectedText() == "3つ" && std::find(forms.begin(), forms.end(), "三つ") != forms.end() &&
+                  std::find(forms.begin(), forms.end(), "三ツ") == forms.end(),
+              "3つ: known as 三つ (the kanji spellings, no katakana made of it)");
     }
     printf(fails ? "%d FAILED\n" : "ALL PASSED\n", fails);
     return fails ? 1 : 0;

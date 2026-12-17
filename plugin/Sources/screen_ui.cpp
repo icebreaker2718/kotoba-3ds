@@ -30,11 +30,6 @@ SystemFont::SystemFont() {
     ok_ = cellW_ > 0 && cellH_ > 0 && perRow_ > 0 && perSheet_ > 0 && (sheetW_ & 7) == 0;
 }
 
-std::string SystemFont::describe() const {
-    return Utils::Format("font %s: cell %dx%d, format %d, sheet %dx%d, %d per sheet", ok_ ? "ok" : "unusable", cellW_,
-                         cellH_, fmt_, sheetW_, sheetH_, perSheet_);
-}
-
 int SystemFont::glyphIndex(uint32_t cp) {
     FINF_s *finf = fontGetInfo(nullptr);
     int idx = fontGlyphIndexFromCodePoint(nullptr, cp);
@@ -110,6 +105,14 @@ void ScreenCanvas::fill(int x, int y, int w, int h, kt::Rgb c) {
         const u32 v = (u32)px[0] | (u32)px[1] << 8 | (u32)px[2] << 16 | (u32)px[3] << 24;
         for (int xx = x; xx < x + w; xx++) {
             u32 *q = (u32 *)(void *)at(xx, y + h - 1);
+            for (int k = 0; k < h; k++) q[k] = v;
+        }
+        return;
+    }
+    if (bpp_ == 2 && !((uintptr_t)base_ & 1)) {  // 16-bit formats: a halfword per pixel (the same bytes, low first)
+        const u16 v = (u16)(px[0] | px[1] << 8);
+        for (int xx = x; xx < x + w; xx++) {
+            u16 *q = (u16 *)(void *)at(xx, y + h - 1);
             for (int k = 0; k < h; k++) q[k] = v;
         }
         return;

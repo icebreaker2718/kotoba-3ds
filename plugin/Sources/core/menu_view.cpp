@@ -1,6 +1,7 @@
 #include "core/menu_view.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace kt {
 
@@ -9,8 +10,8 @@ static const Rgb kBg(15, 18, 22), kText(237, 237, 237), kDim(138, 144, 153), kWo
     kSelBg(43, 49, 60), kValue(142, 197, 255), kRule(58, 63, 71), kButton(34, 40, 48), kButtonEdge(70, 78, 90);
 static const int kMargin = 14, kLabelSize = 17, kValueSize = 15, kTitleSize = 22, kHelpSize = 16, kHelpLine = 21;
 
-void MenuView::setItems(const std::vector<MenuItem> &items) {
-    items_ = items;
+void MenuView::setItems(std::vector<MenuItem> items) {
+    items_ = std::move(items);
     if (sel_ >= (int)items_.size()) sel_ = (int)items_.size() - 1;
     if (sel_ < 0) sel_ = 0;
     keepVisible();

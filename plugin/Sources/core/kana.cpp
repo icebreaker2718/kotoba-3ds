@@ -4,11 +4,13 @@
 
 namespace kt {
 
-uint32_t utf8Next(const std::string &s, size_t &i) {
+uint32_t utf8Next(const std::string &s, size_t &i) { return utf8Next(s.data(), s.size(), i); }
+
+uint32_t utf8Next(const char *s, size_t size, size_t &i) {
     unsigned char c = (unsigned char)s[i];
     if (c < 0x80) { i += 1; return c; }
     int n = (c >= 0xF0) ? 3 : (c >= 0xE0) ? 2 : (c >= 0xC0) ? 1 : -1;
-    if (n < 0 || i + n >= s.size()) { i += 1; return 0xFFFD; }  // stray/truncated sequence
+    if (n < 0 || i + n >= size) { i += 1; return 0xFFFD; }  // stray/truncated sequence
     uint32_t cp = c & (0x3F >> n);
     for (int k = 1; k <= n; k++) {
         unsigned char cc = (unsigned char)s[i + k];
@@ -29,12 +31,6 @@ void utf8Append(std::string &out, uint32_t cp) {
         out += (char)(0xF0 | (cp >> 18)); out += (char)(0x80 | ((cp >> 12) & 0x3F));
         out += (char)(0x80 | ((cp >> 6) & 0x3F)); out += (char)(0x80 | (cp & 0x3F));
     }
-}
-
-std::vector<uint32_t> utf8Decode(const std::string &s) {
-    std::vector<uint32_t> v;
-    for (size_t i = 0; i < s.size();) v.push_back(utf8Next(s, i));
-    return v;
 }
 
 size_t utf8Length(const std::string &s) {

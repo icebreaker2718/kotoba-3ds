@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <utility>
 
 #include "core/kana.hpp"
 
@@ -17,7 +19,10 @@ namespace kt {
 // ---------------------------------------------------------------------------
 static const Rgb kBg(15, 18, 22), kText(237, 237, 237), kDim(138, 144, 153), kWord(245, 197, 66),
     kWordBg(43, 49, 60), kReading(142, 197, 255), kConj(127, 178, 240), kSavedC(123, 216, 143),
-    kRule(58, 63, 71), kButton(34, 40, 48), kButtonEdge(70, 78, 90);
+    kRule(58, 63, 71), kButton(34, 40, 48), kButtonEdge(70, 78, 90),
+    // the entry's links (cross-references), example sentences and tag chips (by kind)
+    kLink(142, 197, 255), kExample(205, 210, 218), kChipPos(142, 197, 255), kChipMisc(232, 178, 112),
+    kChipField(123, 216, 143), kChipDialect(226, 150, 200), kChipOther(170, 176, 186);
 
 // touchscreen
 // kTextSize is the line height the font's 30-px cell is scaled to: 27 makes full-width characters
@@ -185,8 +190,9 @@ void LookupView::setText(const std::vector<std::string> &blocks) {
     scrollY_ = 0;
     hidden_ = false;
     selBlock_ = -1;
+    onHomeDict_ = true;  // a lookup starts in the first dictionary
     so_ = SearchOutput();
-    entry_.clear();
+    layout_.clear(kTopMargin, entryW() - 2 * kTopMargin);
     cache_.clear();
     layout();
     // where words start is worked out later (stops(), from prefetch() while the player reads):
@@ -205,19 +211,197 @@ void LookupView::setText(const std::vector<std::string> &blocks) {
     if (!hasResult() && first >= 0) selectAt(cells_[first].block, cells_[first].byte);
 }
 
+// MetaSet::find, remembered for this lookup (the same files, the same answer).
+bool LookupView::metaFind(int i, const std::string &expression, const std::string &reading, char *out, size_t cap) {
+    if (!cap) return false;
+    std::string key = expression;
+    key += '\t';
+    key += reading;
+    for (const MetaAnswer &a : metaMemo_)
+        if (a.file == i && a.cap == cap && a.key == key) {
+            if (a.found) memcpy(out, a.value.c_str(), a.value.size() + 1);  // as find() wrote it (< cap)
+            return a.found;
+        }
+    MetaAnswer a;
+    a.file = i;
+    a.cap = cap;
+    a.found = meta_->find(i, expression, reading, out, cap);
+    if (a.found) a.value = out;
+    a.key.swap(key);
+    if (metaMemo_.size() >= kMetaMemoMax) metaMemo_.erase(metaMemo_.begin());
+    metaMemo_.push_back(std::move(a));
+    return metaMemo_.back().found;
+}
+
+// File i's value for entry e shown as expr: the pair, then the entry's own spelling when expr is another.
+bool LookupView::metaFor(int i, const Entry &e, const std::string &expr, char *out, size_t cap) {
+    return metaFind(i, expr, e.reading, out, cap) || (expr != e.expression && metaFind(i, e.expression, e.reading, out, cap));
+}
+
+// While the player reads: the pitch / frequency answers a move to (block, byte) will need (its first match, as
+// selectAt shows it), asked now. False when they were asked already (or there is nothing to ask).
+bool LookupView::warmMeta(int block, size_t byte) {
+    if (!meta_ || !meta_->count()) return false;
+    for (Cached &c : cache_) {
+        if (c.block != block || c.byte != byte) continue;
+        if (c.metaWarm) return false;
+        c.metaWarm = true;
+        if (c.so.results.empty()) return false;
+        const Result &r = c.so.results[0];
+        Entry e;
+        if (!dict_.entry(r.entryId, e, false)) return false;
+        const std::string expr = expressionFor(e, r.matchedKey);
+        char val[160];  // addPitchAndFrequency's size: the answers are remembered by it
+        for (int i = 0; i < meta_->count(); i++) metaFor(i, e, expr, val, sizeof(val));
+        return true;
+    }
+    return false;
+}
+
+// Under the word: each pitch accent file's patterns (the reading with a line over its high morae, a mark where it
+// drops, and Yomitan's number), then every frequency file's value on one line ("JPDBv2 1,234 · BCCWJ 2,050").
+void LookupView::addPitchAndFrequency(const Entry &e, const std::string &expr) {
+    if (!meta_ || !meta_->count()) return;
+    char val[160];
+    auto find = [&](int i) { return metaFor(i, e, expr, val, sizeof(val)); };
+    const std::string &reading = e.reading.empty() ? expr : e.reading;
+    // Pitch accent on one line: each file's patterns (valid downstep positions, in its order, at most 6); files that
+    // give the same patterns share one group, their names joined: "Kanjium, NHK もり [0]   ·   NHK ..."
+    struct Group { std::string names; int pos[6]; int n = 0; };
+    Group groups[MetaSet::kMaxFiles];
+    int groupCount = 0, pitchFiles = 0;
+    const int morae = moraCount(reading);
+    for (int i = 0; i < meta_->count(); i++) {
+        if (meta_->file(i).kind() != MetaFile::PITCH) continue;
+        pitchFiles++;
+        if (!find(i)) continue;
+        Group g;
+        for (const char *p = val; *p && g.n < 6;) {
+            char *end = nullptr;
+            const long pos = strtol(p, &end, 10);
+            if (end == p) break;
+            p = *end == ',' ? end + 1 : end;
+            bool dup = pos < 0 || pos > morae;
+            for (int k = 0; k < g.n && !dup; k++) dup = g.pos[k] == pos;
+            if (!dup) g.pos[g.n++] = (int)pos;
+        }
+        if (!g.n) continue;
+        int same = -1;  // a group with the same patterns (in any order)
+        for (int k = 0; k < groupCount && same < 0; k++) {
+            if (groups[k].n != g.n) continue;
+            bool all = true;
+            for (int a = 0; a < g.n && all; a++) {
+                bool has = false;
+                for (int b = 0; b < g.n; b++) has |= groups[k].pos[b] == g.pos[a];
+                all = has;
+            }
+            if (all) same = k;
+        }
+        if (same >= 0) {
+            groups[same].names += ", " + meta_->file(i).title();
+        } else {
+            g.names = meta_->file(i).title();
+            groups[groupCount++] = g;
+        }
+    }
+    if (groupCount) {
+        const int rowH = kSenseLine + 2;
+        const int pitchSize = kSenseSize + 1;
+        layout_.beginRow(rowH);
+        for (int k = 0; k < groupCount; k++) {
+            const Group &g = groups[k];
+            const std::string label = pitchFiles > 1 ? g.names + " " : std::string();
+            for (int j = 0; j < g.n; j++) {
+                const std::string num = " [" + std::to_string(g.pos[j]) + "]";
+                const std::string gap = j ? "  " : k ? "   \u00b7   " : "";
+                int w = tr_.width(gap, kSmall) + tr_.width(reading, pitchSize) + tr_.width(num, kSmall);
+                if (j == 0) w += tr_.width(label, kSmall);  // a group's names stay with its first pattern
+                layout_.fitOrWrap(w, rowH);
+                if (!gap.empty() && !layout_.atRowStart()) layout_.add(gap.data(), gap.size(), kSmall, EntryLayout::C_DIM);
+                if (j == 0 && !label.empty()) layout_.add(label.data(), label.size(), kSmall, EntryLayout::C_DIM);
+                PitchPiece pieces[16];
+                const int n = pitchPieces(reading, g.pos[j], pieces, 16);
+                for (int q = 0; q < n; q++)
+                    layout_.add(reading.data() + pieces[q].off, pieces[q].len, pitchSize, EntryLayout::C_READING,
+                                (uint8_t)((pieces[q].high ? EntryLayout::D_OVER : 0) | (pieces[q].drop ? EntryLayout::D_DROP : 0)));
+                layout_.add(num.data(), num.size(), kSmall, EntryLayout::C_DIM);
+            }
+        }
+        layout_.endRow();
+    }
+    std::string freq;
+    for (int i = 0; i < meta_->count(); i++) {
+        if (meta_->file(i).kind() != MetaFile::FREQ || !find(i)) continue;
+        std::string v;  // "1234, 5678㋕" -> "1,234, 5,678㋕"
+        for (const char *p = val; *p;) {
+            const char *comma = strstr(p, ", ");
+            const std::string part(p, comma ? comma - p : strlen(p));
+            v += (v.empty() ? "" : ", ") + groupDigits(part);
+            p = comma ? comma + 2 : p + part.size();
+        }
+        freq += (freq.empty() ? "" : " \u00b7 ") + meta_->file(i).title() + ": " + v;
+    }
+    // a little smaller than the other small lines, close under the pitch line
+    if (!freq.empty()) layout_.addWrapped(freq.data(), freq.size(), kSmall - 2, EntryLayout::C_DIM);
+}
+
+void LookupView::setDictionaryPlace(int index, int count) {
+    if (index == dictIndex_ && count == dictCount_) return;
+    dictIndex_ = index;
+    dictCount_ = count;
+    if (selBlock_ >= 0) buildEntry();  // the name line shows it
+}
+
+void LookupView::dictionaryChanged() {
+    cache_.clear();
+    status_.clear();
+    if (selBlock_ >= 0) {
+        const int b = selBlock_;
+        const size_t byte = selByte_;
+        selectAt(b, byte);
+    } else {
+        buildEntry();
+    }
+}
+
+void LookupView::splitAll() {
+    for (size_t b = 0; b < blocks_.size(); b++) stops(b);
+}
+
+void LookupView::setOnHomeDictionary(bool home) {
+    if (home == onHomeDict_) return;
+    onHomeDict_ = home;
+}
+
 // Where words start in block b (greedy longest dictionary match, as chunkText splits it).
 const std::vector<size_t> &LookupView::stops(size_t b) const {
     if (!stopsReady_[b]) {
         stopsReady_[b] = 1;
         size_t at = 0;
         std::vector<size_t> lens;
-        for (const std::string &w : chunkText(dict_, blocks_[b])) {
-            size_t i = 0;
+        const std::vector<std::string> chunks = chunkText(dict_, blocks_[b]);
+        for (size_t c = 0; c < chunks.size(); c++) {
+            const std::string &w = chunks[c];
+            size_t i = 0, wordLen = w.size(), numBytes;
+            std::string numKanji;
+            // a number with the word it starts read as kanji (2人 as 二人): one word, not a stop at each piece, when
+            // the longest match there ends where a piece ends
+            if (kanjiNumberAt(blocks_[b], at, numBytes, numKanji)) {
+                size_t longest = 0;
+                for (const Result &r : scanWordAt(dict_, blocks_[b], at).results)
+                    if (!r.prefixOnly) longest = std::max(longest, r.surface.size());
+                size_t end = wordLen, k = c;
+                while (end < longest && k + 1 < chunks.size()) end += chunks[++k].size();
+                if (end == longest && k > c) {
+                    wordLen = end;
+                    c = k;
+                }
+            }
             if (isWordChar(utf8Next(w, i))) {
                 stops_[b].push_back(at);
-                lens.push_back(w.size());
+                lens.push_back(wordLen);
             }
-            at += w.size();
+            at += wordLen;
         }
         // known words are looked for at every character, not only where the split starts words:
         // 天気 in いい天気, the second ケーキ in ケーキとケーキ
@@ -297,105 +481,84 @@ void LookupView::trimResults(SearchOutput &so) {
 }
 
 void LookupView::buildEntry() {
-    entry_.clear();
     topScroll_ = 0;
+    const int W = entryW() - 2 * kTopMargin;
+    layout_.clear(kTopMargin, W);
+    if (selBlock_ < 0 || selBlock_ >= (int)blocks_.size()) return;  // nothing selected (no word in the text)
     const std::string &t = blocks_[selBlock_];
     size_t i = selByte_;
     utf8Next(t, i);
     selLen_ = i - selByte_;  // one character when nothing matches
+    auto small = [&](const std::string &text, EntryLayout::Color c) {
+        layout_.addWrapped(text.data(), text.size(), kSmall, c);
+    };
     if (so_.results.empty()) {
-        Line l;
-        l.size = kSenseSize;
-        l.height = kSenseLine;
-        l.spans.push_back({"Nothing in the dictionary starts at", kDim});
-        entry_.push_back(l);
-        l.spans = {{"「" + t.substr(selByte_, selLen_) + "」", kText}};
-        entry_.push_back(l);
+        const std::string where = dict_.title().empty() ? "the dictionary" : dict_.title();
+        const std::string none = "Nothing in " + where + " starts at「" + t.substr(selByte_, selLen_) + "」";
+        layout_.addWrapped(none.data(), none.size(), kSenseSize, EntryLayout::C_DIM);
+        if (dictCount_ > 1) {
+            const std::string next = std::to_string(dictIndex_ + 1) + "/" + std::to_string(dictCount_) +
+                                     " \u00b7 SELECT for the next dictionary";
+            small(next, EntryLayout::C_DIM);
+        }
         return;
     }
     const Result &r = so_.results[resultIdx_];
     if (!r.prefixOnly && !r.surface.empty()) selLen_ = r.surface.size();
     Entry e;
-    if (!dict_.entry(r.entryId, e)) {
-        Line l;
-        l.spans.push_back({"Could not read this entry.", kDim});
-        entry_.push_back(l);
+    if (!dict_.entry(r.entryId, e, false)) {
+        small("Could not read this entry.", EntryLayout::C_DIM);
         return;
     }
-    const int maxW = entryW() - 2 * kTopMargin - 34;  // room for the 1/3 counter
+    const int maxW = W - 34;  // room for the 1/3 counter
     // headword (reading)
     std::string expr = expressionFor(e, r.matchedKey);
-    Line head;
-    head.size = kHeadSize;
-    head.height = kHeadSize + 8;
-    head.spans.push_back({expr, kWord});
     const bool showReading = !e.reading.empty() && e.reading != expr;
-    if (showReading) head.spans.push_back({" (" + e.reading + ")", kReading});
+    const std::string reading = showReading ? " (" + e.reading + ")" : "";
     // how common it is (JPDB rank, as Rubi shows it): "#1,234"
     std::string rank;
-    if (e.freqRank) {
+    if (e.freqRank && !(meta_ && meta_->count(MetaFile::FREQ) > 0)) {  // frequency files: their own line
         std::string n = std::to_string(e.freqRank);
-        for (int i = (int)n.size() - 3; i > 0; i -= 3) n.insert((size_t)i, ",");
+        for (int k = (int)n.size() - 3; k > 0; k -= 3) n.insert((size_t)k, ",");
         rank = " #" + n;
     }
-    int headW = tr_.width(expr + (showReading ? " (" + e.reading + ")" : ""), kHeadSize) + tr_.width(rank, kSmall + 2);
+    int headW = tr_.width(expr + reading, kHeadSize) + tr_.width(rank, kSmall + 2);
     if (headW > maxW) {  // too long: reading (and rank) on a line of their own
-        head.spans.resize(1);
-        entry_.push_back(head);
+        layout_.beginRow(kHeadSize + 8);
+        layout_.add(expr.data(), expr.size(), kHeadSize, EntryLayout::C_WORD);
+        layout_.endRow();
         if (showReading || !rank.empty()) {
-            Line rd;
-            rd.size = kSenseSize + 2;
-            rd.height = kSenseLine + 2;
-            if (showReading) rd.spans.push_back({e.reading, kReading});
-            if (!rank.empty()) rd.spans.push_back({showReading ? rank : rank.substr(1), kDim, kSmall + 2});
-            entry_.push_back(rd);
+            layout_.beginRow(kSenseLine + 2);
+            if (showReading) layout_.add(e.reading.data(), e.reading.size(), kSenseSize + 2, EntryLayout::C_READING);
+            const std::string rk = showReading ? rank : rank.empty() ? rank : rank.substr(1);
+            if (!rk.empty()) layout_.add(rk.data(), rk.size(), kSmall + 2, EntryLayout::C_DIM);
+            layout_.endRow();
         }
     } else {
-        if (!rank.empty()) head.spans.push_back({rank, kDim, kSmall + 2});
-        entry_.push_back(head);
+        layout_.beginRow(kHeadSize + 8);
+        layout_.add(expr.data(), expr.size(), kHeadSize, EntryLayout::C_WORD);
+        if (showReading) layout_.add(reading.data(), reading.size(), kHeadSize, EntryLayout::C_READING);
+        if (!rank.empty()) layout_.add(rank.data(), rank.size(), kSmall + 2, EntryLayout::C_DIM);
+        layout_.endRow();
     }
-    auto small = [&](const std::string &text, Rgb c) {
-        for (const std::string &w : tr_.wrap(text, kSmall, entryW() - 2 * kTopMargin)) {
-            Line l;
-            l.size = kSmall;
-            l.height = kSmall + 5;
-            l.spans.push_back({w, c});
-            entry_.push_back(l);
-        }
-    };
-    if (r.prefixOnly) small("(a longer word starting here)", kDim);
+    addPitchAndFrequency(e, expr);
+    if (r.prefixOnly) small("(a longer word starting here)", EntryLayout::C_DIM);
     if (!r.reasons.empty()) {
         std::string conj = r.reasons;
         for (size_t p; (p = conj.find(" > ")) != std::string::npos;) conj.replace(p, 3, " → ");
-        small("Conjugation: " + conj, kConj);
+        small("Conjugation: " + conj, EntryLayout::C_CONJ);
     }
     std::string others;
     for (const std::string &k : e.kanjiForms)
         if (k != expr && others.size() < 60) others += (others.empty() ? "" : "・") + k;
-    if (!others.empty()) small("Also written " + others, kDim);
-    // senses: "1. (v1,vt) to eat" with the number and the part of speech in grey
-    for (const std::string &sense : e.senses) {
-        std::vector<std::string> lines = tr_.wrap(sense, kSenseSize, entryW() - 2 * kTopMargin);
-        for (size_t k = 0; k < lines.size(); k++) {
-            Line l;
-            l.size = kSenseSize;
-            l.height = kSenseLine;
-            const std::string &w = lines[k];
-            size_t grey = 0;
-            if (k == 0) {
-                size_t d = 0;
-                while (d < w.size() && w[d] >= '0' && w[d] <= '9') d++;
-                if (d > 0 && w.compare(d, 2, ". ") == 0) grey = d + 2;
-                if (w.compare(grey, 1, "(") == 0) {
-                    size_t close = w.find(") ", grey);
-                    if (close != std::string::npos) grey = close + 2;
-                }
-            }
-            if (grey) l.spans.push_back({w.substr(0, grey), kDim});
-            l.spans.push_back({w.substr(grey), kText});
-            entry_.push_back(l);
-        }
+    if (!others.empty()) small("Also written " + others, EntryLayout::C_DIM);
+    // the dictionary's name, then its entry as the PC laid it out (dict.bin: the sense lines)
+    if (!dict_.title().empty()) {
+        std::string name = dict_.title();
+        if (dictCount_ > 1) name += "   " + std::to_string(dictIndex_ + 1) + "/" + std::to_string(dictCount_) + " \u00b7 SELECT";
+        small(name, EntryLayout::C_DIM);
     }
+    if (!layout_.addEntry(dict_, r.entryId) && layout_.truncated()) small("(the rest of this entry doesn't fit)", EntryLayout::C_DIM);
 }
 
 void LookupView::keepVisible() {
@@ -453,11 +616,11 @@ SearchOutput LookupView::lookup(int block, size_t byte) {
     Cached c;
     c.block = block;
     c.byte = byte;
-    c.so = scanAt(dict_, blocks_[block], byte);
+    c.so = scanWordAt(dict_, blocks_[block], byte);  // a number also as kanji: 2人 -> 二人
     trimResults(c.so);
     if (!c.so.results.empty()) {  // read its entry too, so its disk blocks are in the cache
         Entry e;
-        dict_.entry(c.so.results[0].entryId, e);
+        dict_.entry(c.so.results[0].entryId, e, false);
     }
     if (cache_.size() >= 64) cache_.erase(cache_.begin());
     cache_.push_back(c);
@@ -528,6 +691,11 @@ bool LookupView::prefetch() {
         bool ok = step == 0 ? wordTarget(1, b, at) : step == 1 ? wordTarget(-1, b, at) : rowTarget(step == 2 ? 1 : -1, b, at);
         if (ok && !isCached(b, at)) { lookup(b, at); return true; }
     }
+    // and their pitch accent / frequency answers (a step per word, every file)
+    for (int step = 0; step < 4; step++) {
+        bool ok = step == 0 ? wordTarget(1, b, at) : step == 1 ? wordTarget(-1, b, at) : rowTarget(step == 2 ? 1 : -1, b, at);
+        if (ok && warmMeta(b, at)) return true;
+    }
     // then a few words further on
     int ahead = 0;
     for (size_t bl = selBlock_; bl < blocks_.size() && ahead <= 6; bl++)
@@ -568,21 +736,28 @@ static std::string toKatakana(const std::string &s) {
 // Written in kanji: the kanji spellings. Written in kana: the kana (a card for 帰る doesn't make
 // every かえる green), and, for hiragana of two characters or more, the word's kanji spelling.
 void LookupView::formsOf(const SearchOutput &so, std::vector<std::string> &forms, size_t &len, bool *kanjiSurface,
-                         size_t word) {
+                         size_t word, const Result *pick) {
     forms.clear();
     len = 0;
     const Result *r = nullptr;
-    for (const Result &x : so.results)
-        if (!x.prefixOnly && (word ? x.surface.size() == word && !r : !r || x.surface.size() > r->surface.size())) r = &x;
+    if (pick) {
+        if (!pick->prefixOnly) r = pick;
+    } else {
+        for (const Result &x : so.results)
+            if (!x.prefixOnly && (word ? x.surface.size() == word && !r : !r || x.surface.size() > r->surface.size())) r = &x;
+    }
     if (kanjiSurface) *kanjiSurface = false;
     if (!r) return;
     len = r->surface.size();
+    size_t numBytes = 0;
+    std::string numKanji;
     auto put = [&](const std::string &f) {
         if (!f.empty() && std::find(forms.begin(), forms.end(), f) == forms.end()) forms.push_back(f);
     };
     Entry e;
-    const bool haveEntry = dict_.entry(r->entryId, e);
-    if (hasKanji(r->surface)) {
+    const bool haveEntry = dict_.entry(r->entryId, e, false);  // the forms only: no sense lines
+    // a number found as kanji (3つ as 三つ): its spellings are the kanji ones, as if it had been written so
+    if (hasKanji(r->surface) || kanjiNumberAt(r->surface, 0, numBytes, numKanji)) {
         if (kanjiSurface) *kanjiSurface = true;
         if (haveEntry) {
             put(cardExpressionFor(e, r->matchedKey));
@@ -600,7 +775,8 @@ void LookupView::formsOf(const SearchOutput &so, std::vector<std::string> &forms
 
 // Checks one more word stop against the known words. False when all are checked.
 bool LookupView::checkKnown() {
-    if (!known_) return false;
+    // only in the first dictionary: another one (Select) would split the text and spell the words its own way
+    if (!known_ || !onHomeDict_ || !showKnown_) return false;
     for (size_t b = 0; b < blocks_.size(); b++) {
         if (!stopsReady_[b]) { stops(b); return true; }
         for (Mark &m : marks_[b]) {
@@ -610,7 +786,7 @@ bool LookupView::checkKnown() {
             for (const Cached &c : cache_)
                 if (c.block == (int)b && c.byte == m.byte) { so = c.so; cached = true; break; }
             if (!cached) {  // looked up without taking a place in the cache the moves use
-                so = scanAt(dict_, blocks_[b], m.byte);
+                so = scanWordAt(dict_, blocks_[b], m.byte);
                 trimResults(so);
             }
             bool kanji = false;
@@ -630,7 +806,7 @@ bool LookupView::checkKnown() {
 std::vector<std::string> LookupView::selectedForms() {
     std::vector<std::string> forms;
     size_t len;
-    if (selBlock_ >= 0) formsOf(so_, forms, len);
+    if (selBlock_ >= 0) formsOf(so_, forms, len, nullptr, 0, result());  // the match on screen (L/R)
     return forms;
 }
 
@@ -647,7 +823,7 @@ void LookupView::refreshKnown() {
 }
 
 bool LookupView::isKnown(const Cell &c) const {
-    if ((size_t)c.block >= marks_.size()) return false;
+    if (!showKnown_ || (size_t)c.block >= marks_.size()) return false;
     for (const Mark &m : marks_[c.block])
         if (m.state == 2 && c.byte >= m.byte && c.byte < m.byte + m.len) return true;
     return false;
@@ -664,9 +840,9 @@ bool LookupView::page(int dir) {
 
 int LookupView::topLinesFit() const {  // from topScroll_
     int y = kTopMargin, n = 0;
-    for (size_t i = topScroll_; i < entry_.size(); i++, n++) {
-        if (y + entry_[i].height > entryEnd()) break;
-        y += entry_[i].height;
+    for (int i = topScroll_; i < layout_.rowCount(); i++, n++) {
+        if (y + layout_.row(i).height > entryEnd()) break;
+        y += layout_.row(i).height;
     }
     return n;
 }
@@ -674,33 +850,45 @@ int LookupView::topLinesFit() const {  // from topScroll_
 bool LookupView::scroll(int lines) {
     int before = topScroll_;
     // the furthest down that still fills the screen
-    int maxScroll = (int)entry_.size();
-    for (int h = 0; maxScroll > 0 && h + entry_[maxScroll - 1].height <= entryEnd() - kTopMargin;)
-        h += entry_[--maxScroll].height;
+    int maxScroll = layout_.rowCount();
+    for (int h = 0; maxScroll > 0 && h + layout_.row(maxScroll - 1).height <= entryEnd() - kTopMargin;)
+        h += layout_.row(--maxScroll).height;
     topScroll_ = std::max(0, std::min(topScroll_ + lines, maxScroll));
     return topScroll_ != before;
 }
 
-const std::string *LookupView::savedTag() const {
+const LookupView::Saved *LookupView::savedHere() const {
+    const Result *r = result();
+    if (!r) return nullptr;
     for (const Saved &s : saved_)
-        if (s.block == selBlock_ && s.byte == selByte_) return &s.tag;
+        if (s.block == selBlock_ && s.byte == selByte_ && s.dict == dictIndex_ && s.entryId == r->entryId) return &s;
     return nullptr;
 }
 
+const std::string *LookupView::savedTag() const {
+    const Saved *s = savedHere();
+    return s ? &s->tag : nullptr;
+}
+
+const std::vector<std::string> *LookupView::savedForms() const {
+    const Saved *s = savedHere();
+    return s ? &s->forms : nullptr;
+}
+
 void LookupView::unmarkSaved() {
-    for (size_t i = saved_.size(); i-- > 0;)
-        if (saved_[i].block == selBlock_ && saved_[i].byte == selByte_) saved_.erase(saved_.begin() + i);
+    const Saved *s = savedHere();
+    if (s) saved_.erase(saved_.begin() + (s - saved_.data()));
 }
 
 void LookupView::markSaved(const std::string &tag) {
-    if (selBlock_ < 0) return;
-    saved_.push_back({selBlock_, selByte_, selLen_, tag});
-    if (!known_) return;
-    // the word is known now: wherever else it is in the text, it turns green too
+    const Result *r = result();
+    if (selBlock_ < 0 || !r) return;
     std::vector<std::string> forms;
     size_t len;
-    formsOf(so_, forms, len);
-    if (forms.empty()) return;
+    formsOf(so_, forms, len, nullptr, 0, r);
+    saved_.push_back({selBlock_, selByte_, selLen_, dictIndex_, r->entryId, tag, forms});
+    if (!known_ || forms.empty()) return;
+    // the word is known now: wherever else it is in the text, it turns green too
     for (const std::string &f : forms) known_->add(f);
     for (std::vector<Mark> &ms : marks_)
         for (Mark &m : ms)
@@ -791,7 +979,7 @@ void LookupView::drawButtons(Canvas &c) {
 
 int LookupView::entryBand() const {
     int h = kTopMargin;
-    for (size_t i = topScroll_; i < entry_.size() && h + entry_[i].height <= entryEnd(); i++) h += entry_[i].height;
+    for (int i = topScroll_; i < layout_.rowCount() && h + layout_.row(i).height <= entryEnd(); i++) h += layout_.row(i).height;
     return std::min(h + 6, textOnTop_ ? kButtonY - 4 : kTopH);
 }
 
@@ -804,16 +992,27 @@ void LookupView::drawEntryPanel(Canvas &c, Panel p, bool bandShaded) {
         if (!bandShaded) c.shade(0, 0, W, h, kBandShade);
         if (h < (textOnTop_ ? kBottomH : kTopH)) c.fill(0, h, W, 1, kRule);
     }
+    // what each role is drawn in (EntryLayout::Color order)
+    static const Rgb kColors[EntryLayout::C_COUNT] = {kText, kDim, kWord, kReading, kConj, kLink, kExample,
+                                                      kChipPos, kChipMisc, kChipField, kChipDialect, kChipOther};
     int y = kTopMargin;
-    for (size_t i = topScroll_; i < entry_.size(); i++) {
-        const Line &l = entry_[i];
-        if (y + l.height > end) break;
-        int x = kTopMargin;
-        for (const Span &s : l.spans) {
-            int size = s.size ? s.size : l.size;  // a smaller span sits on the line's baseline
-            x = tr_.draw(c, x, y + (l.height - l.size) / 2 + (l.size - size) * 4 / 5, s.text, size, s.color);
+    for (int i = topScroll_; i < layout_.rowCount(); i++) {
+        const EntryLayout::Row &row = layout_.row(i);
+        if (y + row.height > end) break;
+        for (int k = row.first; k < row.first + row.count; k++) {
+            const EntryLayout::Span &s = layout_.span(k);
+            const Rgb col = kColors[s.color < EntryLayout::C_COUNT ? s.color : 0];
+            if (s.kind == EntryLayout::K_CHIP) {  // the tag on a box of its colour, darkened
+                const int h = EntryLayout::kChip + 4;
+                c.fill(s.x, y + s.y, s.w, h, Rgb(col.r / 4 + 18, col.g / 4 + 20, col.b / 4 + 24));
+                tr_.draw(c, s.x + EntryLayout::kChipPad, y + s.y + 2, layout_.text(s), s.len, s.size, col);
+            } else {
+                const int end = tr_.draw(c, s.x, y + s.y, layout_.text(s), s.len, s.size, col);
+                if (s.deco & EntryLayout::D_OVER) c.fill(s.x, y + s.y + 1, end - s.x, 1, col);  // high pitch
+                if (s.deco & EntryLayout::D_DROP) c.fill(end - 1, y + s.y + 1, 1, s.size / 3, col);  // the downstep
+            }
         }
-        y += l.height;
+        y += row.height;
     }
     // which match of how many (L/R for the others)
     if (so_.results.size() > 1) {
@@ -824,7 +1023,7 @@ void LookupView::drawEntryPanel(Canvas &c, Panel p, bool bandShaded) {
         tr_.draw(c, W - kTopMargin - w, kTopMargin + 4, t, kSmall, kDim);
     }
     if (topScroll_ > 0) tr_.draw(c, W - 18, end - 34, "▲", 12, kDim);
-    if (topScroll_ + topLinesFit() < (int)entry_.size()) tr_.draw(c, W - 18, end - 14, "▼", 12, kDim);
+    if (topScroll_ + topLinesFit() < layout_.rowCount()) tr_.draw(c, W - 18, end - 14, "▼", 12, kDim);
 }
 
 }  // namespace kt

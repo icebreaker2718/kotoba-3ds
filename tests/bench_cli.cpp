@@ -1,6 +1,6 @@
 // Speed/regression harness: every reading mode the console has, over many screenshots, in one process.
 //   bench_cli model.vocr spotter.vtsp dict.bin [modes] shot.bmp...
-// modes (one argument, letters, default "fsbw"): f fast mode (flat boxes), s shaded boxes, b spotter,
+// modes (one argument, letters, default "sbw"): s text boxes (no spotter), b spotter,
 // w the whole screen (the line finder, as a reading area does). Prints, per screen and mode, the boxes found
 // and the text read; the output must stay byte-identical when the code is only made faster.
 // KT_WORKERS=n reads lines on n threads (default 3, as on a New 3DS).
@@ -61,7 +61,7 @@ int main(int argc, char **argv) {
     TextSpotter spot;
     if (!spot.load(sf, e)) { printf("SPOTTER FAILED: %s\n", e.c_str()); return 3; }
     spot.setParallel(workers, workers > 1 ? runThreads : nullptr);
-    // as the plugin: the spotter works in the recognizer's workers' memory (KT_LEND=0: its own, as before);
+    // as the plugin: the spotter and the box search work in the recognizer's workers' memory (KT_LEND=0: their own);
     // KT_POISON=1 fills that memory with junk before every mode, to show nothing relies on what was left there
     void *scratch = nullptr;
     size_t scratchBytes = 0;
@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
     if (getenv("KT_JOIN_GAP")) g_spotJoinGapPct = atoi(getenv("KT_JOIN_GAP"));    // block joining (spotter), for tuning
     if (getenv("KT_JOIN_LEFT")) g_spotJoinLeftPct = atoi(getenv("KT_JOIN_LEFT"));  // -1 turns it off
     int first = 4;
-    std::string modes = "fsbw";
+    std::string modes = "sbw";
     if (argc > 4 && !strchr(argv[4], '.')) { modes = argv[4]; first = 5; }
     for (int a = first; a < argc; a++) {
         FileReader bmp(argv[a]);
@@ -87,13 +87,17 @@ int main(int argc, char **argv) {
             if (poison && scratch) memset(scratch, 0xA5 ^ (int)(m + a), scratchBytes);
             std::vector<std::string> paras;
             g_fixed = 0;
-            if (m == 'f' || m == 's') {
-                std::vector<TextBox> boxes = findTextBoxes(rgb, w, h, 3, m == 's');
+            if (m == 's') {
+                // as the plugin: the box search works in the recognizer's memory too (KT_LEND=0: malloc)
+                BoxSearchMemory mem;
+                if (lend && scratch && scratchBytes >= textBoxMemoryBytes(w, h)) mem.p = scratch, mem.bytes = scratchBytes;
+                std::vector<TextBox> boxes = findTextBoxes(rgb, w, h, 3, &mem);
+                if (mem.shortBytes) printf("  %c box search: no %zu bytes\n", m, mem.shortBytes);
                 for (const TextBox &b : boxes)
                     printf("  %c box %u,%u %ux%u%s ink %u,%u %ux%u\n", m, b.x, b.y, b.w, b.h, b.shaded ? " shaded" : "", b.inkX,
                            b.inkY, b.inkW, b.inkH);
                 bool ok = localReadScreen(ocr, grey, w, h, boxes, paras, e);
-                print(m == 'f' ? "fast" : "shaded", ok, paras, e);
+                print("shaded", ok, paras, e);
             } else if (m == 'b') {
                 bool ok = readScreenSpot(ocr, spot, &dict, grey, w, h, paras, e);
                 print("spot", ok, paras, e);

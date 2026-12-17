@@ -13,17 +13,26 @@
 
 namespace kt {
 
-uint32_t TextRenderer::fallback(uint32_t cp) {
-    GlyphInfo gi;
-    if (font_.metrics(cp, gi)) return cp;
-    if (cp == 0xFF5E && font_.metrics(0x301C, gi)) return 0x301C;  // ～ -> 〜
-    if (cp >= 0xFF01 && cp <= 0xFF5E && font_.metrics(cp - 0xFEE0, gi)) return cp - 0xFEE0;  // full-width ASCII
-    return '?';
+// The character drawn for cp, and (found set) its metrics when the font has it: on the console each metrics() is a
+// search of the system font's character map, so the one that found the character is the answer too.
+uint32_t TextRenderer::fallback(uint32_t cp, GlyphInfo *gi, bool *found) {
+    GlyphInfo local;
+    GlyphInfo &g = gi ? *gi : local;
+    bool ok = true;
+    uint32_t to = '?';
+    if (font_.metrics(cp, g)) to = cp;
+    else if (cp == 0xFF5E && font_.metrics(0x301C, g)) to = 0x301C;  // ～ -> 〜
+    else if (cp >= 0xFF01 && cp <= 0xFF5E && font_.metrics(cp - 0xFEE0, g)) to = cp - 0xFEE0;  // full-width ASCII
+    else ok = false;  // '?': not asked yet
+    if (found) *found = ok;
+    return to;
 }
 
 int TextRenderer::advance(uint32_t cp, int size) {
     GlyphInfo gi;
-    if (!font_.metrics(fallback(cp), gi)) return 0;
+    bool found = false;
+    const uint32_t to = fallback(cp, &gi, &found);
+    if (!found && !font_.metrics(to, gi)) return 0;  // the stand-in '?' (metrics() of the character found: the same)
     return (int)std::lround(gi.advance * (float)size / font_.cellHeight());
 }
 
@@ -139,7 +148,11 @@ int TextRenderer::drawChar(Canvas &c, int x, int y, uint32_t cp, int size, Rgb c
 }
 
 int TextRenderer::draw(Canvas &c, int x, int y, const std::string &text, int size, Rgb color) {
-    for (size_t i = 0; i < text.size();) x = drawChar(c, x, y, utf8Next(text, i), size, color);
+    return draw(c, x, y, text.data(), text.size(), size, color);
+}
+
+int TextRenderer::draw(Canvas &c, int x, int y, const char *text, size_t len, int size, Rgb color) {
+    for (size_t i = 0; i < len;) x = drawChar(c, x, y, utf8Next(text, len, i), size, color);
     return x;
 }
 

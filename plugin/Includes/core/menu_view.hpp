@@ -25,7 +25,7 @@ public:
 
     void setTitle(const std::string &title) { title_ = title; }
     // The rows. The highlight stays on the same index (clamped) unless select() moves it.
-    void setItems(const std::vector<MenuItem> &items);
+    void setItems(std::vector<MenuItem> items);
     const std::vector<MenuItem> &items() const { return items_; }
     // Shown on the top screen under the title when there are no rows, or after the row's help.
     void setHelp(const std::string &help) { help_ = help; }

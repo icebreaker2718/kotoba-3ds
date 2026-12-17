@@ -12,9 +12,8 @@
 namespace kt {
 
 // Memory for the dictionary's recent-answer caches: one fixed block taken once, handed out from the front and
-// taken back all at once when a cache is emptied (reset). Their nodes, keys and answers (hundreds of small
-// pieces that stayed between reads) no longer scatter through the plugin's heap. When the block is full, or
-// couldn't be had, pieces come from malloc as before (and go back with free).
+// taken back all at once when a cache is emptied (reset), so their hundreds of small pieces don't scatter through
+// the plugin's heap. When the block is full, or couldn't be had, pieces come from malloc (and go back with free).
 struct MemoArena {
     char *base = nullptr;
     size_t cap = 0, used = 0, peak = 0, overflow = 0;  // peak / overflow: for the tests and the log
@@ -84,6 +83,18 @@ public:
     virtual uint32_t size() = 0;
 };
 
+// Display runs of a version 3 file (build_dict.py, DISPLAY RUNS; kinds and styles as yomitan.py's P_* / S_*)
+enum : uint8_t { RUN_PARA = 1, RUN_STYLE = 2, RUN_CHIP = 3, RUN_HANG = 4, RUN_RUBY = 5, RUN_RUBY_MID = 6, RUN_RUBY_END = 7 };
+enum : uint8_t { P_PLAIN = 1, P_GROUP = 2, P_SENSE = 3, P_EX_JA = 4, P_EX_EN = 5, P_NOTE = 6, P_XREF = 7 };
+enum : uint8_t { S_TEXT = 1, S_DIM = 2, S_KEYWORD = 3, S_LINK = 4, S_EXAMPLE = 5, S_SMALL = 0x40 };
+enum : uint8_t { TAG_POS = 1, TAG_MISC = 2, TAG_FIELD = 3, TAG_DIALECT = 4, TAG_OTHER = 5 };
+
+// A tag a chip names (version 3 files): pointers into the dictionary's tag table (kept for the session).
+struct Tag {
+    uint8_t category = 0;
+    const char *code = "", *label = "", *description = "";
+};
+
 // Part-of-speech bits (must match build_dict.py)
 enum : uint32_t {
     POS_V1 = 1, POS_V5 = 2, POS_VK = 4, POS_VSI = 8, POS_VSN = 16,
@@ -130,13 +141,17 @@ public:
                 std::vector<std::pair<uint32_t, std::string>> &out);
 
     uint32_t posMask(uint32_t entryId);
-    // How full the recent-answer caches are (for the read log: they hold on to memory between reads).
-    void cacheCounts(size_t &exact, size_t &prefix, size_t &mask) const {
-        exact = exactMemo_.size();
-        prefix = prefixMemo_.size();
-        mask = maskMemo_.size();
-    }
-    bool entry(uint32_t entryId, Entry &out);
+    // withSenses: the plain sense lines too (for saving the word; from a version 3 file they're worked out from
+    // the display runs).
+    bool entry(uint32_t entryId, Entry &out, bool withSenses = true);
+    // The entry as display runs, written into buf (no memory taken): a version 3 file's own, or for older files
+    // made from the sense lines. False when it can't be read or doesn't fit (len is then 0).
+    // cut (optional): set when the entry was bigger than buf, so only its first paragraphs are there
+    bool display(uint32_t entryId, char *buf, uint32_t cap, uint32_t &len, bool *cut = nullptr);
+    uint32_t version() const { return version_; }
+    const std::string &title() const { return title_; }  // the dictionary's name (version 3), else empty
+    uint32_t tagCount() const { return (uint32_t)tags_.size(); }
+    const Tag *tag(uint32_t id) const { return id < tags_.size() ? &tags_[id] : nullptr; }
 
     const std::vector<Radical> &radicals();
     // Kanji containing every radical in `radicalIdx`, most common first.
@@ -153,14 +168,11 @@ private:
     // The first levels of the binary search over the keys are the same for every lookup: their
     // keys are kept in memory once read (about 30 KB), so a lookup reads ~3 blocks instead of ~20.
     enum : uint32_t { kMemoLevels = 12 };
-    // The recent-answer caches below are emptied (their block reset) when this full. They stay for the session, so
-    // they come out of the reader's room: at 512 / 512 / 4096 in malloc'd pieces they took ~100-170 KB in a long
-    // session and a top-screen read ran out of memory (owner, Mario & Luigi, 2026-11-04, 36 reads); 128 / 128 / 1024
-    // after that. Back at full size (2026-11-08) now that they live in fixed blocks (144 KB, taken at open()) and the
-    // reader's other memory is kept for the session: ~11% fewer dictionary reads.
+    // The recent-answer caches below are emptied (their block reset) when this full. They stay for the session in
+    // fixed blocks (144 KB, taken at open()); smaller caches would mean ~11% more dictionary reads.
     enum : size_t { kExactMemoMax = 512, kPrefixMemoMax = 512, kMaskMemoMax = 4096 };
-    // Kept in one fixed block each (MemoArena), keys as views of bytes copied into it: the same maps and the same
-    // emptying as before (what is remembered changes which masks posMask() answers with), only the memory moved.
+    // Kept in one fixed block each (MemoArena), keys as views of bytes copied into it. What is remembered changes
+    // which masks posMask() answers with, so the emptying rule above is part of the results.
     typedef std::vector<uint32_t, MemoAlloc<uint32_t>> MemoIds;
     typedef std::unordered_map<std::string_view, MemoIds, std::hash<std::string_view>, std::equal_to<std::string_view>,
                                MemoAlloc<std::pair<const std::string_view, MemoIds>>> ExactMemo;
@@ -177,16 +189,6 @@ private:
     void dropMask();
     std::string_view memoKey(MemoArena &a, const std::string &key);  // key's bytes copied into a
 public:
-    // How the caches' blocks are used (for tests / the log): high-water marks and pieces that didn't fit.
-    // [0] exact, [1] prefix, [2] mask
-    void memoArenaStats(size_t peakBytes[3], size_t capBytes[3], size_t overflows[3]) const {
-        const MemoArena *a[3] = {&exactArena_, &prefixArena_, &maskArena_};
-        for (int i = 0; i < 3; i++) {
-            peakBytes[i] = a[i]->peak;
-            capBytes[i] = a[i]->cap;
-            overflows[i] = a[i]->overflow;
-        }
-    }
     ~Dictionary();
 private:
     // version 2: every fenceStep_-th key in memory (fencePool_ from fenceAt_[i] to fenceAt_[i + 1])
@@ -211,6 +213,17 @@ private:
     uint32_t radCount_ = 0, radOff_ = 0, kanjiCount_ = 0, kanjiOff_ = 0;
     std::vector<Radical> radicals_;
     bool radicalsLoaded_ = false;
+    // version 3: the tag table (read whole at open, ~10 KB) and the dictionary's name
+    std::string tagPool_, title_;
+    std::vector<Tag> tags_;
+    bool readRecord(uint32_t id, char *buf, uint32_t cap, uint32_t &len);
+    bool displayRuns(uint32_t id, char *buf, uint32_t cap, uint32_t &len, bool *cut);
 };
+
+// Where the run starting at runs[i] ends (the next code or text): a code's operands are any byte, so runs are
+// read from the front, never searched for a code.
+size_t runEnd(const char *runs, size_t i, size_t n);
+// The plain sense lines ("1. (v1,vt) to eat") a version 3 entry's display runs come to, as older files hold them.
+void sensesFromRuns(const Dictionary &d, const char *runs, size_t len, std::vector<std::string> &senses);
 
 }  // namespace kt

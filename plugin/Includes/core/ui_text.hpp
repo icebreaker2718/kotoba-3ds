@@ -74,6 +74,7 @@ public:
     int width(const std::string &text, int size);
     // Draws text with its cell's top at y. Returns the x after the last character.
     int draw(Canvas &c, int x, int y, const std::string &text, int size, Rgb color);
+    int draw(Canvas &c, int x, int y, const char *text, size_t len, int size, Rgb color);  // no copy made
     int drawChar(Canvas &c, int x, int y, uint32_t cp, int size, Rgb color);
     // Splits text into lines no wider than maxWidth (at spaces in English, anywhere in Japanese).
     std::vector<std::string> wrap(const std::string &text, int size, int maxWidth);
@@ -101,7 +102,7 @@ private:
     size_t slabUsed_ = 0;
     unsigned count_ = 0;
     Scaled found_;
-    uint32_t fallback(uint32_t cp);
+    uint32_t fallback(uint32_t cp, GlyphInfo *gi = nullptr, bool *found = nullptr);
     const Scaled *scaled(uint32_t cp, int size);  // valid until the next call
 };
 

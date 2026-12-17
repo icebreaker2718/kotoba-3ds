@@ -1,5 +1,5 @@
-# Builds Kotoba3DS.3gx and dict.bin on GitHub's servers.
-# Every push to main also publishes both files as the "latest" release, so they can be
+# Builds Kotoba3DS.3gx and the dictionary files on GitHub's servers.
+# Every push to main also publishes them as the "latest" release, so they can be
 # downloaded without a GitHub login.
 name: build
 
@@ -26,6 +26,14 @@ jobs:
             exit 1
           fi
           cat build.log
+          # The owner's Luma reads plugin format 2 only: a build in another format (a different 3gxtool) must not
+          # get anywhere ("update the Luma plugin loader" on the console, alpha c11c624)
+          magic=$(head -c 8 plugin/Kotoba3DS.3gx)
+          echo "plugin format: $magic, $(stat -c %s plugin/Kotoba3DS.3gx) bytes"
+          if [ "$magic" != '3GX$0002' ]; then
+            echo "::error title=plugin format::Kotoba3DS.3gx is $magic, not 3GX\$0002: 3gxtool changed (see install-ctrpf.sh)"
+            exit 1
+          fi
 
       - name: Symbolize crash addresses
         if: hashFiles('.github/crash-addresses.txt') != ''
@@ -68,23 +76,44 @@ jobs:
           curl -fsSL -o jpdb-freq.zip \
             https://github.com/Kuuuube/yomitan-dictionaries/raw/main/dictionaries/JPDB_v2.2_Frequency_Kana_2024-10-13.zip \
             || rm -f jpdb-freq.zip
+          # JMnedict (names), a second dictionary for dicts/: switching dictionaries is tested with it
+          curl -fsSL -o jmnedict.zip https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMnedict.zip \
+            || rm -f jmnedict.zip
 
       - name: Build dict.bin
         run: |
           FREQ=""
           if [ -s jpdb-freq.zip ]; then FREQ="--freq jpdb-freq.zip"
           else echo "::warning title=JPDB::frequency list download failed, building without ranks"; fi
+          # dict.bin (version 2, every plugin) and dicts/jitendex.ktd (version 3: full entries) from one read
           if [ -s jitendex-yomitan.zip ]; then
-            python tools/build_dict.py --yomitan jitendex-yomitan.zip $FREQ -o dict.bin
+            python tools/build_dict.py --yomitan jitendex-yomitan.zip $FREQ -o dict.bin --dicts-out dicts/jitendex.ktd
           else
             echo "::warning title=Jitendex::download failed, building from the bundled JMdict instead"
-            python tools/build_dict.py $FREQ -o dict.bin
+            python tools/build_dict.py $FREQ -o dict.bin --dicts-out dicts/jitendex.ktd
           fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: Kotoba3DS-dict
           path: dict.bin
+
+      - name: Build dicts/jmnedict.ktd (names)
+        run: |
+          if [ -s jmnedict.zip ]; then python tools/build_dict.py --yomitan jmnedict.zip --dicts-out dicts/jmnedict.ktd
+          else echo "::warning title=JMnedict::download failed, no second dictionary"; fi
+
+      - name: Build dicts/jpdb.ktm (frequency, shown under the word)
+        run: |
+          if [ -s jpdb-freq.zip ]; then python tools/build_dict.py --meta jpdb-freq.zip --meta-out dicts/jpdb.ktm
+          else echo "::warning title=JPDB::download failed, no frequency file"; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kotoba3DS-dicts
+          path: |
+            dicts/*.ktd
+            dicts/*.ktm
 
       - name: Install Japanese fonts (for the on-device OCR tests)
         run: sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk fonts-misaki
@@ -124,6 +153,22 @@ jobs:
 
       - name: Test the plugin core against it
         run: make -C tests run DICT=../dict.bin
+
+      - name: Test the dicts/ file (full entries) against dict.bin, and the plugin core on it
+        run: |
+          python tests/test_display_runs.py
+          python tests/test_make_dicts.py
+          make -C tests test_display
+          tests/test_display dict.bin dicts/jitendex.ktd
+          (cd tests && ./test_core ../dicts/jitendex.ktd > /dev/null && ./test_ui ../dicts/jitendex.ktd && ./test_wrap ../dicts/jitendex.ktd)
+          if [ -s dicts/jpdb.ktm ]; then
+            make -C tests test_meta
+            ASAN_OPTIONS=alloc_dealloc_mismatch=0 tests/test_meta dicts/jitendex.ktd dicts/jpdb.ktm
+          fi
+          if [ -s dicts/jmnedict.ktd ]; then
+            make -C tests test_switch
+            ASAN_OPTIONS=alloc_dealloc_mismatch=0 tests/test_switch dicts/jitendex.ktd dicts/jmnedict.ktd
+          fi
 
       - name: Test on-device OCR on rendered 3DS screens (VOCR6, and VOCR5 as the fallback)
         run: |
@@ -170,7 +215,7 @@ jobs:
           path: out
           merge-multiple: true
       - name: Lay the files out as on the SD card (Kotoba3DS-SD.zip, for installing over Wi-Fi with 3dsDL)
-        run: bash .github/workflows/sd-zip.sh out/Kotoba3DS.3gx out/dict.bin out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip
+        run: bash .github/workflows/sd-zip.sh out/Kotoba3DS.3gx out/jitendex.ktd out/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip
       - name: Publish the "latest" release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -179,7 +224,7 @@ jobs:
           ls -la out
           VERSION=$(awk '/Major:/{a=$2} /Minor:/{b=$2} /Revision:/{c=$2} END{print a"."b"."c}' plugin/Kotoba3DS.plgInfo)
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest out/Kotoba3DS.3gx out/dict.bin out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip \
+          gh release create latest out/Kotoba3DS.3gx out/jitendex.ktd out/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip \
             --target "$GITHUB_SHA" --latest \
             --title "Kotoba3DS $VERSION" \
             --notes "Kotoba3DS $VERSION, built from ${GITHUB_SHA::7} on $(date -u +%Y-%m-%d). What's new: [CHANGELOG.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/CHANGELOG.md). **Already using Kotoba3DS?** Follow [UPDATING.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/UPDATING.md) instead of the steps below.
@@ -191,17 +236,18 @@ jobs:
           **Or copy the files yourself:**
 
           1. Copy **Kotoba3DS.3gx** to your SD card as \`/luma/plugins/default.3gx\` (every game), or \`/luma/plugins/<TitleID>/Kotoba3DS.3gx\` for one game.
-          2. Copy **dict.bin** to \`/3ds/kotoba3ds/dict.bin\`.
+          2. Copy **jitendex.ktd** (the dictionary) and **jpdb.ktm** (how common words are) to \`/3ds/kotoba3ds/dicts/\`.
           3. Unzip **Kotoba3DS-ocr-model.zip** to the root of the SD card (the on-device OCR models: VOCR6 and the textspot8 line spotter, [by bee-san/vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr), for non-commercial use only).
 
-          **Kotoba3DS-SD.zip** holds all three, already in their folders.
+          **Kotoba3DS-SD.zip** holds all of these, already in their folders.
 
           See the README for the PC tools (OCR server, Anki cards)."
 
   alpha-release:
     # The alpha branch's plugin as a development pre-release ("alpha-dev"), so the console build can be
     # fetched through the REST API and put on the owner's SD card (the owner's OK, 2026-10-28). Not for testers.
-    needs: [plugin]
+    # With it, the dicts/ dictionary file the alpha plugin reads (full entries), so it waits for the dictionary job.
+    needs: [plugin, dictionary]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/alpha'
     runs-on: ubuntu-latest
     permissions:
@@ -211,13 +257,17 @@ jobs:
         with:
           name: Kotoba3DS-plugin
           path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: Kotoba3DS-dicts
+          path: out
       - name: Publish the "alpha-dev" pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           gh release delete alpha-dev --yes --cleanup-tag 2>/dev/null || true
-          gh release create alpha-dev out/Kotoba3DS.3gx --target "$GITHUB_SHA" --prerelease --latest=false \
+          gh release create alpha-dev out/Kotoba3DS.3gx out/*.ktd out/*.ktm --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "DEVELOPMENT ONLY - do not use (alpha, experimental)" \
             --notes "NOT FOR TESTERS OR PLAYERS. This is the developer's experimental alpha build (${GITHUB_SHA::7}, $(date -u +%Y-%m-%d)), published only so it can be copied onto the developer's own SD card. It may crash, run slowly (it benchmarks every reader on each read) or need files that aren't in any release. For trying new features use the \"Kotoba3DS test build\" pre-release; for normal use, the latest release."
 
@@ -245,10 +295,10 @@ jobs:
           path: out
       - uses: actions/download-artifact@v4
         with:
-          name: Kotoba3DS-dict
+          name: Kotoba3DS-dicts
           path: dict
       - name: Lay the files out as on the SD card (Kotoba3DS-SD.zip, for installing over Wi-Fi with 3dsDL)
-        run: bash .github/workflows/sd-zip.sh out/Kotoba3DS.3gx dict/dict.bin out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip
+        run: bash .github/workflows/sd-zip.sh out/Kotoba3DS.3gx dict/jitendex.ktd dict/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip
       - name: Publish the "test" pre-release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -258,12 +308,12 @@ jobs:
           # the notes: the build's commit, then the changelog's newest entry (what's new in the coming release)
           { echo "Built from the test branch (${GITHUB_SHA::7}, $(date -u +%Y-%m-%d))."
             echo
-            echo "**Over Wi-Fi with [3dsDL](https://ankush.one/3dsDL/):** scan the code below (or type \`https://github.com/$GH_REPO/releases/download/test-build/Kotoba3DS-SD.zip\`), then in **Files** pick **Kotoba3DS-SD.zip** → **Extract** → **Here**, and choose **Overwrite** if it asks about existing files (your saved words and settings aren't in the zip, so they stay). It holds the plugin, this build's dictionary and the OCR models."
+            echo "**Over Wi-Fi with [3dsDL](https://ankush.one/3dsDL/):** scan the code below (or type \`https://github.com/$GH_REPO/releases/download/test-build/Kotoba3DS-SD.zip\`), then in **Files** pick **Kotoba3DS-SD.zip** → **Extract** → **Here**, and choose **Overwrite** if it asks about existing files (your saved words and settings aren't in the zip, so they stay). It holds the plugin, this build's dictionaries and the OCR models."
             echo
             echo "![QR code for the test build's Kotoba3DS-SD.zip](https://raw.githubusercontent.com/$GH_REPO/$GITHUB_SHA/docs/qr-sd-zip-test.png)"
             echo
-            echo "**Or by hand:** copy **Kotoba3DS.3gx** to \`/luma/plugins/default.3gx\` and unzip **Kotoba3DS-ocr-model.zip** to the root of the SD card. The dictionary (dict.bin) is the latest release's."
+            echo "**Or by hand:** copy **Kotoba3DS.3gx** to \`/luma/plugins/default.3gx\`, copy **jitendex.ktd** and **jpdb.ktm** to \`/3ds/kotoba3ds/dicts/\`, and unzip **Kotoba3DS-ocr-model.zip** to the root of the SD card."
             echo; awk '/^## /{n++} n==1' CHANGELOG.md \
               | sed -E "s#\]\(([A-Z]+\.md[^)]*)\)#](https://github.com/$GH_REPO/blob/$GITHUB_SHA/\1)#g"; } > notes.md
-          gh release create test-build out/Kotoba3DS.3gx out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip --target "$GITHUB_SHA" --prerelease \
+          gh release create test-build out/Kotoba3DS.3gx dict/jitendex.ktd dict/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip --target "$GITHUB_SHA" --prerelease \
             --title "Kotoba3DS test build" --notes-file notes.md

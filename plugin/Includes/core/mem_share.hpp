@@ -1,7 +1,8 @@
 // mem_share.hpp - the game's view of its memory with the plugin's share left out.
 //
-// On a New 3DS, Luma takes the plugin's memory (5 MiB) out of the game's 64 MB budget. At boot
-// the plugin raises the game's commit limit by that much; these functions then keep what the game
+// Luma maps the plugin's memory (5 MiB) into the game, and the system counts it against the game's
+// budget (64 MB for most games), whichever region the block is from: the game's own on a New 3DS,
+// the system's on an Old 3DS. At boot the plugin raises the game's commit limit by that much; these functions then keep what the game
 // is told consistent with it: whenever the game asks the system how much memory it uses (or what
 // its limit is), the plugin's share is taken off the answer. The game then sees a normal 64 MB
 // console, whichever way its start-up code sizes its memory.
@@ -33,7 +34,26 @@ struct Plan {
     bool limits = false;                              // the commit limit and current values hold it
 };
 
-// How many answers were changed, per call (for the log).
+// What the boot code measured, to decide whether the game can get the plugin's share back.
+struct Budget {
+    uint32_t plugin = 0;       // bytes: the plugin's block
+    uint32_t appMemAlloc = 0;  // what the game is told it may use (APPMEMALLOC)
+    uint32_t codeSize = 0;     // the game's code and data
+    int64_t limit = -1;        // the game's commit limit
+    int64_t committed = -1;    // the game's committed memory
+    int64_t appRegion = 0;     // the application region's size
+    int64_t appUsed = -1;      // and how much of it is in use (-1: not known)
+};
+
+// Is the plugin's block outside the application region? So on an Old 3DS, where Luma takes it from
+// the SYSTEM region: the game's committed memory holds it, the region's use doesn't. The region
+// then has all the room the game would have without the plugin. Not known: false (a New 3DS).
+bool blockOutsideAppRegion(const Budget &b);
+
+// nullptr when the commit limit can be raised to `want` (APPMEMALLOC + the plugin's share), else why not.
+const char *whyNotRaise(const Budget &b, int64_t &want);
+
+// How many answers were changed, per call (the tests check them).
 struct Counts {
     uint32_t systemInfo = 0, processInfo = 0, limitValues = 0, currentValues = 0;
 };
