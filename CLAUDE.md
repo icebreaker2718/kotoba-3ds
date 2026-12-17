@@ -226,8 +226,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - Known, won't fix (owner, 2026-12-17): on an Old 3DS, opening the web browser over a game freezes the console (restart
   needed). Likely the 5 MiB that stays with the plugin since `SwapNotNeeded`; not checked, nor whether it froze before.
 - On a New 3DS: the exit wait for a screenshot and the limit put back run for the first time with this build.
-- On the console: a normal-memory game (Mario & Luigi, Ace Attorney: the memory patch with the VFP save and the
-  branch check has not run on hardware yet); Y / A after L/R; saving the same word from a second dictionary; Select
+- New 3DS, 1.3.0 test build (ocr_log.txt, 2026-12-17): four normal-memory games start with the memory fix (0004000000060600,
+  ...108800, ...1AE200, ...0EC200), the first three read, one word saved; no new crash dump. 458d236 is on that card since.
+- On the console: Y / A after L/R; saving the same word from a second dictionary; Select
   early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
 - 1.3.0 to `main`: after the owner confirms it on hardware and says to merge (README.md and UPDATING.md from `alpha`,
   CHANGELOG.md from `test`).
