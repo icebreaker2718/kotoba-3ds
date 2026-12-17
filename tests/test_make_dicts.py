@@ -104,6 +104,26 @@ try:
     code, out = run("--folder", folder)
     check(code == 0 and os.path.exists(os.path.join(made, "dojg-v2.ktd")) and "Making dojg-v2.ktd" in out
           and "jitendex.ktd: up to date" in out, "a new zip: only it is made")
+
+    # Ctrl+C while the second of two changed dictionaries is being made
+    for n, w in (("DOJG_v2.zip", "だけ"), ("jitendex-yomitan.zip", "本")):
+        yomitan_zip(os.path.join(folder, n), {"D": "日本語文法辞典 (DOJG v2)", "j": "Jitendex.org"}[n[0]], terms((w, w, "new")))
+    real_build, calls = make_dicts.build, []
+
+    def stopped(item, freq, out_path):
+        calls.append(item["name"])
+        if len(calls) == 2:
+            raise KeyboardInterrupt
+        return real_build(item, freq, out_path)
+    make_dicts.build = stopped
+    try:
+        run("--folder", folder)
+    except KeyboardInterrupt:
+        pass
+    make_dicts.build = real_build
+    code, out = run("--folder", folder)
+    check(code == 0 and len(calls) == 2 and "dojg-v2.ktd: up to date" in out and "Making jitendex.ktd" in out
+          and "jpdbv2.ktm: up to date" in out, "stopped partway: what was made already isn't made again")
 finally:
     shutil.rmtree(tmp)
 

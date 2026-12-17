@@ -25,6 +25,23 @@ for w, h in ((400, 240), (320, 240), (400, 480)):
         got = img.getpixel((x, y))
         ok = all(abs(a - b) <= 8 for a, b in zip(got, c))
         print(("ok   " if ok else "FAIL ") + f"  pixel {(x, y)} {c} -> {got}"); fails += not ok
+# damaged headers: refused, with nothing big allocated (the plugin has ~300 KB free) and no read past the row
+import struct
+def bmp_header(w, h, bpp): return (b"BM" + struct.pack("<IHHI", 0, 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, w, h, 1, bpp, 0, 0, 0, 0, 0, 0)
+                                   + b"\7" * 100000)
+for what, w, h, bpp in (("1,000,000 wide", 1000000, 240, 24), ("a row size that wraps around", 0x55555556, 240, 24),
+                        ("a height with no positive", 400, -2**31, 24), ("a huge height", 400, 2**31 - 1, 32)):
+    bad = os.path.join(d, "bad.bmp"); open(bad, "wb").write(bmp_header(w, h, bpp))
+    r = subprocess.run([os.path.join(HERE, "bmp_tool"), bad, out], capture_output=True, text=True)
+    ok = r.returncode == 1 and "unsupported screenshot format" in r.stdout and not r.stderr
+    print(("ok   " if ok else "FAIL ") + f"damaged BMP, {what}: {(r.stdout + r.stderr).strip()[:80]}"); fails += not ok
+for what, data in (("QOI 65536x65536", b"qoif" + struct.pack(">II", 65536, 65536) + b"\3\0"),
+                   ("QOI 12000x12000", b"qoif" + struct.pack(">II", 12000, 12000) + b"\3\0" + b"\xfd" * 999),
+                   ("QOI cut in its header", b"qoif\0\0"), ("RGB565 20000x20000", b"K3RGB565 20000 20000\n"),
+                   ("RGB565 0x0", b"K3RGB565 0 0\n")):
+    try: ocr_server.decode_screen(data); ok = False; why = "accepted"
+    except ValueError as e: ok = "not a 3DS screenshot's size" in str(e); why = str(e)
+    print(("ok   " if ok else "FAIL ") + f"the PC refuses {what}: {why}"); fails += not ok
 # the QOI screenshots the plugin writes now: lossless, read by Pillow and by mine.py's own decoder
 import random, mine
 rnd = random.Random(1)

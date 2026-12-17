@@ -27,6 +27,11 @@ class Anki(BaseHTTPRequestHandler):
         elif a == "notesInfo":
             res = [{"noteId": i, "fields": {k: {"value": v, "order": 0} for k, v in notes[i - 1]["fields"].items()}}
                    for i in p["notes"]]
+        elif a == "modelFieldNames":
+            res = list(mine.DEFAULT_CONFIG["anki"]["fields"]) if p["modelName"] == "Lapis" else None
+            err = None if res else "model was not found: " + p["modelName"]
+        elif a == "deckNames":
+            res = ["Default", "Mining Deck"]
         elif a == "addNote":
             if any(n["fields"]["Expression"] == p["note"]["fields"]["Expression"] for n in notes):
                 err = "cannot create note because it is a duplicate"
@@ -75,6 +80,72 @@ card_ok = card_ok and "already" in again
 known = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}/known", data=b""), timeout=5).read().decode()
 print("words of the Anki cards:", known.splitlines()[2:])
 card_ok = card_ok and known.startswith("KNOWN1\n") and "宝箱" in known.splitlines()
+# a word is only taken when its card can be made: else the 3DS keeps it
+import urllib.error
+def send(data, path="/mine"):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=data), timeout=10) as r:
+            return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
+word = ("2026-12-17 10:00:00\t0004000000123400\t剣\tけん\t1. (n) sword\t\t剣\t\t1\t剣がある。\n").encode()
+def refused(what, part, code=503):
+    global card_ok
+    before = len(notes)
+    got = send(word)
+    ok = got[0] == code and got[1].startswith("ERR\n") and part in got[1] and len(notes) == before
+    print(("ok   " if ok else "FAIL ") + f"{what}: {got[0]} {got[1].strip()[:110]!r}")
+    card_ok = card_ok and ok
+a = cfg["anki"]
+s = socket.socket(); s.bind(("127.0.0.1", 0)); closed = s.getsockname()[1]; s.close()
+url, a["url"] = a["url"], f"http://127.0.0.1:{closed}"
+refused("Anki closed", "Can't reach AnkiConnect")
+a["url"], a["note_type"] = url, "Missing"
+refused("no such note type", "model was not found")
+a["note_type"], a["deck"] = "Lapis", "Missing"
+refused("no such deck", 'no deck "Missing"')
+a["deck"], fields = "mining deck", a["fields"]  # Anki's deck names ignore case
+a["fields"] = {"Word": "{expression}"}
+refused("another note type's fields", "fills the first field")
+a["fields"] = fields
+with open(mine.STATE_FILE, encoding="utf-8") as f: state = f.read()
+with open(mine.STATE_FILE, "w", encoding="utf-8") as f: f.write(state[:20])
+refused("a damaged imported.json", "imported.json", 500)
+with open(mine.STATE_FILE, "w", encoding="utf-8") as f: f.write(state)
+# a request cut off partway (Wi-Fi lost) isn't half a word; a length that isn't a number isn't a crash
+for what, length, body in (("a request cut off partway", len(word), word[:60]), ("a bad Content-Length", "abc", b"x")):
+    with socket.create_connection(("127.0.0.1", port)) as c:
+        c.settimeout(5)
+        c.sendall(f"POST /mine HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n".encode() + body)
+        c.shutdown(socket.SHUT_WR)
+        ok = c.recv(1000).startswith(b"HTTP/1.1 400")
+    print(("ok   " if ok else "FAIL ") + what + ": refused"); card_ok = card_ok and ok
+# the same word sent twice before its card is made: one card, also where Anki allows duplicates
+made = []
+real_make = mine.make_card
+def slow_make(cfg_, enricher, row, *rest, **kw):
+    made.append(row["expression"]); time.sleep(0.3)
+    return real_make(cfg_, enricher, row, *rest, **kw)
+mine.make_card = slow_make
+got = [send(word) for _ in range(2)]
+for _ in range(50):
+    if any(n["fields"]["Expression"] == "剣" for n in notes) and "|剣" in "".join(mine.load_state()): break
+    time.sleep(0.1)
+time.sleep(0.5)
+mine.make_card = real_make
+ok = [g[1].startswith("OK") for g in got] == [True, True] and made == ["剣"]
+print(("ok   " if ok else "FAIL ") + f"sent twice while waiting: made once ({made})"); card_ok = card_ok and ok
+# imported.json, read and written by several threads at once
+bad = []
+def marks(k):
+    for i in range(50):
+        try:
+            mine.mark_done({"time": f"{k}-{i}", "title_id": "T", "expression": "e"}); mine.load_state()
+        except ValueError as e: bad.append(e)
+ts = [threading.Thread(target=marks, args=(k,)) for k in range(4)]
+[t.start() for t in ts]; [t.join() for t in ts]
+ok = not bad and sum("|T|e" in x for x in mine.load_state()) == 200
+print(("ok   " if ok else "FAIL ") + f"imported.json from four threads: {len(bad)} errors, nothing lost"); card_ok = card_ok and ok
 # pick_crop.py's Test button: X-Crop overrides the configured box
 import urllib.request
 req = urllib.request.Request(f"http://127.0.0.1:{port}/ocr", data=open(bmp, "rb").read(),

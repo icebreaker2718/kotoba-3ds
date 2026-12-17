@@ -4,7 +4,12 @@
 #include <cstring>
 #include <ctime>
 #include <string>
+#include <thread>
 #include <vector>
+
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include "core/bmp.hpp"
 #include "core/dict.hpp"
@@ -28,6 +33,35 @@ private:
 
 static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL: "); printf(__VA_ARGS__); printf("\n"); } else { printf("ok   "); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+// A PC whose answer is cut off: `reply` is sent as it is and the connection closed.
+static void cutReply(const char *reply, bool expectOk, const char *what) {
+    int l = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a;
+    memset(&a, 0, sizeof(a));
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    socklen_t n = sizeof(a);
+    bool up = bind(l, (sockaddr *)&a, n) == 0 && listen(l, 1) == 0 && getsockname(l, (sockaddr *)&a, &n) == 0;
+    std::thread pc([&] {
+        int s = accept(l, nullptr, nullptr);
+        char buf[4096];
+        std::string got;
+        while (got.find("\r\n\r\nword\n") == std::string::npos) {
+            ssize_t k = recv(s, buf, sizeof(buf), 0);
+            if (k <= 0) break;
+            got.append(buf, (size_t)k);
+        }
+        send(s, reply, strlen(reply), 0);
+        close(s);
+    });
+    MemReader body("word\n");
+    std::string out, err;
+    bool ok = netPost("127.0.0.1", ntohs(a.sin_port), "/mine", {}, body, 1500, 3000, out, err);
+    pc.join();
+    close(l);
+    CHECK(up && ok == expectOk, "%s: %s", what, ok ? out.c_str() : err.c_str());
+}
 
 int main(int argc, char **argv) {
     (void)argc;
@@ -117,6 +151,8 @@ int main(int argc, char **argv) {
         bool ok3 = netPost(host, port, "/mine", hdr2, b3, 1500, 6000, reply, err);
         CHECK(ok3 && reply.compare(0, 2, "OK") == 0, "after Read screen, saving needs no upload (%s)", reply.c_str());
     }
+    cutReply("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nOK\nqueued\n", true, "a whole answer");
+    cutReply("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nOK\n", false, "an answer cut short");
     netStop();
     printf(fails ? "\n%d FAILED\n" : "\nALL PASSED\n", fails);
     return fails ? 1 : 0;

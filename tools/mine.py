@@ -25,6 +25,7 @@ import json
 import os
 import re
 import sys
+import threading
 import html
 import urllib.request
 
@@ -169,16 +170,24 @@ def load_config(path):
     return cfg
 
 
+_state_lock = threading.RLock()  # ocr_server.py reads and writes imported.json from several threads
+
+
 def load_state():
-    if os.path.exists(STATE_FILE):
-        with open(STATE_FILE, encoding="utf-8") as f:
-            return set(json.load(f))
-    return set()
+    with _state_lock:
+        if os.path.exists(STATE_FILE):
+            with open(STATE_FILE, encoding="utf-8") as f:
+                return set(json.load(f))
+        return set()
 
 
 def save_state(done):
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(sorted(done), f, ensure_ascii=False, indent=0)
+    """Through a .tmp file: stopped halfway (Ctrl+C), the old list is still whole."""
+    with _state_lock:
+        tmp = STATE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(sorted(done), f, ensure_ascii=False, indent=0)
+        os.replace(tmp, STATE_FILE)
 
 
 def row_key(row):
@@ -283,6 +292,19 @@ def anki(cfg, action, **params):
     if resp.get("error"):
         raise AnkiError(resp["error"])
     return resp.get("result")
+
+
+def check_anki(cfg):
+    """Raises AnkiError when no card could be made now: Anki is closed, or the note type or deck in config.json isn't
+    there, or the note type's first field would stay empty (Anki refuses such a note)."""
+    a = cfg["anki"]
+    have = anki(cfg, "modelFieldNames", modelName=a["note_type"]) or []
+    filled = {f.lower() for f, t in a["fields"].items() if t.strip()}
+    if not have or have[0].lower() not in filled:
+        raise AnkiError(f'Nothing in anki.fields (config.json) fills the first field of the note type '
+                        f'"{a["note_type"]}". Run mine.py setup on the PC.')
+    if a["deck"].casefold() not in {d.casefold() for d in anki(cfg, "deckNames") or []}:
+        raise AnkiError(f'Anki has no deck "{a["deck"]}". Run mine.py setup on the PC.')
 
 
 # ---------------------------------------------------------------------------
@@ -518,10 +540,20 @@ def pos_codes_of(definition):
 # ---------------------------------------------------------------------------
 # screenshots + OCR
 # ---------------------------------------------------------------------------
+MAX_SIDE = 1024  # the plugin's screenshots are 400x480 at most
+
+
+def check_size(w, h):
+    """Anything on the network can send ocr_server.py an image: no memory is taken for a size no screenshot has."""
+    if not (0 < w <= MAX_SIDE and 0 < h <= MAX_SIDE):
+        raise ValueError(f"{w}x{h} is not a 3DS screenshot's size")
+
+
 def _decode_qoi(data):
     """A QOI image (the plugin's screenshots) -> RGB image, for Pillow versions that can't read QOI."""
     from PIL import Image
     w, h = int.from_bytes(data[4:8], "big"), int.from_bytes(data[8:12], "big")
+    check_size(w, h)
     out = bytearray(w * h * 3)
     index = [(0, 0, 0, 0)] * 64
     r, g, b, a = 0, 0, 0, 255
@@ -555,7 +587,9 @@ def open_screenshot(data):
     screen(s) it read: top 400x240, touchscreen 320x240, or both 400x480."""
     from PIL import Image
     try:
-        return Image.open(io.BytesIO(data)).convert("RGB")
+        img = Image.open(io.BytesIO(data))  # only its header is read here
+        check_size(*img.size)
+        return img.convert("RGB")
     except Exception:
         if data[:4] == b"qoif":
             return _decode_qoi(data)
@@ -818,9 +852,10 @@ def make_card(cfg, enricher, row, img=None, dry_run=False, log=print):
 
 
 def mark_done(row):
-    done = load_state()
-    done.add(row_key(row))
-    save_state(done)
+    with _state_lock:
+        done = load_state()
+        done.add(row_key(row))
+        save_state(done)
 
 
 def run_import(cfg, args):

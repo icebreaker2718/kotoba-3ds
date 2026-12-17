@@ -121,11 +121,12 @@ def decode_screen(data):
     """A screenshot as an RGB image (the top screen, the touchscreen, or both, as the plugin saved
     it), from the plugin's compact RGB565 upload or any image file."""
     from PIL import Image
+    import mine
     if data.startswith(b"K3RGB565 "):
         nl = data.index(b"\n")
         w, h = (int(v) for v in data[9:nl].split())
+        mine.check_size(w, h)
         return Image.frombytes("RGB", (w, h), data[nl + 1:nl + 1 + w * h * 2], "raw", "BGR;16")
-    import mine
     return mine.open_screenshot(data)
 
 
@@ -207,6 +208,8 @@ class Reader:
 # ---------------------------------------------------------------------------
 class CardMaker:
     """Makes Anki cards for words saved on the 3DS, one at a time in the background."""
+    NO_CARD = ("(No card was made. Send the word again from the 3DS; if you removed it from Saved words there, "
+               "save it again in a game.)")
 
     def __init__(self, reader, log):
         import queue
@@ -253,6 +256,8 @@ class CardMaker:
                     pass
                 continue
             try:
+                if mine.row_key(row) in mine.load_state():  # sent twice before its card was made
+                    continue
                 cfg = self.reader.cfg
                 if self.enricher is None:
                     self.enricher = mine.Enricher(cfg, log=self.log)
@@ -267,10 +272,11 @@ class CardMaker:
                 result = mine.make_card(cfg, self.enricher, row, img, log=self.log)
                 if result in ("added", "duplicate"):
                     mine.mark_done(row)
-                elif result == "unreachable":
-                    self.log("  (is Anki open? The word stays saved on the 3DS; mine.py will add it later)")
+                else:  # it was there when the word came (check_anki), so this is rare
+                    self.log("  " + self.NO_CARD)
             except Exception as e:  # never kill the worker
                 self.log(f"  card for {row.get('expression')} failed: {type(e).__name__}: {e}")
+                self.log("  " + self.NO_CARD)
 
 
 # ---------------------------------------------------------------------------
@@ -299,14 +305,18 @@ def make_handler(reader, log, maker=None):
                 self._send(404, "ERR\nnot found\n")
 
         def _body(self):
-            n = int(self.headers.get("Content-Length") or 0)
+            """The request's body, whole, or None (none, too big, or the connection was lost partway)."""
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return None
             if n <= 0 or n > MAX_BODY:
                 return None
             body = b""
             while len(body) < n:
                 part = self.rfile.read(n - len(body))
                 if not part:
-                    break
+                    return None
                 body += part
             return body
 
@@ -374,8 +384,17 @@ def make_handler(reader, log, maker=None):
                 return self._send(400, "ERR\nno word in request\n")
             row = rows[0]
             row["title_id"] = row["title_id"].upper()
-            if mine.row_key(row) in mine.load_state():
-                return self._send(200, "OK\nalready a card\n")
+            try:
+                if mine.row_key(row) in mine.load_state():
+                    return self._send(200, "OK\nalready a card\n")
+            except ValueError:  # cut off while an older version wrote it
+                log("imported.json is damaged: delete it (words that have cards already won't get a second one).")
+                return self._send(500, "ERR\nimported.json on the PC is damaged: delete it and try again\n")
+            try:  # "OK" lets the 3DS take the word off Saved words: not when no card can be made
+                mine.check_anki(reader.cfg)
+            except mine.AnkiError as e:
+                log(f"{row['expression']}: no card: {e}")
+                return self._send(503, f"ERR\n{e}\n")
             img = None
             if row["screenshot"]:
                 img = reader.screenshot(row["title_id"], row["screenshot"])

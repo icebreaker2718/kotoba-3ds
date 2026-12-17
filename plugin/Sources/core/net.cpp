@@ -280,6 +280,7 @@ static bool readReply(int s, int timeoutMs, std::string &body, std::string &erro
         while (!error.empty() && (error.back() == '\n' || error.back() == '\r')) error.pop_back();
         return false;
     }
+    if (contentLength >= 0 && body.size() < (size_t)contentLength) { error = "the answer was cut short"; return false; }
     return true;
 }
 

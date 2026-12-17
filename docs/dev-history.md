@@ -662,3 +662,32 @@ results, options the owner chose or declined.
 - Seen on the card from that session (20689dc): the swap file holds that build's memory (so Luma did swap), Ocarina and
   RPG 3 DX both read, every game began with the usual limit (65536 KB) and the same system memory in use (32028 KB):
   nothing leaked from one game to the next. The fix itself is not on the console yet.
+
+## 2026-12-17: a review of 458d236 by Gemini, checked claim by claim
+
+Eleven findings, each reproduced or followed in the code before anything changed. All pointed at something real; several
+were milder than said.
+
+- F1 (a word counted as a card before it is one): real. Fixed: `/mine` takes a word only when Anki answers and has the
+  note type (its first field filled) and the deck (`mine.check_anki`), else 503 and the 3DS keeps it; a word sent twice
+  while waiting is made once; the log no longer says a lost word "stays saved on the 3DS". Not fixed, the owner's choice:
+  words still in the queue when the server is closed. Gemini's way (the 3DS waits for each card, 30 s) isn't enough by
+  itself: up to five audio sources are tried at 12 s each. Options: (a) the PC keeps the queue on disk and finishes it at
+  the next start, no change on the 3DS; (b) the 3DS waits for every card; (c) leave it.
+- F2 (the screenshot writer shared by two threads without a lock): real, a window of a few instructions, never seen. The
+  code taken out of main.cpp and run natively under ASan / TSan: the old one crashes, the new one 20,000 hand-overs clean.
+- F3 (an image's made-up size): real but passing, the request fails and the memory comes back (14 bytes took 0.9 GB for
+  18000x18000). Found with it: `K3RGB565` uploads had the same. Both capped at 1024 a side.
+- F4 (imported.json read while it is written): real (4,778 of 6,811 reads failed in a stress run; marks lost).
+- F5: right for Jitendex. Without JPDB nothing was published already (sd-zip.sh stops). F6: right; test had two pushes 3
+  minutes apart on 2026-12-17.
+- F7 (areas.txt numbers wrapping): real for a damaged file; Gemini's example reads 10 bytes beside the picture, it doesn't
+  crash, other numbers do. F8 (damaged .bmp), F9 (cut-off request), F10 (radicals: nothing in the plugin calls it): real,
+  unlikely. F8's and F10's limits are in the reader, so a dictionary that opened before still opens.
+- F11: only for an entry in Jitendex's markup with no reading, which Jitendex doesn't have; other dictionaries never get
+  there. Jitendex (without ranks) and JMnedict come out byte-identical.
+- From "worth checking", fixed: a line in mined.tsv / marked.txt past 60 KB stops the read instead of filling the heap;
+  a cut-off answer from the PC is an error in `readReply` too; make_dicts.py writes made.json after each dictionary.
+  Left: `str pc` / `stm` with pc right after an svc (compilers don't write it); `sendAll` without a timeout (needs the
+  console to try); all of mined.tsv's words in memory (only matters with thousands saved); what else CTRPF does without
+  its link to Luma after 2 s of tries (not looked at: its source can't be reached from here).

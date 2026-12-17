@@ -135,16 +135,26 @@ jobs:
       - name: Get Jitendex, JPDB's frequency list and JMnedict
         if: steps.dicts.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL -o jitendex-yomitan.zip \
+          curl -fsSL --retry 3 -o jitendex-yomitan.zip \
             https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip \
             || rm -f jitendex-yomitan.zip
           # JPDB's frequency ranks (anime, VNs, games, novels), from Kuuuube's Yomitan dictionaries
-          curl -fsSL -o jpdb-freq.zip \
+          curl -fsSL --retry 3 -o jpdb-freq.zip \
             https://github.com/Kuuuube/yomitan-dictionaries/raw/main/dictionaries/JPDB_v2.2_Frequency_Kana_2024-10-13.zip \
             || rm -f jpdb-freq.zip
           # JMnedict (names), a second dictionary for dicts/: switching dictionaries is tested with it
-          curl -fsSL -o jmnedict.zip https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMnedict.zip \
+          curl -fsSL --retry 3 -o jmnedict.zip https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMnedict.zip \
             || rm -f jmnedict.zip
+          # what main and test publish is never made without one of them (plain JMdict under jitendex.ktd's name, or a
+          # test left out): the release that is up stays, and the run can be started again
+          if [ "$GITHUB_REF" = refs/heads/main ] || [ "$GITHUB_REF" = refs/heads/test ]; then
+            for f in jitendex-yomitan.zip jpdb-freq.zip jmnedict.zip; do
+              if [ ! -s $f ]; then
+                echo "::error title=$f::download failed: nothing is published. Re-run the job."
+                exit 1
+              fi
+            done
+          fi
 
       - name: Build dict.bin
         if: steps.dicts.outputs.cache-hit != 'true'
@@ -288,6 +298,7 @@ jobs:
     needs: [plugin, dictionary]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    concurrency: release-latest
     permissions:
       contents: write
     steps:
@@ -305,6 +316,11 @@ jobs:
         run: |
           ls -la out
           VERSION=$(awk '/Major:/{a=$2} /Minor:/{b=$2} /Revision:/{c=$2} END{print a"."b"."c}' plugin/Kotoba3DS.plgInfo)
+          # an older push whose build ends after a newer one's must not replace it
+          if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...latest" --jq .status 2>/dev/null)" = ahead ]; then
+            echo "::notice title=latest::a newer build is already there, ${GITHUB_SHA::7} not published"
+            exit 0
+          fi
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
           gh release create latest out/Kotoba3DS.3gx out/jitendex.ktd out/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip \
             --target "$GITHUB_SHA" --latest \
@@ -393,6 +409,7 @@ jobs:
     needs: [plugin, dictionary]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/test'
     runs-on: ubuntu-latest
+    concurrency: release-test-build
     permissions:
       contents: write
     steps:
@@ -421,6 +438,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          # an older push whose build ends after a newer one's must not replace it
+          if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...test-build" --jq .status 2>/dev/null)" = ahead ]; then
+            echo "::notice title=test-build::a newer build is already there, ${GITHUB_SHA::7} not published"
+            exit 0
+          fi
           gh release delete test-build --yes --cleanup-tag 2>/dev/null || true
           # the notes: the build's commit, then the changelog's newest entry (what's new in the coming release)
           { echo "Built from the test branch (${GITHUB_SHA::7}, $(date -u +%Y-%m-%d))."

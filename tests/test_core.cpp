@@ -251,6 +251,34 @@ static void testRadicals(Dictionary &d) {
     }
 }
 
+// The same file with another radical count / offset in its header.
+class RadicalHeader : public Reader {
+public:
+    RadicalHeader(Reader &r, uint32_t count, uint32_t off) : r_(r), count_(count), off_(off) {}
+    bool read(uint32_t off, void *dst, uint32_t len) override {
+        if (!r_.read(off, dst, len)) return false;
+        if (off == 0 && len >= 32) {
+            memcpy((char *)dst + 24, &count_, 4);
+            memcpy((char *)dst + 28, &off_, 4);
+        }
+        return true;
+    }
+    uint32_t size() override { return r_.size(); }
+private:
+    Reader &r_;
+    uint32_t count_, off_;
+};
+
+static void testDamagedRadicals(Reader &file) {
+    for (auto &h : {std::pair<uint32_t, uint32_t>{0xFFFFFFFFu, 64}, {100000, 64}, {253, 0xFFFFFFF0u}}) {
+        RadicalHeader bad(file, h.first, h.second);
+        Dictionary d;
+        std::string err;
+        CHECK(d.open(&bad, err) && d.radicals().empty(), "damaged header (%u radicals at %u): none, the rest still opens",
+              h.first, h.second);
+    }
+}
+
 int main(int argc, char **argv) {
     const char *dictPath = argc > 1 ? argv[1] : "dict.bin";
     testRomaji();
@@ -266,6 +294,7 @@ int main(int argc, char **argv) {
     testSearch(d, fr);
     testScan(d, fr);
     testRadicals(d);
+    testDamagedRadicals(fr);
     printf("\n%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

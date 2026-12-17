@@ -43,7 +43,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - When the game closes, the plugin's memory may already be going away: nothing is freed then (`Leaky()`), and
   `OnGameExit` only waits for the screenshot writer (up to 8 s, raised to the game's priority) and puts the commit
   limit back. It runs from CTRPF's process event callback (`OnProcessEvent`): the pinned CTRPF never calls
-  `OnProcessExit()`, so before 2026-12-16 neither ever happened.
+  `OnProcessExit()`, so before 2026-12-16 neither ever happened. That callback is on CTRPF's event thread: what it
+  shares with the plugin's own (`g_shotThread`, `g_shotDeferred`) is guarded by `g_shotLock`, never held while waiting.
 - **Core 1 belongs to the game:** CTRPF's scheduler starts an idle worker there before the game runs, and early games
   (Ocarina of Time 3D, Ridge Racer 3D, Pac-Man & Galaga Dimensions) then fail to start their sound thread (ErrDisp
   0xE0A01839). `framework_fixes.cpp` moves that worker to core 0 through linker wraps (Makefile; CI checks they are
@@ -70,7 +71,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   vita-vn-ocr v0.5.0, SHA-256 checked), the native tests on them), `release` (on `main`: the **latest** release, titled
   with plgInfo's version: `Kotoba3DS.3gx`, `jitendex.ktd`, `jpdb.ktm`, `Kotoba3DS-ocr-model.zip`, `Kotoba3DS-SD.zip`; notes link
   CHANGELOG.md and UPDATING.md), `test-release` (on `test`: the **test-build** prerelease, the same files, notes = CHANGELOG.md's newest
-  entry), `alpha-release` (on `alpha`: the `alpha-dev` prerelease "DEVELOPMENT ONLY - do not use", with the plugin,
+  entry; like `release`, one at a time, never over a newer commit's, and only when Jitendex, JPDB and JMnedict all
+  downloaded: in force on a branch once it has this build.yml), `alpha-release` (on `alpha`: the `alpha-dev` prerelease "DEVELOPMENT ONLY - do not use", with the plugin,
   the .ktd and .ktm files). `test-release` waits for the dictionary job and its tests (~12 min after a push).
 - **Fast alpha builds** (owner's OK, 2026-12-17; alpha only): `alpha-release` publishes the plugin as soon as it is
   built, **before the tests have run**: put it on the card, then still check that the run's `dictionary` job passed and
@@ -241,6 +243,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Owner decisions pending
 
+Make Anki cards: the PC answers "OK" once Anki is there and the word is in its queue, before the card exists (audio
+takes seconds a word), and the 3DS then offers to remove the word: a word still queued when ocr_server.py is closed, or
+whose card fails after all, has no card (options in `docs/dev-history.md`, 2026-12-17, the Gemini review).
 One release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as
 「聞く，聴く」 (~60 more common words with pitch); every core on each line; an easier dictionary builder or prebuilt

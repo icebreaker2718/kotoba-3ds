@@ -24,7 +24,10 @@ bool screenshotRGB565(Reader &bmp, std::string &out, std::string &error) {
     int32_t width = (int32_t)rd32(h + 18), height = (int32_t)rd32(h + 22);
     uint16_t bpp = rd16(h + 28);
     uint32_t compression = rd32(h + 30);
-    if (compression != 0 || (bpp != 24 && bpp != 32) || width <= 0 || height == 0) {
+    // at most 400x480 from the plugin: a damaged header must not ask for a huge row, or one whose size wraps around
+    const int32_t kMaxSide = 1024;
+    if (compression != 0 || (bpp != 24 && bpp != 32) || width <= 0 || width > kMaxSide || height == 0 ||
+        height > kMaxSide || height < -kMaxSide) {
         error = "unsupported screenshot format";
         return false;
     }
