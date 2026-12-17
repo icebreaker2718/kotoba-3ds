@@ -2,64 +2,16 @@
 
 ## 1.3.0
 
-Kotoba3DS now works on the original 3DS, shows full dictionary entries, and lets you add your
-own dictionaries. To update, extract Kotoba3DS-SD.zip onto your SD card: see
-[UPDATING.md](UPDATING.md).
+**Support for the Old 3ds**: I have not done extensive testing with this. But it now seems to work properly. I can make no promises that there won't be bugs, so please report them if you find them. Even bug free, reading is significantly slower since the processor is slower.
 
-### Works on the original 3DS
+**Support for yomitan dictionaries** There is a tool for building them for the 3ds. The plugin now ships with the latest Jitendex already converted to the 3ds format. example sentences are there and the layout follows what you would see in the browser extension quite closely.
 
-The plugin now also runs on the original 3DS, 3DS XL and 2DS. The download is the same for every
-model. Two things are different on these consoles:
+**Support for multiple dictionaries ** If there are multiple dictionaries, press Select during a read to switch dictionaries. If you have multiple frequency dictionaries they will be shown simultaneously
 
-- **Reading takes longer,** because the console is slower: about 2 seconds for one screen and 3
-  for both, or more when there's a lot of text. A New 3DS still takes about a quarter of a second.
-- **You need to pick a hotkey first.** These consoles don't have the ZL and ZR buttons. Press
-  **Select** in a game, choose *Read the top screen*, and hold the buttons you want to use.
+**Support for Pitch accent** If you want this for some reason. If you have multiple pitch accent dictionaries they will also be shown simultaneously. If multiple dictionaries agree it will only show once.
 
-This is new, and I've only tried it on a 3DS XL so far. If a game doesn't start or something
-looks wrong, please let me know which game it was.
+**Minor bug fixes/changes** fixed a few edge cases that could result in a crash, lookups that start with a number now lookup as if its a kanji form (10 -> 十、3つ->三つ, etc)
 
-### Full dictionary entries
-
-Lookups now show the whole Jitendex entry: every meaning, the notes, and example sentences with
-furigana. Scroll with D-Pad up and down.
-
-### Add your own dictionaries
-
-You can now use other Yomitan dictionaries on the 3DS, such as a dictionary of names or grammar.
-Press **Select** during a lookup to switch to the next one. Your next lookup starts with your
-main dictionary again.
-
-To add one, put its `.zip` file in a folder on your PC and double-click **Make 3DS
-dictionaries.bat**, then copy the new file to your SD card. The steps are in the
-[README](README.md#add-more-dictionaries).
-
-### Pitch accent and word frequency
-
-Lookups can now show a word's pitch accent and how common it is, right under the word. The JPDB
-frequency list is included. For pitch accent, add a pitch accent dictionary the same way as any
-other dictionary.
-
-### Numbers
-
-Words that start with a number are now found even when the game writes the number in digits:
-2人 is looked up as 二人, and 20歳 as 二十歳.
-
-### Smaller changes
-
-- **Known words in green** can now be turned off in the Select menu.
-- **Text boxes only** is gone. Normal reading is now about as fast and finds more text. If other
-  text on the screen gets in the way, set a *Reading area*.
-- The help in the Select menu is shorter.
-
-### Fixes
-
-- The screenshot for a word you saved could be lost if you closed the game right away. The
-  plugin now finishes saving it first.
-- If a saved word's screenshot is missing, *Make Anki cards* now makes the card without a
-  picture.
-- Your saved words and settings are better protected if the console turns off while they're being
-  saved.
 
 ## 1.2.0
 
