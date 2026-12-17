@@ -219,15 +219,17 @@ history (measurements, console results, options chosen or declined) is in `docs/
   game. Then speed (a second worker on core 1 with a
   CPU time limit is the first idea). No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says
   to set one.
-- To confirm on the console: the two fixes of 2026-12-17 in `framework_fixes.cpp` on a New 3DS, and System Settings on
-  an Old 3DS (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
+- To confirm on the console: System Settings on an Old 3DS with the two fixes of 2026-12-17 in `framework_fixes.cpp`
+  (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
 - To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
   (the owner's steps: Ocarina of Time 3D, HOME, Mario & Luigi RPG 3 DX), and HOME and back into the same game.
 - Known, won't fix (owner, 2026-12-17): on an Old 3DS, opening the web browser over a game freezes the console (restart
   needed). Likely the 5 MiB that stays with the plugin since `SwapNotNeeded`; not checked, nor whether it froze before.
 - On a New 3DS: the exit wait for a screenshot and the limit put back run for the first time with this build.
 - New 3DS, 1.3.0 test build (ocr_log.txt, 2026-12-17): four normal-memory games start with the memory fix (0004000000060600,
-  ...108800, ...1AE200, ...0EC200), the first three read, one word saved; no new crash dump. 458d236 is on that card since.
+  ...108800, ...1AE200, ...0EC200), the first three read, one word saved; no new crash dump. Then 458d236 (2026-12-17): seven games
+  started and read, every one linked to Luma's loader at the first try, known words from the PC, a saved word, free
+  memory flat at ~300 KB, nothing failed; the owner says everything works well there.
 - On the console: Y / A after L/R; saving the same word from a second dictionary; Select
   early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
 - 1.3.0 to `main`: after the owner confirms it on hardware and says to merge (README.md and UPDATING.md from `alpha`,
