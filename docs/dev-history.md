@@ -740,3 +740,9 @@ were milder than said.
   svcExitProcess calls (as for the memory calls) so that when the status is INHOME it ends with
   svcTerminateProcess(CUR_PROCESS_HANDLE), which Luma handles in that state; 3. the two-line fix for Luma itself,
   for the owner to send upstream.
+- The owner's steps (same day): 大逆転裁判 closed from the HOME Menu and opened again at once; it happens only sometimes.
+  The plugin doesn't take part in HOME events (OnProcessEvent: exit and the swap events 5 / 6 only). Two readings left:
+  (A) the game ended while Luma's status still said INHOME (no exit event: the game stays in memory until a restart);
+  (a) the exit went through but the game was opened again before Rosalina's 50 ms poll let go of it (memory back a moment
+  later). The missing "exit:" line points to (A). Telling them apart without new code: close, wait ~10 s, open again,
+  many times; under (A) it still fails sometimes, under (a) never. Then the status-change log line, and the fix.

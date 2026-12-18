@@ -233,7 +233,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   loaded again ~50 s after a read, with no "exit:" line: the plugin was never told the game closed. Likely Luma 13.5's
   `ExitProcessHook`, which signals the exit only when its plugin status is RUNNING (the `svcTerminateProcess` hook also
   takes INHOME): Rosalina then keeps its handle to the game and the plugin block. Not model-specific; a New 3DS has room
-  for the next game's code, so it would fail later or not at all. What the owner did in those 50 s: not known yet. Fix
+  for the next game's code, so it would fail later or not at all. The owner's steps: close it from the HOME Menu, open it again at once;
+  it happens only sometimes (reproducible). Fix
   options (owner to choose) in `docs/dev-history.md`, 2026-12-18.
 - Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
   error -115)" (2026-12-17): newlib's 115 is ENETDOWN, so likely no Wi-Fi connection in that game; it worked in Mario &
