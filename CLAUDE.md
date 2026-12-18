@@ -228,10 +228,13 @@ history (measurements, console results, options chosen or declined) is in `docs/
   (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
 - To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
   (the owner's steps: Ocarina of Time 3D, HOME, Mario & Luigi RPG 3 DX), and HOME and back into the same game.
-- Open, Old 3DS (2026-12-17, 8c12aa5): Luma's loader stopped (crash_dump_00000003, process `loader`, 0xD86007F3) starting
-  Mario & Luigi RPG 3 DX right after Ocarina of Time 3D: Ocarina was still in memory. Once; not
-  again in 8 changes of game with 8cf805a, where every exit reached the plugin and was answered at once (0 ms), so most
-  likely Luma's own timing. If it comes back: the log's "exit:" line against the dump's time (`docs/dev-history.md`).
+- Open (seen on the Old 3DS, 2026-12-17 and 12-18): Luma's loader stops (process `loader`, 0xD86007F3) starting a game
+  because the one before was never released. Second time (crash_dump_00000004, 8cf805a): 大逆転裁判 (000400000014AD00)
+  loaded again ~50 s after a read, with no "exit:" line: the plugin was never told the game closed. Likely Luma 13.5's
+  `ExitProcessHook`, which signals the exit only when its plugin status is RUNNING (the `svcTerminateProcess` hook also
+  takes INHOME): Rosalina then keeps its handle to the game and the plugin block. Not model-specific; a New 3DS has room
+  for the next game's code, so it would fail later or not at all. What the owner did in those 50 s: not known yet. Fix
+  options (owner to choose) in `docs/dev-history.md`, 2026-12-18.
 - Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
   error -115)" (2026-12-17): newlib's 115 is ENETDOWN, so likely no Wi-Fi connection in that game; it worked in Mario &
   Luigi RPG 3 DX a minute later. Not looked into; the message should at least say it.

@@ -715,3 +715,28 @@ were milder than said.
 - The owner couldn't make it happen again (8cf805a, the same evening): 9 game starts, 8 changes of game without a restart
   (Ocarina -> RPG 3 DX three times among them), 9 "exit:" lines, all "held up 0 ms", no new dump. So the plugin hears of every end and
   answers at once; (a) is the likelier case, though the session that crashed had no such line to prove it.
+
+## 2026-12-18: the loader stop again, 大逆転裁判 on the Old 3DS XL
+
+- crash_dump_00000004 (8cf805a, Luma 13.5): the same panic as 00000003 (pc 0x14001900, r0 = 0xD86007F3). What failed was
+  `allocateProgramMemory` (paslr.c) for 0x48d000 bytes in the APPLICATION region: 大逆転裁判's code exactly (0x42d + 0x41 +
+  0x1f pages; its boot line: app region used 5228 KB). So 大逆転裁判 was being loaded again, ~50 s after the last log line
+  (a read), while the previous one still filled the region. No "exit:" line in between: in all 9 good changes of game the
+  day before there was one, each "held up 0 ms". So the end of the game never reached the plugin.
+- Luma 13.5's source: `ExitProcessHook` (k11_extension/source/svc/ExitProcess.c) signals the exit only when the plugin
+  status is PLG_CFG_RUNNING; `TerminateProcessHook` takes RUNNING or INHOME. A game that ends itself while Rosalina thinks
+  it is at the HOME Menu: no event, so `WaitForProcessTerminated` never runs: Rosalina keeps `ctx->target` (the game
+  stays in memory for good, until a restart) and the plugin block. The status is a toggle (`pluginIsHome`), flipped by
+  APT:ReceiveParameter answers in SendSyncRequest.c: RUNNING + command 3, or INHOME + any command (`command >= 10 ||
+  command <= 12` is always true). An odd number of flips that weren't HOME visits leaves it the wrong way round.
+  Events are handled synchronously (the game's thread waits for 0x1002), so it isn't a race there.
+- Not model-specific: the same hooks on both, and since SwapNotNeeded the Old 3DS takes the New 3DS's HOME path. What
+  differs is room: 64 MB on an Old 3DS, so the loader can't place the next game's code at all; 124 MB on a New 3DS, so the
+  code fits and the next game would run short when it takes its own memory (a large-memory game: the same loader stop).
+  Predicted from the source, never seen on the New 3DS.
+- Our side, on a missed exit: OnGameExit doesn't run, so on an Old 3DS the commit limit stays raised by 5120 KB.
+- Plan offered to the owner (nothing built): 1. the owner's steps in those 50 s, and a log line of Luma's plugin status
+  (config memory 0x1FF800F0) on HOME events and reads, to confirm; 2. a plugin-side guard on Luma 13.5+: patch the game's
+  svcExitProcess calls (as for the memory calls) so that when the status is INHOME it ends with
+  svcTerminateProcess(CUR_PROCESS_HANDLE), which Luma handles in that state; 3. the two-line fix for Luma itself,
+  for the owner to send upstream.
