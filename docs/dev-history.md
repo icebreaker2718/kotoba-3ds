@@ -746,3 +746,12 @@ were milder than said.
   (a) the exit went through but the game was opened again before Rosalina's 50 ms poll let go of it (memory back a moment
   later). The missing "exit:" line points to (A). Telling them apart without new code: close, wait ~10 s, open again,
   many times; under (A) it still fails sometimes, under (a) never. Then the status-change log line, and the fix.
+- The owner's test (same day): close, wait ~10 s, open again: the loader stopped at the first try (crash_dump_00000006
+  is 0 bytes: Luma couldn't write it; 00000005, from the reproductions before, is the same panic, 大逆転裁判's 0x48d000).
+  That session also ended without an "exit:" line. So (A): the exit is missed and the game stays in memory; not timing.
+  ~13 closes of 大逆転裁判 that day, 2 missed (+1 in the morning), Ocarina's all fine.
+- CTRPF's side, from the plugin's own symbols (8c12aa5's 3gx has a symbol table): Luma's events are fetched by
+  `KeepThreadMain` (its own thread, polling `PLGLDR__FetchEvent`), and on ABOUT_TO_EXIT it calls the plugin's callback
+  first (our "exit:" line), then joins the main thread for up to 1 s and replies. So a box or lookup left open on the
+  main thread can't hold the exit up, and a missing line means the event never came. Boxes open at the close: in good
+  closes too, so not the trigger.
