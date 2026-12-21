@@ -817,3 +817,7 @@ were milder than said.
     cartridge, which the plugin never writes to. Ocarina of Time 3D ran at 20:01 on the same console; it isn't in the
     part of FBI's list in the photo, so likely a cartridge too, which would clear the slot (not confirmed).
   - Asked next: clean the contacts and seat it again; GodMode9, drive C:, A on the .3ds file, verify; another console.
+- GodMode9's verify on the tester's cartridge (photo, 21:23): "C:/000400000014AD00_v00.3ds, Content0
+  (28FE9000@00004000): Verification failed". Content0 is the game itself. GodMode9 runs without the 3DS's system, Luma or
+  any plugin, so this settles it: the cartridge's data doesn't read correctly on that console. Not known: whether the
+  contacts were cleaned first, and whether it is the cartridge or the slot (another console, another cartridge).

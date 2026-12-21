@@ -240,9 +240,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - Tester, 大逆転裁判 (000400000014AD00) stops at every start with 1.3.0 (since 2026-12-18, ErrDisp 0xD900458B: FS hash
   check failed): not ours; the cartridge's data doesn't read correctly. The same with the plugin loader off (starts with no
   "boot:" line) and with the update (Ver. 1.2) downloaded again. Without the update, Luma's loader stops with
-  0xD9004587 (hash check failed) reading the game's code from the cartridge, before it gets to plugins. Next: clean
-  the contacts, GodMode9's verify on the cartridge, another console (`docs/dev-history.md`, 2026-12-21). The panic
-  address is the same as the loader stop above, the error code is not: a separate problem.
+  0xD9004587 (hash check failed) reading the game's code from the cartridge, before it gets to plugins. GodMode9's
+  verify fails on the cartridge too (Content0, the game itself), with neither Luma nor the plugin running. Nothing to do
+  here; left for the tester: clean the contacts, another console (`docs/dev-history.md`, 2026-12-21). The panic address is the same as the loader stop above, the error code is not: a separate problem.
 - Open, likely ours (the same tester, Old 3DS family, 2026-12-18): every session of an 80 MB-mode game (0004000000199200,
   a Dragon Quest) ended with a HOME Menu ErrDisp 0xD8C3FBF3 (out of memory) and no "exit:" line. In that mode the SYSTEM
   region is 28 MB, and with the plugin's 5 MiB kept there ~2.7 MB was left free. To confirm with the loader off; then
