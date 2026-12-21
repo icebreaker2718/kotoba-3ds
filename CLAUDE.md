@@ -59,8 +59,13 @@ history (measurements, console results, options chosen or declined) is in `docs/
   - The plugin stays in memory while the HOME Menu is open (`SwapNotNeeded: true` in plgInfo, 2026-12-17; CI checks the
     flag), as on a New 3DS. Luma's swap to the SD card can't work with `UsePrivateMemory: true`, which the sockets need:
     the kernel's unmap skips private memory and reports success, and mapping the block again then fails (0xE0A01BF5).
-    Events 5 / 6 (memory patches out / in) are only there for a Luma that swaps all the same. Cost: 5 MiB less for
+    Events 5 / 6 (memory patches out / in) are for the swap version below. Cost: 5 MiB less for
     what opens over the HOME Menu (the web browser).
+  - Extended-memory games (APPMEMALLOC above 64 MB) need those 5 MiB for the HOME Menu itself. Luma reads the memory type from
+    the file before our code runs, so there the normal version makes `luma/plugins/<title ID>/Kotoba3DS-swap.3gx`, a
+    copy of default.3gx with `UsePrivateMemory` / `SwapNotNeeded` cleared (`core/swap_version`), and restarts the console,
+    once per game. The copy compares itself with default.3gx at each start and rewrites itself when they differ (used from the
+    next start). No networking in it (`NetStart` says so).
   - One core for reading (268 MHz, no L2): `OcrWorkers` = 1, no `RunOnCores` (its first worker is core 2, which an Old
     3DS doesn't have: never call it there with 1).
 
@@ -244,17 +249,14 @@ history (measurements, console results, options chosen or declined) is in `docs/
   verify fails on the cartridge too (Content0, the game itself), with neither Luma nor the plugin running. Nothing to do
   here; left for the tester: clean the contacts, another console, a cartridge refresh tool (`docs/dev-history.md`, 2026-12-21).
   The panic address is the same as the loader stop above, the error code is not: a separate problem.
-- Open, Old 3DS, extended-memory games (the 80 MB mode): **pressing HOME stops the HOME Menu** (ErrDisp 0xD8C3FBF3, description:
-  out of memory) and the console must restart. Dragon Quest XI for a tester (5 of 5 sessions, 2026-12-18), Pokémon Ultra Moon
-  at once on the owner's Old 3DS XL (2026-12-21). ~2.7 MB of the SYSTEM region is left with the plugin's 5 MiB in it; the
-  HOME Menu may want 6 MB back. Ours: with the loader off HOME opens there (owner, 2026-12-21; the icons take a while). The
-  same error is reported without us too. On trial: `Kotoba3DS-swap.3gx` (alpha only; plugin/Makefile: the same program,
-  `UsePrivateMemory` / `SwapNotNeeded` off, no networking), on the Old 3DS XL card in `luma/plugins/00040000001B5100/`
-  (Ultra Moon) since bdf4683. **It works there** (2026-12-21): HOME opens, back into the game, the plugin goes on, several
-  times. Closing the game from HOME shows Luma's own "A console reboot is needed to close extended memory games" (0xD86007F3),
-  B restarts the console: not ours to change. The log's `swap: out` / `swap: back` lines say when Luma moved it. Next (owner
-  to choose): this version only in extended-memory games' folders, or for every game on an Old 3DS, which first needs
-  networking to work in it (`docs/dev-history.md`, 2026-12-21).
+- To confirm, Old 3DS, extended-memory games (the 80 MB mode): **HOME stopped the HOME Menu** there (ErrDisp 0xD8C3FBF3, out of
+  memory; Dragon Quest XI for a tester, Pokémon Ultra Moon on the owner's Old 3DS XL, 2026-12-21; not with the loader off).
+  Fix: the swap version (core/swap_version, `SetUpSwapVersion` in main.cpp), option A of two (owner, 2026-12-21; not
+  chosen: a separate plugin for every Old 3DS game). The swap itself works in Ultra Moon (bdf4683, a trial file made by CI).
+  To see (d4c01d6): the self-made copy, its message, the restart from inside the plugin, the copy's refresh after an
+  update. Then README / UPDATING / CHANGELOG: one restart per such game, no networking there, save before closing,
+  the folders to delete when uninstalling. Closing such a game from HOME shows Luma's own "A console reboot is needed to
+  close extended memory games" (0xD86007F3) and restarts: not ours to change.
 - Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
   error -115)" (2026-12-17): newlib's 115 is ENETDOWN, so likely no Wi-Fi connection in that game; it worked in Mario &
   Luigi RPG 3 DX a minute later. Not looked into; the message should at least say it.

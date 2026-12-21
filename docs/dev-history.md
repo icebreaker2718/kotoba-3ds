@@ -883,3 +883,7 @@ were milder than said.
   saves something while it is being closed, which this restart may cut off.
 - One session ended with an "exit:" line and no swap before it, and the game was started again within seconds: likely a
   soft reset; to ask the owner.
+- Owner's choice (2026-12-21): extended-memory games only (A), with no list of games: the plugin sees the mode (APPMEMALLOC) and
+  sets itself up (d4c01d6). The copy it makes is byte-identical to the trial's CI file (`tests/test_swapver` with both
+  files), so the second build in CI is gone. The copy is read back before it gets its name; when it can't be made the
+  player is told not to press HOME. Not on the console yet.
