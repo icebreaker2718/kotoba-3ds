@@ -249,14 +249,14 @@ history (measurements, console results, options chosen or declined) is in `docs/
   verify fails on the cartridge too (Content0, the game itself), with neither Luma nor the plugin running. Nothing to do
   here; left for the tester: clean the contacts, another console, a cartridge refresh tool (`docs/dev-history.md`, 2026-12-21).
   The panic address is the same as the loader stop above, the error code is not: a separate problem.
-- To confirm, Old 3DS, extended-memory games (the 80 MB mode): **HOME stopped the HOME Menu** there (ErrDisp 0xD8C3FBF3, out of
-  memory; Dragon Quest XI for a tester, Pokémon Ultra Moon on the owner's Old 3DS XL, 2026-12-21; not with the loader off).
-  Fix: the swap version (core/swap_version, `SetUpSwapVersion` in main.cpp), option A of two (owner, 2026-12-21; not
-  chosen: a separate plugin for every Old 3DS game). The swap itself works in Ultra Moon (bdf4683, a trial file made by CI).
-  To see (d4c01d6): the self-made copy, its message, the restart from inside the plugin, the copy's refresh after an
-  update. Then README / UPDATING / CHANGELOG: one restart per such game, no networking there, save before closing,
-  the folders to delete when uninstalling. Closing such a game from HOME shows Luma's own "A console reboot is needed to
-  close extended memory games" (0xD86007F3) and restarts: not ours to change.
+- Old 3DS, extended-memory games (the 80 MB mode): **HOME stopped the HOME Menu** there (ErrDisp 0xD8C3FBF3, out of memory;
+  Dragon Quest XI for a tester, Pokémon Ultra Moon on the owner's Old 3DS XL, 2026-12-21; not with the loader off). Fixed with
+  the swap version (core/swap_version, `SetUpSwapVersion`; the owner's choice of two, 2026-12-21; not chosen: a
+  separate plugin for every Old 3DS game). Seen in Ultra Moon (d4c01d6): the self-made copy, the message, the restart, HOME
+  and back twice, a normal game next. Still to see: the copy's refresh after an update (b971ef8 is on the Old 3DS XL
+  card for that), *Make Anki cards* refusing there, a one-game install (`Kotoba3DS.3gx` in the game's folder, changed in place), Dragon
+  Quest XI. README / UPDATING / a CHANGELOG draft are on alpha for the owner to review. Closing such a game from HOME shows
+  Luma's own "A console reboot is needed to close extended memory games" (0xD86007F3) and restarts: not ours to change.
 - Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
   error -115)" (2026-12-17): newlib's 115 is ENETDOWN, so likely no Wi-Fi connection in that game; it worked in Mario &
   Luigi RPG 3 DX a minute later. Not looked into; the message should at least say it.

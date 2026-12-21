@@ -887,3 +887,10 @@ were milder than said.
   sets itself up (d4c01d6). The copy it makes is byte-identical to the trial's CI file (`tests/test_swapver` with both
   files), so the second build in CI is gone. The copy is read back before it gets its name; when it can't be made the
   player is told not to press HOME. Not on the console yet.
+- The self-setup on the owner's Old 3DS XL (d4c01d6, Ultra Moon, 2026-12-21, ocr_log.txt): the copy made in 2.7 s (read back;
+  on the card it differs from default.3gx in the two flag bytes only), the message, the restart, then "up to date" in 0.7 s at
+  the next start, HOME and back twice (11.2 s and 6.5 s away) with the plugin used after each, the game closed from HOME; then
+  大逆転裁判 and Ocarina of Time 3D as usual, both with an "exit:" line. No new ErrDisp or crash dump.
+- b971ef8: the README's other install, `luma/plugins/<title ID>/Kotoba3DS.3gx` for one game, was missed: there the setup
+  would have failed (no default.3gx) or made a second file next to it, and Luma loads only one of them. Now that file itself
+  is changed.
