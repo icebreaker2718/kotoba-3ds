@@ -237,11 +237,12 @@ history (measurements, console results, options chosen or declined) is in `docs/
   it happens only sometimes (reproducible). Waiting
   ~10 s before opening it again doesn't help (2026-12-18): the closed game is never released, until a restart. Fix
   options (owner to choose) in `docs/dev-history.md`, 2026-12-18.
-- Tester, 大逆転裁判 (000400000014AD00) stops at every start with 1.3.0 (2026-12-18, ErrDisp 0xD900458B: FS hash check
-  failed): not ours. It doesn't start with Luma's plugin loader off either, and it started before Kotoba3DS was
-  installed. A Japanese cartridge (owner, 2026-12-21): the game and its save are on the cart, so on the SD card only
-  the update (1.1.0 likely: one code page more than the owner's copy) and DLC. Next: delete those two, start the cart.
-  Waiting on their checks (`docs/dev-history.md`, 2026-12-21). Separate from the loader stop above.
+- Tester, 大逆転裁判 (000400000014AD00) stops at every start with 1.3.0 (since 2026-12-18, ErrDisp 0xD900458B: FS hash
+  check failed): not ours; the cartridge's data doesn't read correctly. The same with the plugin loader off (starts with no
+  "boot:" line) and with the update (Ver. 1.2) downloaded again. Without the update, Luma's loader stops with
+  0xD9004587 (hash check failed) reading the game's code from the cartridge, before it gets to plugins. Next: clean
+  the contacts, GodMode9's verify on the cartridge, another console (`docs/dev-history.md`, 2026-12-21). The panic
+  address is the same as the loader stop above, the error code is not: a separate problem.
 - Open, likely ours (the same tester, Old 3DS family, 2026-12-18): every session of an 80 MB-mode game (0004000000199200,
   a Dragon Quest) ended with a HOME Menu ErrDisp 0xD8C3FBF3 (out of memory) and no "exit:" line. In that mode the SYSTEM
   region is 28 MB, and with the plugin's 5 MiB kept there ~2.7 MB was left free. To confirm with the loader off; then

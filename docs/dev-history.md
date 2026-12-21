@@ -802,3 +802,18 @@ were milder than said.
   card. Suspects left: the update or DLC on the SD card (the likeliest; delete both with FBI, start the cartridge, and
   if it starts, download them again), or a bad read from the cartridge or its save (clean the contacts; back up the
   save with Checkpoint first, which also shows whether it still reads).
+- The tester's second zip (same evening; no DLC was installed; the update was "Ver. 1.2", title version 2080, not
+  1.1.0 as guessed above; the one more code page on their console is this update):
+  - Update deleted, plugin loader off: two arm11 dumps (20:12, 20:17), process `loader`, the panic of the "loader stop"
+    items (pc 0x14001900) but r0 = 0xD9004587 = FS, description 391, "NCCH hash-check failed?" (3dbrew). The stack has the
+    game's title ID with media type 2 (game card) and 0x48d code pages, the size of the owner's copy. In Luma's loader.c
+    the FS calls that stop this way are `loadCode`'s (open / size / read of the game's code), which run before
+    `PLGLDR_LoadPlugin`. So the game's code on the cartridge fails its hash check, with nothing of ours involved.
+  - Update downloaded again: 0xD900458B at 0x003d2160 as before, loader off or on. The update holds only 3.16 MiB, so
+    most of the game's data still comes from the cartridge.
+  - The loader really was off: 5 "GO" ErrDisps from 20:02 on, 2 boot lines in ocr_log.txt over the same time.
+  - Conclusion: two separate parts of the cartridge (code, and RomFS or save) fail their checks, so a bad cartridge or
+    bad contact. The SD card and forced restarts, suspected above, can't explain the first: the code is read from the
+    cartridge, which the plugin never writes to. Ocarina of Time 3D ran at 20:01 on the same console; it isn't in the
+    part of FBI's list in the photo, so likely a cartridge too, which would clear the slot (not confirmed).
+  - Asked next: clean the contacts and seat it again; GodMode9, drive C:, A on the .3ds file, verify; another console.
