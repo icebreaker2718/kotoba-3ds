@@ -864,3 +864,9 @@ were milder than said.
      plugin in it falls back to default.3gx.
 - Loader off, same console and game (owner, 2026-12-21): HOME opens, "although it takes a while for icons to load in". So the
   plugin is the trigger. The slow icons fit the guess above: the HOME Menu gave its memory up and loads its contents again.
+- Trial built (owner's OK, bdf4683): `Kotoba3DS-swap.3gx`, way 1 above, for Ultra Moon only; it and default.3gx differ in the two
+  bytes of the header's flags. New log lines: the kind of memory the plugin has, `swap: out` and `swap: back` with the
+  time away. If HOME still stops the HOME Menu: no `swap: out` line for that session means Luma asked too late.
+- Ultra Moon's boot line on the owner's card: APPMEMALLOC 81920 KB, SYSTEM 25884 KB used, as Dragon Quest XI's.
+- To choose after the trial: the swap version only in extended-memory games' folders, or for every game on an Old 3DS (then
+  the sockets' buffer, 128 KB of private memory, would have to come from outside the plugin's block; not looked into).
