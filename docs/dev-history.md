@@ -797,3 +797,8 @@ were milder than said.
   ~12.7 MB in the 64 MB mode (32028 KB used). That is the same cause as the web browser freeze already known.
   To confirm: the same game with the loader off, and whether the HOME Menu stops when HOME is pressed, when the game is
   closed, or by itself. Options are for the owner once confirmed, since the block's size and place are Luma's.
+- Later the same day (owner): the tester's copy is a physical cartridge bought in Japan. The game's RomFS and its
+  save are on the cartridge, and the extra code page means the update's code is running, so the update is on the SD
+  card. Suspects left: the update or DLC on the SD card (the likeliest; delete both with FBI, start the cartridge, and
+  if it starts, download them again), or a bad read from the cartridge or its save (clean the contacts; back up the
+  save with Checkpoint first, which also shows whether it still reads).

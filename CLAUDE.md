@@ -239,7 +239,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   options (owner to choose) in `docs/dev-history.md`, 2026-12-18.
 - Tester, 大逆転裁判 (000400000014AD00) stops at every start with 1.3.0 (2026-12-18, ErrDisp 0xD900458B: FS hash check
   failed): not ours. It doesn't start with Luma's plugin loader off either, and it started before Kotoba3DS was
-  installed. Likely their update (1.1.0: one code page more than the owner's copy) or DLC, the save, or the SD card.
+  installed. A Japanese cartridge (owner, 2026-12-21): the game and its save are on the cart, so on the SD card only
+  the update (1.1.0 likely: one code page more than the owner's copy) and DLC. Next: delete those two, start the cart.
   Waiting on their checks (`docs/dev-history.md`, 2026-12-21). Separate from the loader stop above.
 - Open, likely ours (the same tester, Old 3DS family, 2026-12-18): every session of an 80 MB-mode game (0004000000199200,
   a Dragon Quest) ended with a HOME Menu ErrDisp 0xD8C3FBF3 (out of memory) and no "exit:" line. In that mode the SYSTEM
