@@ -827,3 +827,22 @@ were milder than said.
   source (its host is blocked here). A known cause that fits: later 3DS cartridges are thought to use flash memory that
   loses data when unused for long (Hackaday, 2025-12-18; GBAtemp thread 628539, whose modified GodMode9 refreshes such
   cartridges: its author's count was 72 fixed, 35 improved, 34 not).
+
+## 2026-12-21: Dragon Quest XI and the HOME Menu's 0xD8C3FBF3 (Old 3DS family), what is known
+
+- 0004000000199200 is Dragon Quest XI (the title ID GameBrew's page on its English patch gives). 5 sessions on 2026-12-18
+  with the 1.3.0 test build, 5 errors: 2 min after the console's restart for the game in the first, 23-39 s in the
+  others. (An Old 3DS restarts to change to the 80 MB mode, so that time starts about when the game does.)
+- The game and the plugin work: "start:" every time; in the first session both screens read in 3.1 s and a lookup of 8 moves.
+  The other four end at the "start:" line. No "exit:" line in any, so the HOME Menu stopped before the game was closed.
+  Not in the log: whether HOME was pressed.
+- Memory at the start: SYSTEM 25884 KB used of 28 MB (128 - 80 - 20 for BASE; not checked against 3dbrew, whose page
+  didn't load), the plugin's 5120 KB included: 2788 KB free, 7908 KB without it. In the 64 MB mode 13028 KB.
+  Luma 78d2a27 (memoryblock.c) takes the block from SYSTEM on an Old 3DS whatever the mode. `SwapNotNeeded` (2026-12-17)
+  keeps it there while the HOME Menu is open; before that Luma tried to free it, which didn't work with private memory.
+- The same error without this plugin: Luma issue 1218 (o2DS, Luma 9.1, Smash Bros., on going to the HOME Menu) and GBAtemp
+  threads 542910 (leaving Pokémon Ultra Moon), 529441 and 569218 (on pressing HOME, plugin loader disabled too).
+  Same process, same code, address 0x00230c80 / 0x002310ec on other regions' menus. Mostly extended-memory games. So
+  the HOME Menu is short of memory there already; how much of this is ours only the loader-off test can say.
+- The code's description (1011) is out of memory, its summary (6) is not: the reading fits but isn't proven.
+- To reproduce here: any extended-memory game on the owner's Old 3DS XL.
