@@ -33,6 +33,7 @@
 #include "core/menu_view.hpp"
 #include "core/net.hpp"
 #include "core/search.hpp"
+#include "core/swap_version.hpp"
 #include "core/textbox.hpp"
 #include "core/textlines.hpp"
 #include "screen_ui.hpp"
@@ -2191,7 +2192,14 @@ static void ReadAndLookUp(int mode) {
 // ---------------------------------------------------------------------------
 // kt::netStart, with what the heap looked like in the log: "not enough memory for networking"
 // after a long session came from a heap with room left but none of it in one piece.
+static bool PluginMemoryIsPrivate();
 static bool NetStart(std::string &error) {
+    if (!PluginMemoryIsPrivate() && *(vu32 *)0x1FF80040 > 0x4000000) {  // the swap version (core/swap_version.hpp)
+        error = "this game uses extra memory, and networking doesn't work in such games on this console.\n"
+                "Do this in another game: your saved words are kept.";
+        LogOcr("net: not started: the swap version");
+        return false;
+    }
     u32 freeKB = HeapFree() / 1024, largestKB = LargestFreeKB();
     bool ok = kt::netStart(error);
     if (ok)
@@ -2799,9 +2807,135 @@ static bool OnMenuOpening() {  // CTRPF's menu key (Select) opens the plugin's o
     return false;
 }
 
+// ---------------------------------------------------------------------------
+// Extended-memory games on an Old 3DS: the plugin's swap version (core/swap_version.hpp says why)
+//
+// The normal version copies itself, with two flags changed, into the game's folder, and the console restarts: Luma
+// takes the copy from then on. The copy keeps itself up to date with default.3gx (an update is used from the next
+// start). A game with another plugin in its folder never gets here: Luma loads that one instead of ours.
+// ---------------------------------------------------------------------------
+static const char *kNormalPlugin = "/luma/plugins/default.3gx";
+
+static bool PluginMemoryIsPrivate() {
+    MemInfo mem;
+    PageInfo page;
+    return R_FAILED(svcQueryMemory(&mem, &page, 0x07000000)) || mem.state == MEMSTATE_PRIVATE;  // where Luma maps it
+}
+
+// Calls fn(chunk, bytes) over what the swap version's file has to hold, in order. False when default.3gx isn't
+// Kotoba3DS's normal version or can't be read, or when fn returned false.
+template <typename Fn>
+static bool ForEachSwapChunk(Fn fn) {
+    constexpr u32 kChunk = 32 * 1024;
+    File f;
+    if (File::Open(f, kNormalPlugin, File::READ) != File::SUCCESS) return false;
+    u8 *buf = (u8 *)malloc(kChunk);
+    const u64 size = f.GetSize();
+    bool ok = buf && size > 0 && size <= 5 * 1024 * 1024;  // no bigger than the plugin's own memory
+    for (u64 at = 0; ok && at < size;) {
+        const u32 n = (u32)std::min<u64>(kChunk, size - at);
+        ok = f.Read(buf, n) == File::SUCCESS && (at > 0 || kt::swapver::makeSwapVersion(buf, n)) && fn(buf, n);
+        at += n;
+    }
+    free(buf);
+    f.Close();
+    return ok;
+}
+
+static bool IsSwapVersion(const std::string &path) {  // whole, and of the same build as default.3gx
+    File copy;
+    if (File::Open(copy, path, File::READ) != File::SUCCESS) return false;
+    u8 *buf = (u8 *)malloc(32 * 1024);
+    u64 total = 0;
+    const bool same = buf && ForEachSwapChunk([&](const u8 *chunk, u32 n) {
+        total += n;
+        return total <= copy.GetSize() && copy.Read(buf, n) == File::SUCCESS && memcmp(buf, chunk, n) == 0;
+    }) && total == copy.GetSize();
+    free(buf);
+    copy.Close();
+    return same;
+}
+
+static bool WriteSwapVersion(const std::string &path) {
+    const std::string part = path + ".part";  // not .3gx: Luma never loads it
+    File f;
+    if (File::Open(f, part, File::WRITE | File::CREATE | File::TRUNCATE | File::SYNC) != File::SUCCESS) return false;
+    const bool written = ForEachSwapChunk([&](const u8 *chunk, u32 n) { return f.Write(chunk, n) == File::SUCCESS; });
+    f.Close();
+    if (!written || !IsSwapVersion(part)) {  // read back: Luma runs whatever is in it
+        File::Remove(part);
+        return false;
+    }
+    return ReplaceFile(part, path);
+}
+
+enum class SwapNews { kNone, kSetUp, kFailed };
+static SwapNews g_swapNews = SwapNews::kNone;  // to tell the player once the game is on screen
+
+static void SetUpSwapVersion() {
+    using kt::swapver::Action;
+    const Action action = kt::swapver::whatToDo(System::IsNew3DS(), *(vu32 *)0x1FF80040, PluginMemoryIsPrivate());
+    if (action == Action::kNothing) return;
+    const std::string dir = "/luma/plugins/" + TitleIdHex(), path = dir + "/Kotoba3DS-swap.3gx";
+    const u64 t0 = osGetTime();
+    const bool there = File::Exists(path) == 1, good = there && IsSwapVersion(path);
+    const char *did = "up to date";
+    if (action == Action::kRefresh) {
+        if (!there) return;  // loaded some other way: nothing of ours to keep up
+        // default.3gx gone or not ours: the copy stays as it is
+        if (!good) did = WriteSwapVersion(path) ? "updated, used from the next start" : "not updated";
+    } else if (good) {  // the copy is there and Luma took default.3gx all the same: a restart wouldn't help
+        did = "there, but Luma didn't load it";
+        g_swapNews = SwapNews::kFailed;
+    } else {
+        Directory::Create(dir);
+        const bool ok = WriteSwapVersion(path);
+        did = ok ? "made, the console has to restart" : "couldn't be made";
+        g_swapNews = ok ? SwapNews::kSetUp : SwapNews::kFailed;
+    }
+    LogOcr(Utils::Format("swap version: %s (%lu ms)", did, (unsigned long)(osGetTime() - t0)));
+}
+
+static void TellSwapNews() {
+    Process::Pause();
+    kt::MenuView m(Text());
+    m.setTitle("Kotoba3DS");
+    const bool restart = g_swapNews == SwapNews::kSetUp;
+    if (restart) {
+        m.setMessage("Kotoba3DS has set itself up for this game, so that the HOME Menu can open while you play.\n\n"
+                     "The console has to restart now. This happens only once for this game.");
+        m.setButtons({" Restart"});
+    } else {
+        m.setMessage("This game uses extra memory, and Kotoba3DS couldn't set itself up for it (is the SD card full?).\n\n"
+                     "Don't press HOME in this game: the console would stop with an error. Save, then hold the POWER "
+                     "button to turn it off.");
+        m.setButtons({" Close"});
+    }
+    MenuEvent ev;
+    do ev = MenuInput(m, Key::A);
+    while (ev.type != MenuEvent::kButton && !(ev.key & (Key::A | Key::B)));
+    const bool lid = SleepRequested();  // the lid closed it, not the player: shown again when it opens
+    if (!lid) g_swapNews = SwapNews::kNone;
+    if (restart && !lid) {
+        LogOcr("swap version: restarting the console");
+        Sleep(Milliseconds(300));  // the log line reaches the card
+        svcKernelSetState(7);      // restart, as Luma itself does it
+        Sleep(Seconds(3));
+        LogOcr("swap version: still running after the restart");
+        Notice("Kotoba3DS", "The console didn't restart. Hold the POWER button to turn it off, then turn it on again.\n\n"
+                            "Don't press HOME before that: the console would stop with an error.");
+    }
+    WaitForRelease();
+    ResumeGame();
+}
+
 static void Watcher(void) {
     if (SleepRequested()) return;  // the console is going to sleep: not now
     StartScreenshotThread(true);  // one put off by a lid close
+    if (g_swapNews != SwapNews::kNone) {
+        TellSwapNews();
+        return;
+    }
     if (g_openMenu) {
         g_openMenu = false;
         Process::Pause();
@@ -2845,12 +2979,7 @@ static void LogBootMemory() {
                          TitleIdHex().c_str(), (unsigned long)(appMemAlloc / 1024), (long)(commitMax / 1024),
                          (long)(commitNow / 1024), (long)(appRegion / 1024), (long)(appUsed / 1024),
                          (long)(sysUsed / 1024), (long)(baseUsed / 1024), (unsigned long)(__ctru_heap_size / 1024)));
-    MemInfo mem;
-    PageInfo page;
-    if (R_SUCCEEDED(svcQueryMemory(&mem, &page, 0x07000000)))  // where Luma maps the plugin
-        LogOcr(Utils::Format("boot: the plugin's memory is %s (state %lu)",
-                             mem.state == MEMSTATE_PRIVATE ? "private" : "not private: no networking, Luma can swap it",
-                             (unsigned long)mem.state));
+    if (!PluginMemoryIsPrivate()) LogOcr("boot: the plugin's memory is shared: Luma can swap it, no networking");
 }
 
 // ---------------------------------------------------------------------------
@@ -3091,7 +3220,7 @@ static void LogExit(u64 since) {
     if (n > 0 && n < (int)sizeof(line)) WriteLog(line, (size_t)n);
 }
 
-// "swap:" in the log, for the swap version (Kotoba3DS-swap.3gx, extended-memory games on an Old 3DS): when Luma asked
+// "swap:" in the log, for the swap version (core/swap_version.hpp, extended-memory games on an Old 3DS): when Luma asked
 // for the plugin's memory and when it was back. A HOME Menu crash with no "swap: out" line before it: Luma asked too
 // late. (Like LogExit: nothing allocated, small enough for CTRPF's 4 KB stack.)
 static u64 g_swapOutAt = 0;
@@ -3125,7 +3254,7 @@ static void OnGameExit() {
 
 // What CTRPF's background thread reports (Process::Event; its numbers, read from the pinned build's code: 0 the
 // game exits, 1-4 sleep / HOME Menu in and out, 5 before the plugin's memory is swapped out, 6 once it is back).
-// 5 and 6 only come on an Old 3DS, with the swap version (plugin/Makefile) or a Luma that swaps the plugin out all
+// 5 and 6 only come on an Old 3DS, with the swap version (core/swap_version.hpp) or a Luma that swaps the plugin out all
 // the same: Kotoba3DS.plgInfo asks it not to (SwapNotNeeded). This replaces OnProcessExit(), which this CTRPF never calls.
 static void OnProcessEvent(Process::Event event) {
     switch ((int)event) {
@@ -3170,6 +3299,7 @@ int main(void) {
     LoadSettings();
     LogOcr(Utils::Format("start: game %s, plugin heap %lu KB, heap free %lu KB", TitleIdHex().c_str(),
                          (unsigned long)(__ctru_heap_size / 1024), (unsigned long)(HeapFree() / 1024)));
+    SetUpSwapVersion();
     {   // CTRPF's own screenshot hotkey stays off: the plugin makes its screenshots itself
         bool *enabled = nullptr;
         u32 *hotkey = nullptr;

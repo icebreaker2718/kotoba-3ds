@@ -22,6 +22,7 @@ tests/ocr_cli_arm
 tests/arm_build/
 tests/test_ui
 tests/test_memshare
+tests/test_swapver
 tests/test_memhooks_arm
 tests/test_display
 tests/bench_entry

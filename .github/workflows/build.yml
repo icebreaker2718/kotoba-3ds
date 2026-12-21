@@ -61,14 +61,6 @@ jobs:
             echo "::error title=plugin flags::SwapNotNeeded / UsePrivateMemory aren't set in Kotoba3DS.3gx (see Kotoba3DS.plgInfo)"
             exit 1
           fi
-          # The swap version (alpha's trial for extended-memory games on an Old 3DS): the same format, both flags off
-          magic=$(head -c 8 plugin/Kotoba3DS-swap.3gx)
-          flags=$(od -A n -t u4 -j 48 -N 4 plugin/Kotoba3DS-swap.3gx | tr -d ' ')
-          printf 'swap version: %s, flags 0x%x\n' "$magic" "$flags"
-          if [ "$magic" != '3GX$0002' ] || [ $(( flags & 0x180 )) -ne 0 ]; then
-            echo "::error title=swap version::Kotoba3DS-swap.3gx has the wrong format or flags (see plugin/Makefile)"
-            exit 1
-          fi
           # framework_fixes.cpp only works while CTRPF calls the functions it stands in for: unused, the linker drops
           # them without a word and games (Ocarina of Time 3D) crash at start again
           "$DEVKITPRO/devkitARM/bin/arm-none-eabi-nm" plugin/Kotoba3DS.elf > elf-syms.txt
@@ -112,11 +104,6 @@ jobs:
         with:
           name: Kotoba3DS-plugin
           path: plugin/Kotoba3DS.3gx
-      - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/alpha'
-        with:
-          name: Kotoba3DS-plugin-swap
-          path: plugin/Kotoba3DS-swap.3gx
 
   dictionary:
     runs-on: ubuntu-latest
@@ -373,10 +360,6 @@ jobs:
         with:
           name: Kotoba3DS-plugin
           path: out
-      - uses: actions/download-artifact@v4
-        with:
-          name: Kotoba3DS-plugin-swap
-          path: out
       - name: Publish the plugin on the "alpha-dev" pre-release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -385,7 +368,7 @@ jobs:
         run: |
           NOTES="NOT FOR TESTERS OR PLAYERS. This is the developer's experimental alpha build ($GITHUB_SHA, $(date -u +%Y-%m-%d)), published only so it can be copied onto the developer's own SD card, before its tests have finished. It may crash, run slowly or need files that aren't in any release. For trying new features use the \"Kotoba3DS test build\" pre-release; for normal use, the latest release."
           if ! gh release view alpha-dev >/dev/null 2>&1; then
-            gh release create alpha-dev out/Kotoba3DS.3gx out/Kotoba3DS-swap.3gx --target "$GITHUB_SHA" --prerelease --latest=false --title "$TITLE" --notes "$NOTES"
+            gh release create alpha-dev out/Kotoba3DS.3gx --target "$GITHUB_SHA" --prerelease --latest=false --title "$TITLE" --notes "$NOTES"
             exit 0
           fi
           # an older push whose build ends after a newer one's must not replace it
@@ -395,7 +378,7 @@ jobs:
           fi
           # in place: the dictionaries on the release stay
           gh api -X PATCH "repos/$GH_REPO/git/refs/tags/alpha-dev" -f sha="$GITHUB_SHA" -F force=true >/dev/null
-          gh release upload alpha-dev out/Kotoba3DS.3gx out/Kotoba3DS-swap.3gx --clobber
+          gh release upload alpha-dev out/Kotoba3DS.3gx --clobber
           gh release edit alpha-dev --target "$GITHUB_SHA" --prerelease --latest=false --title "$TITLE" --notes "$NOTES"
 
   alpha-dictionaries:

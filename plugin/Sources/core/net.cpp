@@ -107,7 +107,7 @@ bool netStart(std::string &error) {
         if ((u32)r == 0xE0A01BF5)  // kernel: invalid address -> plugin memory isn't PRIVATE
             snprintf(msg, sizeof(msg),
                      "networking needs Luma3DS v13.2 or newer (socInit %08lX).\n"
-                     "With the plugin's swap version: use another game.", (unsigned long)r);
+                     "Update Luma, then try again.", (unsigned long)r);
         else
             snprintf(msg, sizeof(msg), "network unavailable in this game (socInit %08lX)", (unsigned long)r);
         error = msg;
