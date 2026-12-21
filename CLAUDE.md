@@ -244,11 +244,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
   verify fails on the cartridge too (Content0, the game itself), with neither Luma nor the plugin running. Nothing to do
   here; left for the tester: clean the contacts, another console, a cartridge refresh tool (`docs/dev-history.md`, 2026-12-21).
   The panic address is the same as the loader stop above, the error code is not: a separate problem.
-- Open (the same tester, Old 3DS family, 2026-12-18): all 5 sessions of Dragon Quest XI (0004000000199200, extended
-  memory: the 80 MB mode) ended with a HOME Menu ErrDisp 0xD8C3FBF3 (description: out of memory), no "exit:" line. The same
-  error is reported without us since at least Luma 9.1 (Smash Bros., Pokémon Ultra Moon), so the plugin may cause it or
-  only make it far likelier: it keeps 5 MiB of a 28 MB SYSTEM region, ~2.7 MB left free. Next: the same game with the
-  loader off, and what the player did when it came (`docs/dev-history.md`, 2026-12-21); then options for the owner.
+- Open, Old 3DS, extended-memory games (the 80 MB mode): **pressing HOME stops the HOME Menu** (ErrDisp 0xD8C3FBF3, description:
+  out of memory) and the console must restart. Dragon Quest XI for a tester (5 of 5 sessions, 2026-12-18), Pokémon Ultra Moon
+  at once on the owner's Old 3DS XL (2026-12-21). ~2.7 MB of the SYSTEM region is left with the plugin's 5 MiB in it; the
+  HOME Menu may want 6 MB back. The same error is reported without us too. Next: Ultra Moon with the loader off on the
+  owner's console, then a trial build with shared memory and Luma's swap (owner to OK; `docs/dev-history.md`, 2026-12-21).
 - Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
   error -115)" (2026-12-17): newlib's 115 is ENETDOWN, so likely no Wi-Fi connection in that game; it worked in Mario &
   Luigi RPG 3 DX a minute later. Not looked into; the message should at least say it.

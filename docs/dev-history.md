@@ -846,3 +846,19 @@ were milder than said.
   the HOME Menu is short of memory there already; how much of this is ours only the loader-off test can say.
 - The code's description (1011) is out of memory, its summary (6) is not: the reading fits but isn't proven.
 - To reproduce here: any extended-memory game on the owner's Old 3DS XL.
+- Reproduced (owner, Old 3DS XL, 2026-12-21): Pokémon Ultra Moon, HOME pressed: the same error at once (process "menu",
+  0004003000008f02, 0x00230e00, 0xD8C3FBF3), before the HOME Menu shows. The tester's also came on going to the HOME Menu.
+  Not done yet: the same with the loader off.
+- A guess at how much it wants: SYSTEM use at a game's start is 32028 KB in the 64 MB mode and 25884 KB in the 80 MB mode, in
+  every boot line: exactly 6144 KB apart. If that is memory the HOME Menu gives up in the 80 MB mode and takes back on HOME,
+  it needs 6144 KB: 2788 KB free with the plugin (fails), 7908 KB without (works), 5860 KB with Luma's 2 MiB block (fails
+  too, by 284 KB). So a smaller plugin wouldn't do; the whole block has to go while the HOME Menu is open.
+- Ways, none built (Luma 78d2a27's source):
+  1. Shared memory + Luma's swap (`UsePrivateMemory: false`, `SwapNotNeeded: false`): 5 MB to the SD card at each HOME press
+     and back. No sockets then (known words from the PC, Make Anki cards) unless their buffer comes from elsewhere. Could be
+     a second plugin file, only in `luma/plugins/<title ID>/` of these games (Luma takes that before default.3gx), so
+     every other game stays as tested. Risk: Luma swaps when the game gets APT's answer (command 3) in ReceiveParameter; if
+     the HOME Menu takes its memory before that, it is too late. Only a console can say.
+  2. A warning when such a game starts on an Old 3DS (save first, don't press HOME): easy, fixes nothing.
+  3. README: turn the loader off for these games. Luma has no list of games to skip: a folder for the game without a
+     plugin in it falls back to default.3gx.
