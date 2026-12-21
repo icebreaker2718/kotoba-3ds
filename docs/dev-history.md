@@ -870,3 +870,16 @@ were milder than said.
 - Ultra Moon's boot line on the owner's card: APPMEMALLOC 81920 KB, SYSTEM 25884 KB used, as Dragon Quest XI's.
 - To choose after the trial: the swap version only in extended-memory games' folders, or for every game on an Old 3DS (then
   the sockets' buffer, 128 KB of private memory, would have to come from outside the plugin's block; not looked into).
+- The trial on the owner's Old 3DS XL (bdf4683, Ultra Moon, 2026-12-21): HOME opens, the game goes on afterwards and the plugin
+  with it, repeated without trouble. In ocr_log.txt: 3 `swap: out`, 2 `swap: back` (away 24.5 s and 8.0 s, the visits
+  included), the plugin used after each return, free memory the same before and after (573-574 KB). So Luma asks in time.
+  How long the writing and reading of the 5 MB takes isn't in the log.
+- As expected in shared memory: 6224 KB committed at the start instead of 11344 KB, so the plugin isn't counted in the game's
+  memory, and the memory fix leaves the game as it is.
+- Closing the game from HOME: "A console reboot is needed to close extended memory games", 0xD86007F3 (kernel, out of
+  memory), B restarts, all well after. From Luma's source (memoryblock.c, plgloader.c): it brings the plugin back first
+  when the game is woken up to end, the 5 MB aren't there any more because the HOME Menu has them, and it restarts the
+  console, a case its authors planned for. An Old 3DS changes memory mode by restarting anyway. Not tried: a game that
+  saves something while it is being closed, which this restart may cut off.
+- One session ended with an "exit:" line and no swap before it, and the game was started again within seconds: likely a
+  soft reset; to ask the owner.
