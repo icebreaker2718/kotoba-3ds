@@ -755,3 +755,45 @@ were milder than said.
   first (our "exit:" line), then joins the main thread for up to 1 s and replies. So a box or lookup left open on the
   main thread can't hold the exit up, and a missing line means the event never came. Boxes open at the close: in good
   closes too, so not the trigger.
+
+## 2026-12-21: 大逆転裁判 stops at start for a tester (1.3.0 test build); the HOME Menu out of memory after an 80 MB game
+
+- The tester's zip: errdisp.txt, ocr_log.txt, a photo of the ErrDisp, an arm11 crash dump of 12-13 and their
+  default.3gx (byte-identical to the test-build release's Kotoba3DS.3gx). Their console: Old 3DS family (64 MB app
+  region, the plugin's block in the SYSTEM region, one game in the 80 MB mode), likely a Japanese 3DS LL.
+- 大逆転裁判 (000400000014AD00, process "GO"): ErrDisp "generic" 0xD900458B at 0x003d2160 at every start. 0xD900458B =
+  FS (module 17), description 395: "RomFS/savedata hash-check failed" (3dbrew). So one of the game's files, its update's
+  or DLC's, or its save does not match its hashes, and the game stops itself on that result (the address is in its code).
+- ocr_log.txt: 9 boot lines for this game (not 11), one for each of the 9 "GO" ErrDisps, in the same order. The
+  memory fix works as on ours ("gave the game back 5120 KB", "process info 1"), and there is never a "start:" line.
+  大逆転裁判2 (00040000001AE200) started and read in between, and so did seven other games.
+- Their copy: 10352 KB committed at boot vs 10348 KB on the owner's Old 3DS XL (app region used 5232 vs 5228 KB), so
+  one more 4 KB page of code. The game has a free update, ver. 1.1.0, which its paid DLC (ランドストマガジン 第1-8号)
+  needs. The tester says they may have the update or DLC. So it is likely a different version. Which one the owner has
+  is not checked.
+- The tester's answers: (1) it still doesn't start with Luma's plugin loader off (Rosalina menu); (2) no mod, though
+  they may have the update or DLC; (3) it started before Kotoba3DS was installed (Luma was already there).
+- Conclusion: the plugin's code is not the cause. With the loader off no 3gx is loaded, and nothing of the plugin's
+  survives a restart. The plugin writes only under `/3ds/kotoba3ds/` (checked: every path in plugin/Sources goes
+  through `kRootDir` and its neighbours on CTRPF's SD archive; no save, extdata or other archive). The SD zip holds only
+  `luma/plugins/default.3gx` and `3ds/kotoba3ds/`. What changed since the game last started is on their card: most
+  likely damaged update, DLC or save data, or the SD card itself. One possible way a file got damaged: the forced
+  restarts on that console before this, while files were being written (Ocarina of Time 3D's 0xE0A01839, 5 times on
+  12-13 and 12-17, with builds from before the core-1 fix). Nothing shows that it happened.
+- Asked of the tester: a fresh ocr_log.txt after a start with the loader off (no new boot line proves the loader was
+  off); cartridge or download; what FBI lists for 0004000E0014AD00 (update) and 0004008C0014AD00 (DLC); back up the
+  save with Checkpoint, then delete the update (and DLC) and start the game without them, then download them again
+  (redownloads still work); check the SD card on a PC. No debug build is needed for this one.
+- The same zip also shows the core-1 fix working on the tester's console: Ocarina of Time 3D (JPN) stopped with 0xE0A01839
+  5 times on the older builds, and with 1.3.0 it starts and closes normally (an "exit:" line, 12-18 18:45). The 12-13
+  crash dump (process "vs1", 0004000000078B00, prefetch abort) is from before that; the same game starts and reads now.
+- New, likely ours: the 5 HOME Menu ErrDisps (process "menu", 0004003000008202, 0x00230e34, 0xD8C3FBF3 = module
+  Application, description 1011 = out of memory) each match a session of 0004000000199200, a Dragon Quest game
+  (its title screen read 冒険をする / ふっかつのじゅもん / プレゼントコード入力) that runs in the 80 MB mode
+  (APPMEMALLOC 81920 KB): its 5 sessions and the 5 errors, paired in order. None of those sessions has an "exit:"
+  line. So these errors are not connected to 大逆転裁判. The game itself starts and reads.
+  On an Old 3DS the plugin's 5 MiB comes out of the SYSTEM region and stays there (SwapNotNeeded). In the 80 MB mode
+  that region is 28 MB (44 MB in the 64 MB mode). The boot lines say 25884 KB used there, so ~2.7 MB was free, against
+  ~12.7 MB in the 64 MB mode (32028 KB used). That is the same cause as the web browser freeze already known.
+  To confirm: the same game with the loader off, and whether the HOME Menu stops when HOME is pressed, when the game is
+  closed, or by itself. Options are for the owner once confirmed, since the block's size and place are Luma's.
