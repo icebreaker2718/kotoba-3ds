@@ -2845,6 +2845,12 @@ static void LogBootMemory() {
                          TitleIdHex().c_str(), (unsigned long)(appMemAlloc / 1024), (long)(commitMax / 1024),
                          (long)(commitNow / 1024), (long)(appRegion / 1024), (long)(appUsed / 1024),
                          (long)(sysUsed / 1024), (long)(baseUsed / 1024), (unsigned long)(__ctru_heap_size / 1024)));
+    MemInfo mem;
+    PageInfo page;
+    if (R_SUCCEEDED(svcQueryMemory(&mem, &page, 0x07000000)))  // where Luma maps the plugin
+        LogOcr(Utils::Format("boot: the plugin's memory is %s (state %lu)",
+                             mem.state == MEMSTATE_PRIVATE ? "private" : "not private: no networking, Luma can swap it",
+                             (unsigned long)mem.state));
 }
 
 // ---------------------------------------------------------------------------
@@ -3085,6 +3091,24 @@ static void LogExit(u64 since) {
     if (n > 0 && n < (int)sizeof(line)) WriteLog(line, (size_t)n);
 }
 
+// "swap:" in the log, for the swap version (Kotoba3DS-swap.3gx, extended-memory games on an Old 3DS): when Luma asked
+// for the plugin's memory and when it was back. A HOME Menu crash with no "swap: out" line before it: Luma asked too
+// late. (Like LogExit: nothing allocated, small enough for CTRPF's 4 KB stack.)
+static u64 g_swapOutAt = 0;
+static void LogSwap(bool out) {
+    const u64 now = osGetTime();
+    const u32 s = (u32)(now / 1000 % 86400);
+    char line[96];
+    int n = snprintf(line, sizeof(line), "swap: %s at %02lu:%02lu:%02lu", out ? "out" : "back",
+                     (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60), (unsigned long)(s % 60));
+    if (out) g_swapOutAt = now;
+    else n += snprintf(line + n, sizeof(line) - n, ", away %lu ms", (unsigned long)(now - g_swapOutAt));
+    if (n > 0 && n + 1 < (int)sizeof(line)) {
+        line[n++] = '\n';
+        WriteLog(line, (size_t)n);
+    }
+}
+
 static void OnGameExit() {
     const u64 t0 = osGetTime();
     WaitForScreenshotWriter();
@@ -3101,17 +3125,21 @@ static void OnGameExit() {
 
 // What CTRPF's background thread reports (Process::Event; its numbers, read from the pinned build's code: 0 the
 // game exits, 1-4 sleep / HOME Menu in and out, 5 before the plugin's memory is swapped out, 6 once it is back).
-// 5 and 6 only come on an Old 3DS whose Luma swaps the plugin out all the same: Kotoba3DS.plgInfo asks it not to
-// (SwapNotNeeded). This replaces OnProcessExit(), which this CTRPF never calls.
+// 5 and 6 only come on an Old 3DS, with the swap version (plugin/Makefile) or a Luma that swaps the plugin out all
+// the same: Kotoba3DS.plgInfo asks it not to (SwapNotNeeded). This replaces OnProcessExit(), which this CTRPF never calls.
 static void OnProcessEvent(Process::Event event) {
     switch ((int)event) {
         case 0: OnGameExit(); break;
         case 5:
             // the game may be closed from the HOME Menu, and the plugin isn't told then: the picture first
+            LogSwap(true);
             WaitForScreenshotWriter();
             WriteMemSites(false);
             break;
-        case 6: WriteMemSites(true); break;
+        case 6:
+            WriteMemSites(true);
+            LogSwap(false);
+            break;
         default: break;
     }
 }

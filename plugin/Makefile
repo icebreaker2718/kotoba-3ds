@@ -75,7 +75,7 @@ $(BUILD):
 #---------------------------------------------------------------------------------
 clean:
 	@echo clean ... 
-	@rm -fr $(BUILD) $(OUTPUT).3gx $(OUTPUT).elf
+	@rm -fr $(BUILD) $(OUTPUT).3gx $(OUTPUT)-swap.3gx $(OUTPUT).elf
 
 re: clean all
 
@@ -88,7 +88,18 @@ DEPENDS	:=	$(OFILES:.o=.d)
 #---------------------------------------------------------------------------------
 # main targets
 #---------------------------------------------------------------------------------
+.PHONY: both
+both: $(OUTPUT).3gx $(OUTPUT)-swap.3gx
+
 $(OUTPUT).3gx : $(OFILES)
+
+# Trial (docs/dev-history.md, 2026-12-21): the same program for extended-memory games on an Old 3DS. In shared memory,
+# so that Luma can move the plugin to the SD card while the HOME Menu is open. No networking (it needs private memory).
+$(OUTPUT)-swap.3gx : $(OUTPUT).elf $(TOPDIR)/$(PLGINFO)
+	@echo creating $(notdir $@)
+	@sed -e 's/^UsePrivateMemory: true/UsePrivateMemory: false/' -e 's/^SwapNotNeeded: true/SwapNotNeeded: false/' \
+		$(TOPDIR)/$(PLGINFO) > swap.plgInfo
+	@3gxtool -s $(OUTPUT).elf swap.plgInfo $@
 
 #---------------------------------------------------------------------------------
 # you need a rule like this for each extension you use as binary data
