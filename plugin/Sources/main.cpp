@@ -2813,6 +2813,8 @@ static bool OnMenuOpening() {  // CTRPF's menu key (Select) opens the plugin's o
 // The normal version copies itself, with two flags changed, into the game's folder, and the console restarts: Luma
 // takes the copy from then on. The copy keeps itself up to date with default.3gx (an update is used from the next
 // start). A game with another plugin in its folder never gets here: Luma loads that one instead of ours.
+// Installed for that one game only (the README's other way: Kotoba3DS.3gx in the game's folder), that file itself is
+// changed instead: Luma loads one file from the folder, whichever comes first.
 // ---------------------------------------------------------------------------
 static const char *kNormalPlugin = "/luma/plugins/default.3gx";
 
@@ -2822,13 +2824,13 @@ static bool PluginMemoryIsPrivate() {
     return R_FAILED(svcQueryMemory(&mem, &page, 0x07000000)) || mem.state == MEMSTATE_PRIVATE;  // where Luma maps it
 }
 
-// Calls fn(chunk, bytes) over what the swap version's file has to hold, in order. False when default.3gx isn't
-// Kotoba3DS's normal version or can't be read, or when fn returned false.
+// Calls fn(chunk, bytes) over what the swap version of the plugin file `normal` holds, in order. False when that
+// isn't Kotoba3DS's normal version or can't be read, or when fn returned false.
 template <typename Fn>
-static bool ForEachSwapChunk(Fn fn) {
+static bool ForEachSwapChunk(const std::string &normal, Fn fn) {
     constexpr u32 kChunk = 32 * 1024;
     File f;
-    if (File::Open(f, kNormalPlugin, File::READ) != File::SUCCESS) return false;
+    if (File::Open(f, normal, File::READ) != File::SUCCESS) return false;
     u8 *buf = (u8 *)malloc(kChunk);
     const u64 size = f.GetSize();
     bool ok = buf && size > 0 && size <= 5 * 1024 * 1024;  // no bigger than the plugin's own memory
@@ -2842,12 +2844,12 @@ static bool ForEachSwapChunk(Fn fn) {
     return ok;
 }
 
-static bool IsSwapVersion(const std::string &path) {  // whole, and of the same build as default.3gx
+static bool IsSwapVersion(const std::string &path, const std::string &normal) {  // whole, and of the same build
     File copy;
     if (File::Open(copy, path, File::READ) != File::SUCCESS) return false;
     u8 *buf = (u8 *)malloc(32 * 1024);
     u64 total = 0;
-    const bool same = buf && ForEachSwapChunk([&](const u8 *chunk, u32 n) {
+    const bool same = buf && ForEachSwapChunk(normal, [&](const u8 *chunk, u32 n) {
         total += n;
         return total <= copy.GetSize() && copy.Read(buf, n) == File::SUCCESS && memcmp(buf, chunk, n) == 0;
     }) && total == copy.GetSize();
@@ -2856,13 +2858,14 @@ static bool IsSwapVersion(const std::string &path) {  // whole, and of the same 
     return same;
 }
 
-static bool WriteSwapVersion(const std::string &path) {
+static bool WriteSwapVersion(const std::string &path, const std::string &normal) {
     const std::string part = path + ".part";  // not .3gx: Luma never loads it
     File f;
     if (File::Open(f, part, File::WRITE | File::CREATE | File::TRUNCATE | File::SYNC) != File::SUCCESS) return false;
-    const bool written = ForEachSwapChunk([&](const u8 *chunk, u32 n) { return f.Write(chunk, n) == File::SUCCESS; });
+    const bool written =
+        ForEachSwapChunk(normal, [&](const u8 *chunk, u32 n) { return f.Write(chunk, n) == File::SUCCESS; });
     f.Close();
-    if (!written || !IsSwapVersion(part)) {  // read back: Luma runs whatever is in it
+    if (!written || !IsSwapVersion(part, normal)) {  // read back: Luma runs whatever is in it
         File::Remove(part);
         return false;
     }
@@ -2876,20 +2879,25 @@ static void SetUpSwapVersion() {
     using kt::swapver::Action;
     const Action action = kt::swapver::whatToDo(System::IsNew3DS(), *(vu32 *)0x1FF80040, PluginMemoryIsPrivate());
     if (action == Action::kNothing) return;
-    const std::string dir = "/luma/plugins/" + TitleIdHex(), path = dir + "/Kotoba3DS-swap.3gx";
+    const std::string dir = "/luma/plugins/" + TitleIdHex(), oneGame = dir + "/Kotoba3DS.3gx";
+    std::string path = dir + "/Kotoba3DS-swap.3gx", normal = kNormalPlugin;
+    if (File::Exists(oneGame) == 1) {
+        path = oneGame;
+        if (action == Action::kSetUp) normal = oneGame;  // turned into the swap version where it is
+    }
     const u64 t0 = osGetTime();
-    const bool there = File::Exists(path) == 1, good = there && IsSwapVersion(path);
+    const bool there = File::Exists(path) == 1, good = there && IsSwapVersion(path, normal);
     const char *did = "up to date";
     if (action == Action::kRefresh) {
         if (!there) return;  // loaded some other way: nothing of ours to keep up
         // default.3gx gone or not ours: the copy stays as it is
-        if (!good) did = WriteSwapVersion(path) ? "updated, used from the next start" : "not updated";
+        if (!good) did = WriteSwapVersion(path, normal) ? "updated, used from the next start" : "not updated";
     } else if (good) {  // the copy is there and Luma took default.3gx all the same: a restart wouldn't help
         did = "there, but Luma didn't load it";
         g_swapNews = SwapNews::kFailed;
     } else {
         Directory::Create(dir);
-        const bool ok = WriteSwapVersion(path);
+        const bool ok = WriteSwapVersion(path, normal);
         did = ok ? "made, the console has to restart" : "couldn't be made";
         g_swapNews = ok ? SwapNews::kSetUp : SwapNews::kFailed;
     }

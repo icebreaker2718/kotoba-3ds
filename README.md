@@ -201,6 +201,15 @@ the area.
 - **Speed:** reading takes about a quarter of a second on a New 3DS. An original 3DS, 3DS XL or
   2DS is a much slower console, so it takes about 2 seconds for one screen and 3 for both, or
   longer when there's a lot of text. A *Reading area* makes it quicker.
+- **Games that use extra memory, on an original 3DS, 3DS XL or 2DS:** some big games, such as
+  Dragon Quest XI and Pokémon Ultra Moon, leave very little memory for the rest of the console. The
+  first time you start one, Kotoba3DS sets itself up for it and restarts the console, once per
+  game. After that:
+  - HOME takes a little longer to open, because the plugin is moved to the SD card meanwhile.
+  - *Make Anki cards* and *Get them from my PC* don't work in these games. Use them in any other
+    game: your saved words are kept.
+  - **Save before you close the game.** Luma may say "A console reboot is needed to close extended
+    memory games": press **B**, and the console restarts.
 - **The text reader** is VOCR6 from bee-san's [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr),
   the same reader [Rubi](https://github.com/bee-san/Rubi_for_vita) uses on the PS Vita, trained
   for game dialogue. Another part of the same project, textspot8, finds where the text is on the
@@ -432,6 +441,9 @@ as long as it returns an audio file or Yomitan's JSON audio-source list:
 
 ```
 /luma/plugins/default.3gx      the plugin
+/luma/plugins/<TitleID>/Kotoba3DS-swap.3gx
+                               its copy for a game that uses extra memory (original 3DS, 3DS XL
+                               and 2DS only; delete these too if you remove the plugin)
 /3ds/kotoba3ds/dicts/          the dictionaries
 /3ds/kotoba3ds/ocr/            the files for reading text
 /3ds/kotoba3ds/mined.tsv       your saved words
@@ -457,6 +469,9 @@ screen to keep one).
   after the game starts.
 - **The game crashes or shows an error at start:** update to the latest release. If it still
   happens, turn the plugin loader off in the Rosalina menu to play, and please report the game.
+- **The console shows an error when I press HOME (original 3DS, 3DS XL or 2DS):** update to the
+  latest version. If the plugin says it couldn't set itself up for the game, free some space on the
+  SD card and start the game again.
 - **"The dictionary isn't on the SD card":** extract Kotoba3DS-SD.zip to the root of the SD card.
   The dictionary should end up at `SD:/3ds/kotoba3ds/dicts/jitendex.ktd`.
 - **"wrong format / truncated":** the dictionary file is damaged. Download the zip and extract it
@@ -476,6 +491,8 @@ screen to keep one).
   Rosalina menu).
 - **"network unavailable in this game":** some games don't let plugins use the network. Lookups
   still work; make the cards later with `mine.py` over ftpd or a card reader.
+- **"this game uses extra memory, and networking doesn't work in such games on this console":**
+  make the cards in another game. Your saved words are kept.
 - **mine.py can't connect:** ftpd must be open on the 3DS, with the PC on the same network.
 
 ## Build it yourself

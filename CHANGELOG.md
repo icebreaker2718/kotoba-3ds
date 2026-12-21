@@ -1,4 +1,17 @@
 # Changelog
+## 1.3.0 Test fix 2:
+
+Fixed the console crashing when pressing HOME on an old 3DS in games that use extra memory, such as Dragon Quest XI and Pokemon Ultra Moon. The first time you start one of these games, the plugin sets itself up and restarts the console once.
+
+In these games on an old 3DS, *Make Anki cards* and *Get them from my PC* don't work. Use them in any other game instead.
+
+## 1.3.0 Test fix 1:
+
+Fixed several issues with the plugin crashing on startup on old Nintendo 3ds models. 
+
+Fixed an issue where an error message could display when switching quickly between two games.
+
+I recommend downloading the new tools folder. keep your own config.json, imported.json, and dictionaries folder.
 
 ## 1.3.0
 
