@@ -821,3 +821,9 @@ were milder than said.
   (28FE9000@00004000): Verification failed". Content0 is the game itself. GodMode9 runs without the 3DS's system, Luma or
   any plugin, so this settles it: the cartridge's data doesn't read correctly on that console. Not known: whether the
   contacts were cleaned first, and whether it is the cartridge or the slot (another console, another cartridge).
+- Could the plugin have damaged the cartridge (owner's question)? No way to found: our code opens no cartridge, save or
+  raw storage service and writes files only under `/3ds/kotoba3ds/`; its patches to the game are in memory. In the log we
+  have, this game never got past its start with the plugin loaded, so it never ran with it. Not checked again: CTRPF's own
+  source (its host is blocked here). A known cause that fits: later 3DS cartridges are thought to use flash memory that
+  loses data when unused for long (Hackaday, 2025-12-18; GBAtemp thread 628539, whose modified GodMode9 refreshes such
+  cartridges: its author's count was 72 fixed, 35 improved, 34 not).
