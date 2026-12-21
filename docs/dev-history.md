@@ -862,3 +862,5 @@ were milder than said.
   2. A warning when such a game starts on an Old 3DS (save first, don't press HOME): easy, fixes nothing.
   3. README: turn the loader off for these games. Luma has no list of games to skip: a folder for the game without a
      plugin in it falls back to default.3gx.
+- Loader off, same console and game (owner, 2026-12-21): HOME opens, "although it takes a while for icons to load in". So the
+  plugin is the trigger. The slow icons fit the guess above: the HOME Menu gave its memory up and loads its contents again.

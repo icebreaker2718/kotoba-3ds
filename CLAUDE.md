@@ -247,8 +247,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - Open, Old 3DS, extended-memory games (the 80 MB mode): **pressing HOME stops the HOME Menu** (ErrDisp 0xD8C3FBF3, description:
   out of memory) and the console must restart. Dragon Quest XI for a tester (5 of 5 sessions, 2026-12-18), Pokémon Ultra Moon
   at once on the owner's Old 3DS XL (2026-12-21). ~2.7 MB of the SYSTEM region is left with the plugin's 5 MiB in it; the
-  HOME Menu may want 6 MB back. The same error is reported without us too. Next: Ultra Moon with the loader off on the
-  owner's console, then a trial build with shared memory and Luma's swap (owner to OK; `docs/dev-history.md`, 2026-12-21).
+  HOME Menu may want 6 MB back. Ours: with the loader off HOME opens there (owner, 2026-12-21; the icons take a while). The
+  same error is reported without us too. Next: a trial build with shared memory and Luma's swap (owner to OK;
+  `docs/dev-history.md`, 2026-12-21).
 - Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
   error -115)" (2026-12-17): newlib's 115 is ENETDOWN, so likely no Wi-Fi connection in that game; it worked in Mario &
   Luigi RPG 3 DX a minute later. Not looked into; the message should at least say it.
