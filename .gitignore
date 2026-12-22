@@ -29,3 +29,5 @@ tests/bench_entry
 *.ktd
 tests/test_switch
 tests/test_meta
+tests/test_kernels_arm
+tests/test_kernels_spot_arm

@@ -276,6 +276,9 @@ jobs:
       - name: Test the memory-call stand-ins on an ARM CPU (under qemu-arm)
         run: tests/build_memhooks_arm.sh
 
+      - name: Test the OCR's ARM11 assembly against plain C (under qemu-arm)
+        run: tests/build_kernels_arm.sh
+
       - name: Test the screenshot converter (compact upload)
         run: python tests/test_bmp.py
 
