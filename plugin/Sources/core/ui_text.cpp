@@ -13,6 +13,39 @@
 
 namespace kt {
 
+bool TextRenderer::reserveMetrics() {
+    if (!metricsTried_) {
+        metricsTried_ = true;
+        metrics_ = (Metric *)malloc(kMetrics * sizeof(Metric));
+        if (metrics_)
+            for (unsigned i = 0; i < kMetrics; i++) metrics_[i].cp = kNoCp;
+    }
+    return metrics_ != nullptr;
+}
+
+bool TextRenderer::metrics(uint32_t cp, GlyphInfo &gi) {
+    if ((!metrics_ && !reserveMetrics()) || cp >= kNoCp) return font_.metrics(cp, gi);
+    Metric &m = metrics_[(cp * 2654435761u) >> 22];  // 10 bits: kMetrics
+    if (m.cp != cp) {
+        GlyphInfo g;
+        const bool found = font_.metrics(cp, g);
+        if (found && (g.left != (int8_t)g.left || g.width != (uint8_t)g.width || g.advance != (uint8_t)g.advance)) {
+            gi = g;  // more than the system font's fields hold: not remembered
+            return true;
+        }
+        m.cp = cp;
+        m.found = found;
+        m.left = (int8_t)g.left;
+        m.width = (uint8_t)g.width;
+        m.advance = (uint8_t)g.advance;
+    }
+    if (!m.found) return false;
+    gi.left = m.left;
+    gi.width = m.width;
+    gi.advance = m.advance;
+    return true;
+}
+
 // The character drawn for cp, and (found set) its metrics when the font has it: on the console each metrics() is a
 // search of the system font's character map, so the one that found the character is the answer too.
 uint32_t TextRenderer::fallback(uint32_t cp, GlyphInfo *gi, bool *found) {
@@ -20,9 +53,9 @@ uint32_t TextRenderer::fallback(uint32_t cp, GlyphInfo *gi, bool *found) {
     GlyphInfo &g = gi ? *gi : local;
     bool ok = true;
     uint32_t to = '?';
-    if (font_.metrics(cp, g)) to = cp;
-    else if (cp == 0xFF5E && font_.metrics(0x301C, g)) to = 0x301C;  // ～ -> 〜
-    else if (cp >= 0xFF01 && cp <= 0xFF5E && font_.metrics(cp - 0xFEE0, g)) to = cp - 0xFEE0;  // full-width ASCII
+    if (metrics(cp, g)) to = cp;
+    else if (cp == 0xFF5E && metrics(0x301C, g)) to = 0x301C;  // ～ -> 〜
+    else if (cp >= 0xFF01 && cp <= 0xFF5E && metrics(cp - 0xFEE0, g)) to = cp - 0xFEE0;  // full-width ASCII
     else ok = false;  // '?': not asked yet
     if (found) *found = ok;
     return to;
@@ -32,7 +65,7 @@ int TextRenderer::advance(uint32_t cp, int size) {
     GlyphInfo gi;
     bool found = false;
     const uint32_t to = fallback(cp, &gi, &found);
-    if (!found && !font_.metrics(to, gi)) return 0;  // the stand-in '?' (metrics() of the character found: the same)
+    if (!found && !metrics(to, gi)) return 0;  // the stand-in '?' (metrics() of the character found: the same)
     return (int)std::lround(gi.advance * (float)size / font_.cellHeight());
 }
 
@@ -45,10 +78,12 @@ int TextRenderer::width(const std::string &text, int size) {
 TextRenderer::~TextRenderer() {
     free(slots_);
     free(slab_);
+    free(metrics_);
 }
 
 bool TextRenderer::reserve() {
     if (slab_) return true;
+    reserveMetrics();
     if (!slots_) slots_ = (Slot *)malloc(kSlots * sizeof(Slot));
     if (!slots_) return false;
     std::fill(slots_, slots_ + kSlots, Slot());
@@ -79,7 +114,7 @@ const TextRenderer::Scaled *TextRenderer::scaled(uint32_t cp, int size) {
         return &found_;
     }
     GlyphInfo gi;
-    if (!font_.metrics(cp, gi)) return nullptr;
+    if (!metrics(cp, gi)) return nullptr;
     const int cw = font_.cellWidth(), ch = font_.cellHeight();
     const float s = (float)size / ch;  // destination pixels per source pixel
     Slot g;
@@ -100,24 +135,54 @@ const TextRenderer::Scaled *TextRenderer::scaled(uint32_t cp, int size) {
     uint8_t *alpha = slab_ + slabUsed_;
     if (w > 0 && font_.pixels(cp, cell_.data())) {
         // area-weighted resampling: each destination pixel averages the source area it covers;
-        // the cell holds the glyph's pixels from column 0
+        // the cell holds the glyph's pixels from column 0. The shares of the source columns and rows are worked out
+        // once (they repeat for every pixel of a column / row), and empty source pixels, most of a glyph, add
+        // nothing: the same sums in the same order.
         std::fill(alpha, alpha + (size_t)w * size, 0);
         const float inv = 1.0f / s;
-        for (int dy = 0; dy < size; dy++) {
-            float sy0 = dy * inv, sy1 = (dy + 1) * inv;
-            for (int dx = 0; dx < w; dx++) {
-                float sx0 = dx * inv, sx1 = (dx + 1) * inv;
-                float sum = 0, area = 0;
-                for (int sy = (int)sy0; sy < ch && sy < sy1; sy++) {
-                    float wy = std::min<float>(sy + 1, sy1) - std::max<float>(sy, sy0);
-                    if (wy <= 0) continue;
-                    for (int sx = (int)sx0; sx < cw && sx < sx1 && sx < gi.width; sx++) {
-                        float wx = std::min<float>(sx + 1, sx1) - std::max<float>(sx, sx0);
-                        if (wx <= 0) continue;
-                        sum += wx * wy * cell_[(size_t)sy * cw + sx];
-                        area += wx * wy;
-                    }
+        auto shares = [inv](int n, int cells, int limit, std::vector<float> &share, std::vector<uint16_t> &at) {
+            share.clear();  // per pixel d: [first cell, cells) in at, their shares in share
+            at.clear();
+            for (int d = 0; d < n; d++) {
+                const float a0 = d * inv, a1 = (d + 1) * inv;
+                int from = -1, count = 0;
+                const size_t begin = share.size();
+                for (int c = (int)a0; c < cells && c < a1 && c < limit; c++) {
+                    const float v = std::min<float>(c + 1, a1) - std::max<float>(c, a0);
+                    if (v <= 0) continue;  // only ever the first or the last cell
+                    if (from < 0) from = c;
+                    share.push_back(v);
+                    count++;
                 }
+                at.push_back((uint16_t)(from < 0 ? 0 : from));
+                at.push_back((uint16_t)count);
+                at.push_back((uint16_t)begin);
+            }
+        };
+        shares(w, cw, gi.width, wx_, atx_);
+        shares(size, ch, ch, wy_, aty_);
+        static float value[256];  // a cell's alpha as a float
+        if (value[255] == 0)
+            for (int i = 0; i < 256; i++) value[i] = (float)i;
+        for (int dy = 0; dy < size; dy++) {
+            const unsigned sy0 = aty_[dy * 3], rows = aty_[dy * 3 + 1];
+            const float *wy = wy_.data() + aty_[dy * 3 + 2];
+            for (int dx = 0; dx < w; dx++) {
+                const unsigned sx0 = atx_[dx * 3], cols = atx_[dx * 3 + 1];
+                const float *wx = wx_.data() + atx_[dx * 3 + 2];
+                const uint8_t *cell = cell_.data() + (size_t)sy0 * cw + sx0;
+                unsigned any = 0;
+                for (unsigned r = 0; r < rows; r++, cell += cw)
+                    for (unsigned c = 0; c < cols; c++) any |= cell[c];
+                if (!any) continue;  // the pixel stays 0
+                float sum = 0, area = 0;
+                cell = cell_.data() + (size_t)sy0 * cw + sx0;
+                for (unsigned r = 0; r < rows; r++, cell += cw)
+                    for (unsigned c = 0; c < cols; c++) {
+                        const float v = wx[c] * wy[r];
+                        area += v;
+                        if (cell[c]) sum += v * value[cell[c]];
+                    }
                 if (area <= 0) continue;
                 float a = sum / area * 1.25f;  // a slight boost: thin strokes stay solid when shrunk
                 alpha[(size_t)dy * w + dx] = a > 255 ? 255 : (uint8_t)a;

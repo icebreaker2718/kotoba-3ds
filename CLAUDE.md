@@ -30,7 +30,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
   after code. After the first read ~290-400 KB is free, often in pieces. So what every read needs is taken once at the
   first read and kept: the model + the workers' block (564 KB with 3 workers, also lent to the spotter, the text-box
   search and the socket service), the picture pool (`g_picPool`, 337 KB), the grey copies (`g_greyPool`, 169 KB),
-  the glyph cache, the dictionary's block cache and recent-answer caches (fixed blocks, 144 KB), the entry layout's
+  the glyph cache and the font metrics (96 + 8 KB), the dictionary's block cache and recent-answer caches (fixed blocks, 144 KB), the entry layout's
   memory (~42 KB). Big allocations during a session are avoided; files are read in pieces (`ForEachLine`).
 - **A failed allocation aborts the plugin:** built with `-fno-exceptions`, no operator new override. Anything sized by
   a file's contents must be capped before it is allocated.
@@ -183,6 +183,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   `tests/test_make_dicts.py` (made-up zips), `tests/test_card_queue.py` (ocr_server.py killed with words waiting).
 - Converter changes: rebuild Jitendex and JMnedict with the old and new `tools/` (sources: the URLs in build.yml) and
   compare; changes to Jitendex's output are reported entry by entry.
+- `tests/build_kernels_arm.sh` (`test_vocr_kernels.c`): every ARM11 assembly routine in `vocr/` against plain C on random
+  numbers, under qemu-arm (CI runs it too). Run it after any change there; then the backtest below, on the ARM build.
 - `tests/ocr_cli.cpp` / `bench_cli.cpp`: the whole screen reader on screenshots, natively (-O2, no sanitizers, all of
   core/ + vocr/); `tests/build_arm_cli.sh`: the same for the 3DS's CPU under qemu-arm.
 - `tests/bench_lookup.cpp` (built as bench_cli): lookups opened on texts read (bench_cli's spotter output), moved
@@ -217,6 +219,10 @@ history (measurements, console results, options chosen or declined) is in `docs/
   search.cpp: 2人 as 二人, 20歳 as 二十歳, 1,000円 as 千円; those matches first, then the plain ones; the
   surface stays as written, so the highlight, the sentence and mined.tsv's query show 2人; the word stops follow it,
   so 2人 is one word; the OCR's own dictionary checks and chunkText are unchanged).
+- Speed pass for the Old 3DS (2026-12-22, nothing read or shown differently; `docs/dev-history.md`): the OCR runtime's
+  loops rewritten for the ARM11's pipeline (the owner: the model files are off limits, the engine's code isn't), text
+  drawing (font metrics remembered, glyphs scaled twice as fast), painting, deinflection by last character, line checks that stop
+  once settled, "line k of n" at most twice a second. Estimated, not yet measured on a console: a top-screen read ~30-40% quicker.
 - `tools/make_dicts.py` (2026-12-16, option 1 of four the owner was offered: a folder + one command / a .bat; not
   chosen: part of mine.py, a window app / packaged .exe, a web page): on the real Jitendex + JPDB zips its
   jitendex.ktd is byte-identical to CI's alpha-dev file (~100 s for Jitendex, JMnedict and JPDB here).
@@ -226,8 +232,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - Old 3DS: Bowser's Inside Story DX starts and reads (Old 3DS XL, 2026-12-16: one screen 1.4-2.1 s, both 3.1-3.3 s;
   the spotter 613 / 811 ms of it); Ocarina of Time 3D and Mario & Luigi RPG 3 DX one after the other, known words from
   the PC, a saved word and its Anki card (2026-12-17, 20689dc). Not seen yet: reads after HOME and back into the same
-  game. Then speed (a second worker on core 1 with a
-  CPU time limit is the first idea). No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says
+  game. Speed: the pass of 2026-12-22 to be measured there (before: spotter 811 ms top / 613 ms touchscreen, a lookup's
+  "draw avg" 26-45 ms); a second worker on core 1 with a CPU time limit is offered, not built. No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says
   to set one.
 - To confirm on the console: System Settings on an Old 3DS with the two fixes of 2026-12-17 in `framework_fixes.cpp`
   (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
@@ -288,5 +294,7 @@ One release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as
 「聞く，聴く」 (~60 more common words with pitch); every core on each line; an easier dictionary builder or prebuilt
 dictionaries in releases (the simple builder is done: `make_dicts.py`); a workflow diagram in the README; from the 2026-12-14 speed pass: drawing the entry
-before its pitch / frequency lines (the first frame sooner by the .ktm reads). Leftover branches the owner may delete: bootlog, freq,
+before its pitch / frequency lines (the first frame sooner by the .ktm reads); from the 2026-12-22 one (all for the Old 3DS, see
+`docs/dev-history.md`): a second worker on core 1, loading the model before the first read, showing the first text while
+the rest is read, a plain background behind the entry, a quicker check of the swap version at start. Leftover branches the owner may delete: bootlog, freq,
 heap, mem-fix, release-1.1.0, speed2, symbolize, ui-overhaul, ui-speed.

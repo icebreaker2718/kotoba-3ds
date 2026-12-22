@@ -202,7 +202,7 @@ private:
     int cmpProbe(uint32_t node, uint32_t index, const std::string &key);
 
     // block cache
-    enum : uint32_t { kBlock = 2048, kBlocks = 48 };
+    enum : uint32_t { kBlock = 4096, kBlocks = 24 };
     struct Block { uint32_t base = 0xFFFFFFFF; uint32_t stamp = 0; uint32_t len = 0; uint8_t data[kBlock]; };
     std::vector<Block> cache_;
     uint32_t clock_ = 0;

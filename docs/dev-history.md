@@ -897,3 +897,50 @@ were milder than said.
 - b971ef8 on the same console (2026-12-21 and 12-22, ocr_log.txt): Ultra Moon's older copy updated itself at the first start
   (2.8 s, no message), "up to date" at the three after it; on the card it is b971ef8 but for the two flag bytes. *Make Anki
   cards* there: "not started: the swap version", and the owner says the message is right. No new ErrDisp.
+
+## 2026-12-22: speed pass for the Old 3DS
+
+- Owner's request: find what can be faster, above all on the Old 3DS; the OCR model not to be touched (asked: the model
+  files only, the engine's code in `vocr/` may be changed); the same results on every saved screenshot; anything that
+  changes how the plugin works to be offered, not built.
+- **Where the time went** (Old 3DS XL's ocr_log.txt, 2026-12-16 to 12-21): a read is the spotter (809-816 ms top, 611-619
+  ms touchscreen) + 210-600 ms a line; ~20 ms of screen copies; the plugin's own part is small. Lookups opened in 77-294
+  ms, a move drew in 26-45 ms. First read: the model 251-265 ms.
+- **How it was estimated**: no console here, so the reader built for the ARM11 (newlib, the plugin's flags) ran in Unicorn
+  with each instruction charged by the ARM11's published latencies, 16 KB L1 caches, no L2, 45 cycles a miss. The old
+  code came out at 805 / 608 ms for the spotter where the console logged 809 / 612, and at 350-1690 ms for lines
+  logged at 388-1940 (the rest: "line k of n" drawn for every line, dictionary reads). The new numbers are this
+  estimate's: **the console has to confirm them**.
+- Done in `vocr/` (each routine: the same bits as before):
+  1. `vocr__k2x8`, half of all the time: instructions reordered (found with a constraint solver) so none waits for a
+     load or an SXTB16: 21.7 -> 17.4 cycles a pair of inputs, a PLD in the slot left over.
+  2. The spotter's 3x3 layers: SMLAD on pairs of taps, bias and requantisation in one routine per stride / dilation
+     (`vocr__k3_*`), SMMLA + SSAT; the 1x1 layers' input and requantisation in assembly. Spotter 805 -> 470 ms (top),
+     608 -> 358 (touchscreen).
+  3. The recognizer's float parts 8 values at a time (quantisation, a layer's outputs, depthwise layers), the single-
+     position kernel, the head's compares by the floats' bits. Lines 27% quicker (1687 -> 1226 ms for 8).
+  4. CRC-32 four bytes at a time (first read ~35 ms sooner).
+- Done in the plugin: font metrics remembered (787 -> 46 font lookups to open a lookup, 870 -> 32 a move: each walked
+  the system font's map); glyph scaling with the shares worked out once; the kept picture painted four pixels a round,
+  screens copied a cache line at a time; red and blue blended in one multiply; deinflection rules by last character (10x);
+  a line's dictionary check stops once 30% is reached or can't be; dictionary blocks 48 x 2 KB -> 24 x 4 KB (22%
+  fewer SD reads in OCR checks, 43 -> 22 to open the file); "line k of n" at most every 500 ms (each frame shown costs 15-30
+  ms there). Estimated: a move's drawing 37 -> 24 ms, opening a lookup 67 -> 38 ms of CPU + 1 read fewer, looking words
+  up ahead a third of the CPU time. ~20 KB more memory.
+- Checks: all 668 screens of both cards' shots/ (585 + 40 files), old vs new: natively and as ARM code (qemu-arm), modes
+  s / b / w the same text; every box, line and confidence bit the same in the ARM build; 3 threads the same (111 screens);
+  the older VOCR5 model too. `tests/test_vocr_kernels.c`: 26,700 random checks (deliberate mistakes are caught). Lookups: 107
+  opened, 547 moves, every pixel of both screens the same; deinflection the same for 94,564 strings.
+- Tried and dropped: bigger recognizer batches (tiles of 8 / 12 frames, head of 32 / 48: no quicker on one core either);
+  weights expanded to 16 bits first (4% at best); skipping zero inputs (only 1-8% of the pairs are zero); PLD in the
+  depthwise layers (slower).
+- Offered, not built (the owner's call):
+  (a) a second reading thread on core 1 (the system's core, which an Old 3DS game may use up to a limit): perhaps 1.5-1.8x
+      quicker reads, ~190 KB more memory of the ~500 KB free. Risks: the game's sound thread lives there, the CPU time
+      limit is the game's own setting and must be put back, and early games already broke on a thread there once.
+  (b) the model and the dictionary loaded a while after the game starts instead of at the first read: that read
+      ~0.3 s sooner; a hitch in the game while the card is read, and 2.6 MB taken even when nothing is ever read.
+  (c) the lookup opened as soon as the first text block is read, the rest added while the player reads.
+  (d) a plain background behind the entry on an Old 3DS instead of the dimmed game: a move ~7 ms quicker (24 -> 17).
+  (e) the swap version compared with default.3gx by a build number instead of byte by byte: ~0.65 s less SD card work at the
+      start of extended-memory games; a damaged copy would no longer be noticed.

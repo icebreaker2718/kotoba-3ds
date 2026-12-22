@@ -22,6 +22,9 @@ void framebufferColumnsToRGB(const uint8_t *px, unsigned w, unsigned h, int form
 // The same columns straight to grey rows (w*h bytes): what framebufferColumnsToRGB then greyFromRGBInto
 // (core/local_ocr) give, without the colour copy.
 void framebufferColumnsToGrey(const uint8_t *px, unsigned w, unsigned h, int format, unsigned bpp, uint8_t *grey);
+// memcpy of whole screens (both ends word-aligned): a cache line at a time, the next ones asked for ahead (each comes
+// from main memory: ~half the time on an Old 3DS, which has no L2 cache).
+void copyWords(void *to, const void *from, size_t bytes);
 
 // The 54-byte header of a 24-bit bottom-up BMP (rows padded to 4 bytes), for writing one in pieces.
 std::string bmpHeader(unsigned w, unsigned h);

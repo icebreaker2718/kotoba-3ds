@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cmath>
 // Tests of the lookup screens (core/lookup_view, core/ui_text) with a made-up font of plain
 // boxes: layout, tapping, moving between words and rows, paging, buttons, drawing.
 //   test_ui dict.bin
@@ -160,14 +161,14 @@ int main(int argc, char **argv) {
                             const unsigned bpp = fmt == 0 ? 4 : fmt == 1 ? 3 : 2;
                             std::fill(a.begin(), a.end(), 0x5A);
                             std::fill(b.begin(), b.end(), 0x5A);
-                            for (unsigned from : {0u, n / 2, n}) {
+                            for (unsigned from : {0u, n / 2, n, 1u, 2u, 3u, n - 5}) {  // the band can start off a word
                                 reference(pic.data(), n, pb, tone, from, keep, fmt, bpp, a.data());
                                 pictureColumnToFramebuffer(pic.data(), n, pb, tone, from, keep, fmt, bpp, b.data());
                                 same = same && a == b;
                                 cases++;
                             }
                         }
-        check(same && cases == 2 * 5 * 3 * 4 * 4 * 3, "painted picture: the same bytes as the per-pixel arithmetic");
+        check(same && cases == 2 * 5 * 3 * 4 * 4 * 7, "painted picture: the same bytes as the per-pixel arithmetic");
         // the screen straight to grey: the same as through the colour copy
         bool grey = true;
         std::vector<uint8_t> fb(40 * 24 * 4), rgb(40 * 24 * 3), g1(40 * 24), g2(40 * 24);
@@ -180,6 +181,84 @@ int main(int argc, char **argv) {
             grey = grey && g1 == g2;
         }
         check(grey, "framebuffer straight to grey: the same as through the colour copy, every format");
+        // a glyph's column blended into a 16-bit screen: each channel (c * a + old * (255 - a)) / 255
+        bool blended = true;
+        for (int fmt = 2; fmt < 5; fmt++)
+            for (unsigned i = 0; i < 256 * 40 && blended; i++) {
+                const unsigned q = i * 2654435761u, c = (i + 7) * 40503u * 65537u;
+                const uint8_t alpha = (uint8_t)i, col[3] = {(uint8_t)c, (uint8_t)(c >> 8), (uint8_t)(c >> 16)};
+                uint8_t px[2] = {(uint8_t)(q >> 9), (uint8_t)(q >> 17)}, old[3], want[2] = {px[0], px[1]};
+                framebufferToRGB(px, 1, fmt, 2, old);
+                if (alpha) {
+                    for (int k = 0; k < 3; k++) old[k] = (uint8_t)((col[k] * alpha + old[k] * (255 - alpha)) / 255);
+                    rgbToFramebuffer(old, fmt, want);
+                }
+                blendColumn16(px, 2, &alpha, 1, 1, fmt, col[0], col[1], col[2]);
+                blended = px[0] == want[0] && px[1] == want[1];
+            }
+        check(blended, "glyph pixels blended into 16-bit screens: each channel's exact mix");
+        std::vector<uint32_t> from(1003), to(1003, 9);
+        for (size_t i = 0; i < from.size(); i++) from[i] = (uint32_t)i * 2654435761u;
+        copyWords(to.data(), from.data(), 1001 * 4);
+        check(!memcmp(to.data(), from.data(), 1001 * 4) && to[1001] == 9 && to[1002] == 9, "copyWords copies what it is asked to");
+    }
+    {   // glyphs scaled to a size: the same pixels as the plain area average, and the font asked once a character
+        struct NoiseFont : GlyphSource {
+            unsigned asked = 0;
+            int cellWidth() const override { return 24; }
+            int cellHeight() const override { return 30; }
+            bool metrics(uint32_t cp, GlyphInfo &gi) override {
+                asked++;
+                if (cp == 0x2603) return false;
+                gi.left = (int)(cp % 3) - 1, gi.width = 1 + (int)(cp % 24), gi.advance = 25;
+                return true;
+            }
+            bool pixels(uint32_t cp, uint8_t *out) override {
+                for (unsigned i = 0; i < 24 * 30; i++) {
+                    const unsigned v = (cp * 31 + i) * 2654435761u;
+                    out[i] = (v >> 29) < 5 ? 0 : (uint8_t)((v >> 20 & 15) * 17);
+                }
+                return true;
+            }
+        } noise;
+        TextRenderer nr(noise);
+        bool same = true;
+        for (uint32_t cp = 0x4E00; cp < 0x4E00 + 30 && same; cp++)
+            for (int size = 9; size <= 30 && same; size++) {
+                RgbCanvas got(60, 40), want(60, 40);
+                nr.draw(got, 10, 2, std::string{(char)0xE4, (char)(0x80 | (cp >> 6 & 63)), (char)(0x80 | (cp & 63))}, size, Rgb(255, 255, 255));
+                GlyphInfo gi;
+                noise.metrics(cp, gi);
+                uint8_t cell[24 * 30];
+                noise.pixels(cp, cell);
+                const float s = (float)size / 30, inv = 1.0f / s;
+                const int w = (int)std::ceil(gi.width * s), ox = (int)std::lround(gi.left * s);
+                for (int dy = 0; dy < size; dy++)
+                    for (int dx = 0; dx < w; dx++) {
+                        const float sy0 = dy * inv, sy1 = (dy + 1) * inv, sx0 = dx * inv, sx1 = (dx + 1) * inv;
+                        float sum = 0, area = 0;
+                        for (int sy = (int)sy0; sy < 30 && sy < sy1; sy++) {
+                            const float wy = std::min<float>(sy + 1, sy1) - std::max<float>(sy, sy0);
+                            if (wy <= 0) continue;
+                            for (int sx = (int)sx0; sx < 24 && sx < sx1 && sx < gi.width; sx++) {
+                                const float wx = std::min<float>(sx + 1, sx1) - std::max<float>(sx, sx0);
+                                if (wx <= 0) continue;
+                                sum += wx * wy * cell[sy * 24 + sx];
+                                area += wx * wy;
+                            }
+                        }
+                        if (area <= 0) continue;
+                        const float a = sum / area * 1.25f;
+                        const uint8_t v = a > 255 ? 255 : (uint8_t)a;
+                        want.blend(10 + ox + dx, 2 + dy, Rgb(255, 255, 255), v);
+                    }
+                same = got.px == want.px;
+            }
+        check(same, "scaled glyphs: the plain area average's pixels, sizes 9-30");
+        const unsigned before = noise.asked;
+        for (int i = 0; i < 50; i++) nr.width("\xE4\xB8\x80\xE4\xB8\x81\xE2\x98\x83", 15 + i % 3);
+        check(noise.asked - before <= 3, "a character's metrics are asked of the font once: " + std::to_string(noise.asked - before));
+        check(nr.advance(0x2603, 30) == nr.advance('?', 30), "remembered too: a character the font lacks (? instead)");
     }
     if (argc < 2) {
         printf(fails ? "%d FAILED\n" : "ALL PASSED (no dictionary: view tests skipped)\n", fails);

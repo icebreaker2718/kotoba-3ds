@@ -282,26 +282,29 @@ static size_t longestWordAt(Dictionary &dict, const std::string &text, size_t i,
     return i + len <= text.size() ? len : 0;
 }
 
-std::vector<std::string> chunkText(Dictionary &dict, const std::string &text, uint32_t maxChars) {
+size_t chunkEnd(Dictionary &dict, const std::string &text, size_t i, uint32_t maxChars) {
     static const char *const kParticles[] = {"が", "は", "を", "に", "へ", "で", "と", "も", "の", "や"};
-    std::vector<std::string> out;
-    size_t i = 0;
-    while (i < text.size()) {
-        size_t next = i;
-        utf8Next(text, next);
-        size_t len = longestWordAt(dict, text, i, maxChars);  // longest dictionary word here
-        // a particle glued to the next word (が+ある -> があ, と+ケーキ -> とケ): split it off when the
-        // word after the particle reaches further
-        if (len > 0) {
-            std::string first = text.substr(i, next - i);
-            bool particle = false;
-            for (const char *p : kParticles) particle = particle || first == p;
-            if (particle && next < text.size()) {
-                size_t after = longestWordAt(dict, text, next, maxChars);
-                if (after > 0 && next + after > i + len) len = next - i;
-            }
+    size_t next = i;
+    utf8Next(text, next);
+    size_t len = longestWordAt(dict, text, i, maxChars);  // longest dictionary word here
+    // a particle glued to the next word (が+ある -> があ, と+ケーキ -> とケ): split it off when the
+    // word after the particle reaches further
+    if (len > 0) {
+        std::string first = text.substr(i, next - i);
+        bool particle = false;
+        for (const char *p : kParticles) particle = particle || first == p;
+        if (particle && next < text.size()) {
+            size_t after = longestWordAt(dict, text, next, maxChars);
+            if (after > 0 && next + after > i + len) len = next - i;
         }
-        size_t end = len > 0 ? i + len : next;
+    }
+    return len > 0 ? i + len : next;
+}
+
+std::vector<std::string> chunkText(Dictionary &dict, const std::string &text, uint32_t maxChars) {
+    std::vector<std::string> out;
+    for (size_t i = 0; i < text.size();) {
+        const size_t end = chunkEnd(dict, text, i, maxChars);
         out.push_back(text.substr(i, end - i));
         i = end;
     }

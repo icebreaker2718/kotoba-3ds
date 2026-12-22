@@ -569,18 +569,19 @@ static void Present() {
     const Screen &t = OSD::GetTopScreen(), &b = OSD::GetBottomScreen();
     u8 *top = (u8 *)t.LeftFramebuffer, *bottom = (u8 *)b.LeftFramebuffer;
     const u32 topBytes = 400 * t.Stride, bottomBytes = 320 * b.Stride;
-    if (t.Is3DEnabled && t.RightFramebuffer && (u8 *)t.RightFramebuffer != top) memcpy((u8 *)t.RightFramebuffer, top, topBytes);
+    if (t.Is3DEnabled && t.RightFramebuffer && (u8 *)t.RightFramebuffer != top) kt::copyWords((u8 *)t.RightFramebuffer, top, topBytes);
     OSD::SwapBuffers();
     const Screen &t2 = OSD::GetTopScreen(), &b2 = OSD::GetBottomScreen();
-    if ((u8 *)t2.LeftFramebuffer != top && t2.Stride * 400 == topBytes) memcpy((u8 *)t2.LeftFramebuffer, top, topBytes);
-    if (t2.Is3DEnabled && t2.RightFramebuffer && (u8 *)t2.RightFramebuffer != top) memcpy((u8 *)t2.RightFramebuffer, top, topBytes);
-    if ((u8 *)b2.LeftFramebuffer != bottom && b2.Stride * 320 == bottomBytes) memcpy((u8 *)b2.LeftFramebuffer, bottom, bottomBytes);
+    if ((u8 *)t2.LeftFramebuffer != top && t2.Stride * 400 == topBytes) kt::copyWords((u8 *)t2.LeftFramebuffer, top, topBytes);
+    if (t2.Is3DEnabled && t2.RightFramebuffer && (u8 *)t2.RightFramebuffer != top) kt::copyWords((u8 *)t2.RightFramebuffer, top, topBytes);
+    if ((u8 *)b2.LeftFramebuffer != bottom && b2.Stride * 320 == bottomBytes) kt::copyWords((u8 *)b2.LeftFramebuffer, bottom, bottomBytes);
 }
 
 static const kt::Rgb kPanel(15, 18, 22), kPanelEdge(70, 78, 90), kInk(237, 237, 237), kGreyInk(138, 144, 153),
     kGood(123, 216, 143), kWarn(255, 170, 90);
 
 // "Reading the screen..." in a box in the middle of the touchscreen, shown at once.
+static u64 g_busyShownAt = 0;
 static void ShowBusy(const std::string &line1, const std::string &line2 = "") {
     ScreenCanvas c(OSD::GetBottomScreen());
     c.fill(16, 84, 288, 68, kPanelEdge);
@@ -589,6 +590,7 @@ static void ShowBusy(const std::string &line1, const std::string &line2 = "") {
     tr.draw(c, 30, line2.empty() ? 107 : 95, line1, 18, kInk);
     if (!line2.empty()) tr.draw(c, 30, 121, line2, 15, kGreyInk);
     Present();
+    g_busyShownAt = osGetTime();
 }
 
 // ---------------------------------------------------------------------------
@@ -1745,7 +1747,10 @@ static std::string FindModel() {
     return "";
 }
 
+// Not for every line: showing a frame takes 15-30 ms on an Old 3DS (the only console that reads the lines one at a
+// time), as much as a sixth of a short line's reading. Twice a second says as much.
 static void LocalProgress(unsigned i, unsigned n) {
+    if (osGetTime() - g_busyShownAt < 500) return;
     ShowBusy("Reading the screen...", Utils::Format("line %u of %u", i + 1, n));
 }
 

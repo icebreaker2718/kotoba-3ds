@@ -799,26 +799,30 @@ unsigned japaneseIn(const std::string &t) {
     return n;
 }
 
-// Japanese characters of t that are part of a dictionary word of two characters or more (greedy
-// longest match, as the lookup screen splits text).
-unsigned dictCovered(Dictionary &dict, const std::string &t) {
-    unsigned covered = 0;
-    for (const std::string &c : chunkText(dict, t)) {
-        unsigned n = 0, jp = 0;
-        for (size_t i = 0; i < c.size();) {
-            uint32_t cp = utf8Next(c, i);
+// Whether at least 30% of t's Japanese characters (jp of them) are part of dictionary words of two characters or
+// more (greedy longest match, as the lookup screen splits text). Word by word, only until that is settled either way:
+// each word is several reads from the SD card (a whole line took 40-120 ms on an Old 3DS).
+bool dictCovers(Dictionary &dict, const std::string &t, unsigned jp) {
+    unsigned covered = 0, left = jp;  // left: Japanese characters after the words looked at
+    for (size_t i = 0; covered * 10 < jp * 3; ) {
+        if (i >= t.size() || (covered + left) * 10 < jp * 3) return false;
+        const size_t end = chunkEnd(dict, t, i);
+        unsigned n = 0, here = 0;
+        while (i < end) {
+            uint32_t cp = utf8Next(t, i);
             n++;
-            jp += (cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0x3400 && cp <= 0x9FFF);
+            here += (cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0x3400 && cp <= 0x9FFF);
         }
-        if (n >= 2) covered += jp;
+        i = end;
+        if (n >= 2) covered += here;
+        left -= here;
     }
-    return covered;
+    return true;
 }
 
-// At least 30% of the line's Japanese is in dictionary words of two characters or more.
 bool checkDict(Dictionary &dict, const std::string &t, unsigned jp, ScoredReadStats *st) {
     const uint64_t t0 = st && st->clock ? st->clock() : 0;
-    const bool ok = dictCovered(dict, t) * 10 >= jp * 3;
+    const bool ok = dictCovers(dict, t, jp);
     if (st) {
         st->dictChecks++;
         if (st->clock) st->dictMs += (uint32_t)(st->clock() - t0);
