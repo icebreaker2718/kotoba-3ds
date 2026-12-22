@@ -1,11 +1,12 @@
 # Changelog
+
 ### 1.3.0 Test Fix 2:
 
 Fixed an issue where exiting to the home menu would crash Old 3ds devices on games that use extended memory mode. Games that use the extended memory mode will restart the device on their first open to change to a modified plugin. Networking (make Anki cards, get known words, etc) will not work in extended memory games. Nothing is changed on New 3ds devices.
 
 Made several changes to improve performance. Reading should be significantly faster. This is more noticeable on old 3ds devices.
 
-## 1.3.0 Test fix 1:
+### 1.3.0 Test fix 1:
 
 Fixed several issues with the plugin crashing on startup on old Nintendo 3ds models. 
 
