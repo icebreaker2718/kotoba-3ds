@@ -198,9 +198,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Current state (2026-12-22)
 
-- `alpha` is ahead of `test` by two things, not to be moved without the owner's OK: the swap version for the Old 3DS's
-  extended-memory games (`core/swap_version`, with README / UPDATING / CHANGELOG drafts) and the speed pass of
-  2026-12-22. Its plugin is 02ee926, on both cards since 2026-12-22 (later alpha commits are notes only).
+- `alpha` is ahead of `test` by three things, not to be moved without the owner's OK: the swap version for the Old 3DS's
+  extended-memory games (`core/swap_version`, with README / UPDATING / CHANGELOG drafts), the speed pass of
+  2026-12-22 and the second Gemini review's fixes (same day, `docs/dev-history.md`: what was real, what wasn't). Its plugin is
+  1cbe102: on the Old 3DS XL card since 2026-12-22; **the New 3DS card still has 02ee926** (put it on when that card is in). The
+  laptop's `kotoba-3ds-main/tools` is in step with it.
 - `main` = **1.2.0**. `test` = **1.3.0** (moved 2026-12-16, then alpha 31c968e as a1805b1 on 2026-12-17, the
   owner's OK both times; then the owner's own CHANGELOG.md edits, up to 3a13336): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
   accent and frequency files (`.ktm`), stylesheet-aware conversion, the box search in the recognizer's memory, and two
@@ -269,8 +271,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   the swap version (core/swap_version, `SetUpSwapVersion`; the owner's choice of two, 2026-12-21; not chosen: a
   separate plugin for every Old 3DS game). Seen in Ultra Moon on the Old 3DS XL (d4c01d6, b971ef8;
   2026-12-21 and 12-22): the self-made copy, the message, the restart, HOME and back, a normal game next, the copy's refresh
-  after an update, *Make Anki cards* refusing there. Still to see: a one-game install (`Kotoba3DS.3gx` in the game's folder,
-  changed in place), Dragon Quest XI (the tester), this build on a New 3DS (nothing of it should run there). Next: to `test`
+  after an update, *Make Anki cards* refusing there. Still to see: a one-game install (`Kotoba3DS.3gx` in the game's folder;
+  since 1cbe102 only its four flag bytes are written, `FlagSwapVersion`), Dragon Quest XI (the tester), this build on a New 3DS (nothing of it should run there). Next: to `test`
   when the owner says so. README / UPDATING / a CHANGELOG draft are on alpha for the owner to review. Closing such a game from HOME shows
   Luma's own "A console reboot is needed to close extended memory games" (0xD86007F3) and restarts: not ours to change.
 - Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
