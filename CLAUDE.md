@@ -227,7 +227,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - Speed pass for the Old 3DS (2026-12-22, nothing read or shown differently; `docs/dev-history.md`): the OCR runtime's
   loops rewritten for the ARM11's pipeline (the owner: the model files are off limits, the engine's code isn't), text
   drawing (font metrics remembered, glyphs scaled twice as fast), painting, deinflection by last character, line checks that stop
-  once settled, "line k of n" at most twice a second. Estimated, not yet measured on a console: a top-screen read ~30-40% quicker.
+  once settled, "line k of n" at most twice a second. Measured on the Old 3DS XL: the same screens read 30-35% quicker, the spotter 39%.
   Five further speed-ups that would change how the plugin works were offered and **all declined** (owner, 2026-12-22; listed
   at the end of that day's notes): don't build them.
 - `tools/make_dicts.py` (2026-12-16, option 1 of four the owner was offered: a folder + one command / a .bat; not
@@ -240,10 +240,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
   the spotter 613 / 811 ms of it); Ocarina of Time 3D and Mario & Luigi RPG 3 DX one after the other, known words from
   the PC, a saved word and its Anki card (2026-12-17, 20689dc). Not seen yet: reads after HOME and back into the same
   game. No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says to set one.
-- **The speed pass of 2026-12-22 (02ee926) hasn't run on a console yet.** Read ocr_log.txt from both cards after the owner has
-  played with it. Old 3DS, before -> estimated: "spotter" 811 -> ~470 ms (top), 613 -> ~360 (touchscreen); a lookup's "draw
-  avg" 26-45 ms -> about a third less; also free memory before a read (~20 KB more is used) and any new crash dump. Only then
-  put a speed figure in CHANGELOG.md or change the README's "about 2 seconds for one screen and 3 for both".
+- The speed pass of 2026-12-22 (02ee926) on the Old 3DS XL (10 reads with text, 2 games, `docs/dev-history.md`): reads 30-35% quicker,
+  nothing failed. Still to see: drawing after a move (29 ms over the only 29 moves; estimated 24), a longer session, Ultra Moon
+  (its copy updated itself, used from the next start), the New 3DS. The README's times and CHANGELOG.md don't say it yet.
 - To confirm on the console: System Settings on an Old 3DS with the two fixes of 2026-12-17 in `framework_fixes.cpp`
   (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
 - To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
