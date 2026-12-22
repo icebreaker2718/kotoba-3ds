@@ -115,7 +115,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   `/luma/plugins/default.3gx`; in `/3ds/kotoba3ds/`: `ocr/` (VOCR6.2 + textspot8 and the release zip's model cards /
   attribution files), `dicts/jitendex.ktd` (from alpha-dev; it went on as three pieces joined on the laptop by
   `Join dictionary pieces.bat`), `dicts/jpdb.ktm`, `settings.txt`, `known.txt`, `mined.tsv`, `ocr_log.txt`, `shots/` (40);
-  in `/luma/plugins/00040000001B5100/` the swap version the plugin made for Ultra Moon (it refreshes itself: leave it). Its
+  in `/luma/plugins/00040000001B5100/` Ultra Moon's swap version, named `Kotoba3DS.3gx` since the one-game test of 2026-12-22 (or
+  `Kotoba3DS-swap.3gx`, if the owner renamed it back; it refreshes itself under either name: leave it, never both). Its
   `luma/config.ini` had the plugin loader off: `plugin_loader_enabled` was set to 1 (the only change). Bowser's
   Inside Story DX crashed at start with 131ef74's build, starts and reads since 2b5bbe4; folders asked for:
   `E:\luma` and `E:\3ds\kotoba3ds`.
@@ -271,8 +272,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   the swap version (core/swap_version, `SetUpSwapVersion`; the owner's choice of two, 2026-12-21; not chosen: a
   separate plugin for every Old 3DS game). Seen in Ultra Moon on the Old 3DS XL (d4c01d6, b971ef8;
   2026-12-21 and 12-22): the self-made copy, the message, the restart, HOME and back, a normal game next, the copy's refresh
-  after an update, *Make Anki cards* refusing there. Still to see: a one-game install (`Kotoba3DS.3gx` in the game's folder;
-  since 1cbe102 only its four flag bytes are written, `FlagSwapVersion`), Dragon Quest XI (the tester), this build on a New 3DS (nothing of it should run there). Next: to `test`
+  after an update, *Make Anki cards* refusing there; a one-game install (1cbe102: `Kotoba3DS.3gx` in the game's folder, no
+  default.3gx, its flags changed in place by `FlagSwapVersion`). Still to see: Dragon Quest XI (the tester), this build on a New 3DS (nothing of it should run there). Next: to `test`
   when the owner says so. README / UPDATING / a CHANGELOG draft are on alpha for the owner to review. Closing such a game from HOME shows
   Luma's own "A console reboot is needed to close extended memory games" (0xD86007F3) and restarts: not ours to change.
 - Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
@@ -300,6 +301,10 @@ history (measurements, console results, options chosen or declined) is in `docs/
   (`ocrProfile`, `kt_vocr_prof`) are unused but kept for speed work.
 
 ## Owner decisions pending
+
+A one-game install under another file name (default.3gx moved into the game's folder as it is) isn't recognised: an
+extended-memory game on an Old 3DS then says it couldn't set itself up "(is the SD card full?)". Offered 2026-12-22: take
+whatever .3gx Luma loaded from the folder.
 
 One release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as

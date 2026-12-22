@@ -1002,3 +1002,11 @@ were milder than said.
   - Its "suspicions": nothing found. Its doc list: `vocr__k2x8`'s comment was wrong (12 bytes read past the weights, not 4; the
     32 spare bytes cover them), fixed; the function names it says CLAUDE.md has wrong aren't in CLAUDE.md.
 - yomitan.py changed, so CI and `make_dicts.py` build their dictionaries again once (same output).
+- **On the Old 3DS XL** (1cbe102, 2026-12-22, Ultra Moon as a one-game install, no default.3gx on the card):
+  - First try, the file in the game's folder under another name: "swap version: couldn't be made (15 ms)", as
+    `SetUpSwapVersion` only knows `Kotoba3DS.3gx` there and had no default.3gx to copy. Same in the builds before.
+  - Named `Kotoba3DS.3gx`: changed in place in 27 ms (exactly two bytes differ from the build), restart, then shared memory and the
+    swap version from the next start on; "not updated (no default.3gx ...)" there, no file made; a screenshot written, HOME
+    pressed ("swap: out"). No "swap: back" line after it, so coming back from HOME wasn't logged this time (seen with
+    d4c01d6 / b971ef8). No crash dump, errdisp.txt unchanged.
+  - default.3gx put back afterwards.
