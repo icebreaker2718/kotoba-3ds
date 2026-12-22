@@ -1022,3 +1022,6 @@ were milder than said.
   **On the Old 3DS XL** (9def7a8, 2026-12-22): default.3gx moved into Ultra Moon's folder as it was, none in `/luma/plugins/`:
   Luma's answer was that file, changed in place in 24 ms, one restart, the swap version from then on. HOME pressed ("swap:
   out"), again no "swap: back" after it in the log. default.3gx put back afterwards.
+- **The speed pass on the New 3DS** (02ee926, 2026-12-22, 3 games, 5 reads, all with text): spotter 101-102 -> 62-63 ms top, 79 -> 49-50
+  touchscreen; heap free after a read 258-262 KB at the lowest (304-305 before the speed pass); nothing failed, "exit:" at
+  each close but the last session's (its log ends after a lookup). The card has 9def7a8 since.

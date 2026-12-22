@@ -203,7 +203,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - `alpha` is ahead of `test` by three things, not to be moved without the owner's OK: the swap version for the Old 3DS's
   extended-memory games (`core/swap_version`, with README / UPDATING / CHANGELOG drafts), the speed pass of
   2026-12-22 and the second Gemini review's fixes (same day, `docs/dev-history.md`: what was real, what wasn't). Its plugin is
-  9def7a8 (1cbe102 + one-game installs under any file name): on the Old 3DS XL card since 2026-12-22, run in Ultra Moon; **the New 3DS card still has 02ee926** (put it on when that card is in). The
+  9def7a8 (1cbe102 + one-game installs under any file name): on both cards since 2026-12-22, run in Ultra Moon on the Old 3DS XL, not started yet on the New 3DS. The
   laptop's `kotoba-3ds-main/tools` is in step with it.
 - `main` = **1.2.0**. `test` = **1.3.0** (moved 2026-12-16, then alpha 31c968e as a1805b1 on 2026-12-17, the
   owner's OK both times; then the owner's own CHANGELOG.md edits, up to 3a13336): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
@@ -246,7 +246,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   game. No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says to set one.
 - The speed pass of 2026-12-22 (02ee926) on the Old 3DS XL (10 reads with text, 2 games, `docs/dev-history.md`): reads 30-35% quicker,
   nothing failed. Still to see: drawing after a move (29 ms over the only 29 moves; estimated 24), a longer session, Ultra Moon
-  (its copy updated itself, used from the next start), the New 3DS. No speed numbers in CHANGELOG.md
+  (its copy updated itself, used from the next start). On the New 3DS (5 reads with text, 3 games): spotter 101 -> 63 ms top, 79 -> 50
+  touchscreen, nothing failed. No speed numbers in CHANGELOG.md
   (owner, 2026-12-22: 1.3.0 is the first version for the Old 3DS).
 - To confirm on the console: System Settings on an Old 3DS with the two fixes of 2026-12-17 in `framework_fixes.cpp`
   (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
