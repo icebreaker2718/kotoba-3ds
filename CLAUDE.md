@@ -105,8 +105,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
 ## The owner's SD cards and laptop (when linked)
 
 - The owner has two cards, a New 3DS card and an Old 3DS XL card, and both show up as drive `E:`: only one is in the
-  laptop at a time, so check which one before writing: only the New 3DS card has a `dict.bin`, only the Old 3DS card has
-  Ultra Moon's folder (`00040000001B5100`) in `/luma/plugins/`. Alpha builds go on whichever card is connected; say which.
+  laptop at a time, so check which one before writing: only the New 3DS card has a `dict.bin` (and `marked.txt`), only the Old
+  3DS card has a game's folder in `/luma/plugins/` (Ultra Moon's, `00040000001B5100`, when that has been started). Alpha builds go on whichever card is connected; say which.
 - New 3DS card (as of 2026-12-22): plugin at `/luma/plugins/default.3gx`; data in `/3ds/kotoba3ds/`: `dict.bin`,
   `dicts/` (`jitendex.ktd`, `jmnedict.ktd`; `jpdb.ktm`, `kanjium.ktm`; the owner's DOJG, BCCWJ and NHK files are no longer
   there), `ocr/` (VOCR6.2 + textspot8 and the zip's model cards), `areas.txt`, `mined.tsv`, `shots/` (585 screenshots),
@@ -116,8 +116,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   `/luma/plugins/default.3gx`; in `/3ds/kotoba3ds/`: `ocr/` (VOCR6.2 + textspot8 and the release zip's model cards /
   attribution files), `dicts/jitendex.ktd` (from alpha-dev; it went on as three pieces joined on the laptop by
   `Join dictionary pieces.bat`), `dicts/jpdb.ktm`, `settings.txt`, `known.txt`, `mined.tsv`, `ocr_log.txt`, `shots/` (40);
-  in `/luma/plugins/00040000001B5100/` Ultra Moon's swap version, named `Kotoba3DS.3gx` since the one-game test of 2026-12-22 (or
-  `Kotoba3DS-swap.3gx`, if the owner renamed it back; it refreshes itself under either name: leave it, not both). Its
+  `/luma/plugins/00040000001B5100/` (Ultra Moon's swap version) was deleted by the owner after the one-game test of 2026-12-22:
+  the plugin makes it again at that game's next start (message, restart); it refreshes itself, leave it. Its
   `luma/config.ini` had the plugin loader off: `plugin_loader_enabled` was set to 1 (the only change). Bowser's
   Inside Story DX crashed at start with 131ef74's build, starts and reads since 2b5bbe4; folders asked for:
   `E:\luma` and `E:\3ds\kotoba3ds`.
@@ -203,7 +203,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - `alpha` is ahead of `test` by three things, not to be moved without the owner's OK: the swap version for the Old 3DS's
   extended-memory games (`core/swap_version`, with README / UPDATING / CHANGELOG drafts), the speed pass of
   2026-12-22 and the second Gemini review's fixes (same day, `docs/dev-history.md`: what was real, what wasn't). Its plugin is
-  1cbe102: on the Old 3DS XL card since 2026-12-22; **the New 3DS card still has 02ee926** (put it on when that card is in). The
+  9def7a8 (1cbe102 + one-game installs under any file name): on the Old 3DS XL card since 2026-12-22, not started there yet; **the New 3DS card still has 02ee926** (put it on when that card is in). The
   laptop's `kotoba-3ds-main/tools` is in step with it.
 - `main` = **1.2.0**. `test` = **1.3.0** (moved 2026-12-16, then alpha 31c968e as a1805b1 on 2026-12-17, the
   owner's OK both times; then the owner's own CHANGELOG.md edits, up to 3a13336): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
@@ -274,7 +274,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   separate plugin for every Old 3DS game). Seen in Ultra Moon on the Old 3DS XL (d4c01d6, b971ef8;
   2026-12-21 and 12-22): the self-made copy, the message, the restart, HOME and back, a normal game next, the copy's refresh
   after an update, *Make Anki cards* refusing there; a one-game install (1cbe102: `Kotoba3DS.3gx` in the game's folder, no
-  default.3gx, its flags changed in place by `FlagSwapVersion`). Still to see: Dragon Quest XI (the tester), this build on a New 3DS (nothing of it should run there). Next: to `test`
+  default.3gx, its flags changed in place by `FlagSwapVersion`). Still to see: one under another file name (9def7a8, with
+  `LoadedPlugin`; the log line ends with the file's path), Dragon Quest XI (the tester), this build on a New 3DS (nothing of it should run there). Next: to `test`
   when the owner says so. README / UPDATING / a CHANGELOG draft are on alpha for the owner to review. Closing such a game from HOME shows
   Luma's own "A console reboot is needed to close extended memory games" (0xD86007F3) and restarts: not ours to change.
 - Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
