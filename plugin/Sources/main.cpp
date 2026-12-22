@@ -33,6 +33,7 @@
 #include "core/menu_view.hpp"
 #include "core/net.hpp"
 #include "core/search.hpp"
+#include "core/swap_version.hpp"
 #include "core/textbox.hpp"
 #include "core/textlines.hpp"
 #include "screen_ui.hpp"
@@ -568,18 +569,19 @@ static void Present() {
     const Screen &t = OSD::GetTopScreen(), &b = OSD::GetBottomScreen();
     u8 *top = (u8 *)t.LeftFramebuffer, *bottom = (u8 *)b.LeftFramebuffer;
     const u32 topBytes = 400 * t.Stride, bottomBytes = 320 * b.Stride;
-    if (t.Is3DEnabled && t.RightFramebuffer && (u8 *)t.RightFramebuffer != top) memcpy((u8 *)t.RightFramebuffer, top, topBytes);
+    if (t.Is3DEnabled && t.RightFramebuffer && (u8 *)t.RightFramebuffer != top) kt::copyWords((u8 *)t.RightFramebuffer, top, topBytes);
     OSD::SwapBuffers();
     const Screen &t2 = OSD::GetTopScreen(), &b2 = OSD::GetBottomScreen();
-    if ((u8 *)t2.LeftFramebuffer != top && t2.Stride * 400 == topBytes) memcpy((u8 *)t2.LeftFramebuffer, top, topBytes);
-    if (t2.Is3DEnabled && t2.RightFramebuffer && (u8 *)t2.RightFramebuffer != top) memcpy((u8 *)t2.RightFramebuffer, top, topBytes);
-    if ((u8 *)b2.LeftFramebuffer != bottom && b2.Stride * 320 == bottomBytes) memcpy((u8 *)b2.LeftFramebuffer, bottom, bottomBytes);
+    if ((u8 *)t2.LeftFramebuffer != top && t2.Stride * 400 == topBytes) kt::copyWords((u8 *)t2.LeftFramebuffer, top, topBytes);
+    if (t2.Is3DEnabled && t2.RightFramebuffer && (u8 *)t2.RightFramebuffer != top) kt::copyWords((u8 *)t2.RightFramebuffer, top, topBytes);
+    if ((u8 *)b2.LeftFramebuffer != bottom && b2.Stride * 320 == bottomBytes) kt::copyWords((u8 *)b2.LeftFramebuffer, bottom, bottomBytes);
 }
 
 static const kt::Rgb kPanel(15, 18, 22), kPanelEdge(70, 78, 90), kInk(237, 237, 237), kGreyInk(138, 144, 153),
     kGood(123, 216, 143), kWarn(255, 170, 90);
 
 // "Reading the screen..." in a box in the middle of the touchscreen, shown at once.
+static u64 g_busyShownAt = 0;
 static void ShowBusy(const std::string &line1, const std::string &line2 = "") {
     ScreenCanvas c(OSD::GetBottomScreen());
     c.fill(16, 84, 288, 68, kPanelEdge);
@@ -588,6 +590,7 @@ static void ShowBusy(const std::string &line1, const std::string &line2 = "") {
     tr.draw(c, 30, line2.empty() ? 107 : 95, line1, 18, kInk);
     if (!line2.empty()) tr.draw(c, 30, 121, line2, 15, kGreyInk);
     Present();
+    g_busyShownAt = osGetTime();
 }
 
 // ---------------------------------------------------------------------------
@@ -1157,13 +1160,16 @@ static void ShotDone(u64 waitedMs) {
 }
 
 // Starts writing the screenshot in g_shotJob. onlyDeferred: only one put off by a lid close, if there is one
-// (whichever thread asks first starts it, once).
-static void StartScreenshotThread(bool onlyDeferred = false) {
+// (whichever thread asks first starts it, once). No memory for the writer's thread: written here and now, but only on
+// the plugin's own thread (hereToo). CTRPF's event thread has a 4 KB stack, too small for it, and the plugin's thread
+// could start on the next screenshot meanwhile: from there it stays put off, for the plugin's thread to try again.
+static void StartScreenshotThread(bool onlyDeferred = false, bool hereToo = true) {
     {
         ShotLock lock;
         if (onlyDeferred && !g_shotDeferred) return;
-        g_shotDeferred = false;
         g_shotThread = threadCreate(WriteShot, nullptr, 32 * 1024, 0x3F, -2, false);
+        if (!g_shotThread && !hereToo) return;
+        g_shotDeferred = false;
         if (g_shotThread) return;
     }
     WriteShot(nullptr);  // no thread: now, then
@@ -1237,21 +1243,13 @@ static bool SaveWord(const kt::Entry &e, const kt::Result &r, const std::string 
                      std::string &status, std::string &line) {
     const u64 t0 = osGetTime();
     std::string shot = SaveScreenshot();
-    bool fresh = File::Exists(kLogPath) != 1;
-    File f;
-    if (File::Open(f, kLogPath, File::WRITE | File::CREATE | File::APPEND | File::SYNC) != File::SUCCESS) {
-        status = std::string("Could not write ") + kLogPath;
-        return false;
-    }
     std::string text;
-    if (fresh)
+    if (File::Exists(kLogPath) != 1)
         text += "#time\ttitle_id\texpression\treading\tdefinition\tscreenshot\tquery\tinflection\tentry\tsentence\n";
     line = kt::mineLogLine(Timestamp(), TitleIdHex(), e, r, shot, query, sentence, g_kanjiForm);
     text += line + "\n";
-    bool ok = f.Write(text.data(), text.size()) == File::SUCCESS;
-    f.Close();
-    if (!ok) {
-        status = "Could not save (is the SD card full?)";
+    if (!AppendLines(kLogPath, text)) {  // a line of its own, also after one a power cut or an editor left without its end
+        status = "Could not save to mined.tsv (is the SD card full?)";
         return false;
     }
     int n = CountSaved();
@@ -1744,7 +1742,10 @@ static std::string FindModel() {
     return "";
 }
 
+// Not for every line: showing a frame takes 15-30 ms on an Old 3DS (the only console that reads the lines one at a
+// time), as much as a sixth of a short line's reading. Twice a second says as much.
 static void LocalProgress(unsigned i, unsigned n) {
+    if (osGetTime() - g_busyShownAt < 500) return;
     ShowBusy("Reading the screen...", Utils::Format("line %u of %u", i + 1, n));
 }
 
@@ -2191,7 +2192,14 @@ static void ReadAndLookUp(int mode) {
 // ---------------------------------------------------------------------------
 // kt::netStart, with what the heap looked like in the log: "not enough memory for networking"
 // after a long session came from a heap with room left but none of it in one piece.
+static bool PluginMemoryIsPrivate();
 static bool NetStart(std::string &error) {
+    if (!PluginMemoryIsPrivate() && *(vu32 *)0x1FF80040 > 0x4000000) {  // the swap version (core/swap_version.hpp)
+        error = "this game uses extra memory, and networking doesn't work in such games on this console.\n"
+                "Do this in another game: your saved words are kept.";
+        LogOcr("net: not started: the swap version");
+        return false;
+    }
     u32 freeKB = HeapFree() / 1024, largestKB = LargestFreeKB();
     bool ok = kt::netStart(error);
     if (ok)
@@ -2351,7 +2359,12 @@ static void MakeCards() {
     }
     if (!cards.empty()) {
         CloseKnown();  // it's searched where it is: closed while it grows
-        AppendLines(kKnownPath, cards);
+        if (!AppendLines(kKnownPath, cards))
+            Notice("Make Anki cards",
+                   std::string("The words are cards now, but ") + kKnownPath +
+                       " couldn't be written (is the SD card full?): they aren't green in lookups until you get the list "
+                       "from your PC again (Known words).",
+                   kCardsHelp);
     }
     g_knownLoaded = false;
 }
@@ -2799,9 +2812,187 @@ static bool OnMenuOpening() {  // CTRPF's menu key (Select) opens the plugin's o
     return false;
 }
 
+// ---------------------------------------------------------------------------
+// Extended-memory games on an Old 3DS: the plugin's swap version (core/swap_version.hpp says why)
+//
+// The normal version copies itself, with two flags changed, into the game's folder, and the console restarts: Luma
+// takes the copy from then on. The copy keeps itself up to date with default.3gx (an update is used from the next
+// start). A game with another plugin in its folder never gets here: Luma loads that one instead of ours.
+// Installed for that one game only (the README's other way: the file in the game's folder), that file itself is changed
+// instead: Luma loads one .3gx from the folder, whichever comes first, whatever its name. So Luma is asked which.
+// ---------------------------------------------------------------------------
+static const char *kNormalPlugin = "/luma/plugins/default.3gx";
+
+static bool PluginMemoryIsPrivate() {
+    MemInfo mem;
+    PageInfo page;
+    return R_FAILED(svcQueryMemory(&mem, &page, 0x07000000)) || mem.state == MEMSTATE_PRIVATE;  // where Luma maps it
+}
+
+extern "C" int g_loaderTries;                         // framework_fixes.cpp
+extern "C" Result PLGLDR__GetPluginPath(char *path);  // in CTRPF; asks Luma, which writes at most 255 bytes
+
+static std::string LoadedPlugin() {  // the plugin file Luma loaded; empty when it doesn't say
+    char path[256] = {0};
+    if (g_loaderTries <= 0 || R_FAILED(PLGLDR__GetPluginPath(path))) return "";
+    path[sizeof(path) - 1] = '\0';
+    return path;
+}
+
+// Calls fn(chunk, bytes) over what the swap version of the plugin file `normal` holds, in order. False when that
+// isn't Kotoba3DS's normal version or can't be read, or when fn returned false.
+template <typename Fn>
+static bool ForEachSwapChunk(const std::string &normal, Fn fn) {
+    constexpr u32 kChunk = 32 * 1024;
+    File f;
+    if (File::Open(f, normal, File::READ) != File::SUCCESS) return false;
+    u8 *buf = (u8 *)malloc(kChunk);
+    const u64 size = f.GetSize();
+    bool ok = buf && size > 0 && size <= 5 * 1024 * 1024;  // no bigger than the plugin's own memory
+    for (u64 at = 0; ok && at < size;) {
+        const u32 n = (u32)std::min<u64>(kChunk, size - at);
+        ok = f.Read(buf, n) == File::SUCCESS && (at > 0 || kt::swapver::makeSwapVersion(buf, n)) && fn(buf, n);
+        at += n;
+    }
+    free(buf);
+    f.Close();
+    return ok;
+}
+
+static bool IsSwapVersion(const std::string &path, const std::string &normal) {  // whole, and of the same build
+    File copy;
+    if (File::Open(copy, path, File::READ) != File::SUCCESS) return false;
+    u8 *buf = (u8 *)malloc(32 * 1024);
+    u64 total = 0;
+    const bool same = buf && ForEachSwapChunk(normal, [&](const u8 *chunk, u32 n) {
+        total += n;
+        return total <= copy.GetSize() && copy.Read(buf, n) == File::SUCCESS && memcmp(buf, chunk, n) == 0;
+    }) && total == copy.GetSize();
+    free(buf);
+    copy.Close();
+    return same;
+}
+
+static bool WriteSwapVersion(const std::string &path, const std::string &normal) {
+    const std::string part = path + ".part";  // not .3gx: Luma never loads it
+    File f;
+    bool made = false;  // at the first chunk: nothing is written when `normal` isn't there or isn't ours
+    const bool written = ForEachSwapChunk(normal, [&](const u8 *chunk, u32 n) {
+        if (!made)
+            made = File::Open(f, part, File::WRITE | File::CREATE | File::TRUNCATE | File::SYNC) == File::SUCCESS;
+        return made && f.Write(chunk, n) == File::SUCCESS;
+    });
+    if (!made) return false;
+    f.Close();
+    if (!written || !IsSwapVersion(part, normal)) {  // read back: Luma runs whatever is in it
+        File::Remove(part);
+        return false;
+    }
+    return ReplaceFile(part, path);
+}
+
+// Turns a normal plugin file into the swap version where it is: only the four bytes of its flags are written. For a
+// one-game install, whose file may be the only plugin on the card: putting a copy in its place (ReplaceFile) has a
+// moment with no .3gx there, and after a power cut in it nothing of ours would run any more to put it back.
+static bool FlagSwapVersion(const std::string &path) {
+    constexpr u32 kChunk = 32 * 1024, at = kt::swapver::kFlagsAt;
+    File f;
+    if (File::Open(f, path, File::READ | File::WRITE | File::SYNC) != File::SUCCESS) return false;
+    u8 *buf = (u8 *)malloc(kChunk);
+    const u32 n = (u32)std::min<u64>(kChunk, f.GetSize());
+    u8 back[4] = {0};
+    const bool ok = buf && n && f.Read(buf, n) == File::SUCCESS && kt::swapver::makeSwapVersion(buf, n) &&
+                    f.Seek(at, File::SET) == File::SUCCESS && f.Write(buf + at, 4) == File::SUCCESS &&
+                    f.Seek(at, File::SET) == File::SUCCESS && f.Read(back, 4) == File::SUCCESS &&
+                    memcmp(back, buf + at, 4) == 0;
+    free(buf);
+    f.Close();
+    return ok;
+}
+
+enum class SwapNews { kNone, kSetUp, kFailed };
+static SwapNews g_swapNews = SwapNews::kNone;  // to tell the player once the game is on screen
+
+static void SetUpSwapVersion() {
+    using kt::swapver::Action;
+    const Action action = kt::swapver::whatToDo(System::IsNew3DS(), *(vu32 *)0x1FF80040, PluginMemoryIsPrivate());
+    if (action == Action::kNothing) return;
+    const std::string dir = "/luma/plugins/" + TitleIdHex(), normal = kNormalPlugin;
+    std::string path = LoadedPlugin();
+    if (path.empty() && File::Exists(dir + "/Kotoba3DS.3gx") == 1) path = dir + "/Kotoba3DS.3gx";  // the README's name
+    const bool own = path.compare(0, dir.size() + 1, dir + "/") == 0;  // this game's: the copy, or a one-game install
+    if (!own) path = dir + "/Kotoba3DS-swap.3gx";
+    const u64 t0 = osGetTime();
+    auto log = [&](const char *did) {
+        LogOcr(Utils::Format("swap version: %s (%lu ms): ", did, (unsigned long)(osGetTime() - t0)) + path);
+    };
+    if (own && action == Action::kSetUp) {  // turned into the swap version where it is
+        const bool ok = FlagSwapVersion(path);
+        g_swapNews = ok ? SwapNews::kSetUp : SwapNews::kFailed;
+        log(ok ? "this game's own plugin file changed, the console has to restart"
+               : "this game's own plugin file couldn't be changed");
+        return;
+    }
+    const bool there = File::Exists(path) == 1, good = there && IsSwapVersion(path, normal);
+    const char *did = "up to date";
+    if (action == Action::kRefresh) {
+        if (!there) return;  // loaded some other way: nothing of ours to keep up
+        // no default.3gx (a one-game install) or not ours: the file stays as it is
+        if (!good)
+            did = WriteSwapVersion(path, normal) ? "updated, used from the next start"
+                                                 : "not updated (no default.3gx of ours to copy, or the copy failed)";
+    } else if (good) {  // the copy is there and Luma took default.3gx all the same: a restart wouldn't help
+        did = "there, but Luma didn't load it";
+        g_swapNews = SwapNews::kFailed;
+    } else {
+        Directory::Create(dir);
+        const bool ok = WriteSwapVersion(path, normal);
+        did = ok ? "made, the console has to restart" : "couldn't be made";
+        g_swapNews = ok ? SwapNews::kSetUp : SwapNews::kFailed;
+    }
+    log(did);
+}
+
+static void TellSwapNews() {
+    Process::Pause();
+    kt::MenuView m(Text());
+    m.setTitle("Kotoba3DS");
+    const bool restart = g_swapNews == SwapNews::kSetUp;
+    if (restart) {
+        m.setMessage("Kotoba3DS has set itself up for this game, so that the HOME Menu can open while you play.\n\n"
+                     "The console has to restart now. This happens only once for this game.");
+        m.setButtons({" Restart"});
+    } else {
+        m.setMessage("This game uses extra memory, and Kotoba3DS couldn't set itself up for it (is the SD card full?).\n\n"
+                     "Don't press HOME in this game: the console would stop with an error. Save, then hold the POWER "
+                     "button to turn it off.");
+        m.setButtons({" Close"});
+    }
+    MenuEvent ev;
+    do ev = MenuInput(m, Key::A);
+    while (ev.type != MenuEvent::kButton && !(ev.key & (Key::A | Key::B)));
+    const bool lid = SleepRequested();  // the lid closed it, not the player: shown again when it opens
+    if (!lid) g_swapNews = SwapNews::kNone;
+    if (restart && !lid) {
+        LogOcr("swap version: restarting the console");
+        Sleep(Milliseconds(300));  // the log line reaches the card
+        svcKernelSetState(7);      // restart, as Luma itself does it
+        Sleep(Seconds(3));
+        LogOcr("swap version: still running after the restart");
+        Notice("Kotoba3DS", "The console didn't restart. Hold the POWER button to turn it off, then turn it on again.\n\n"
+                            "Don't press HOME before that: the console would stop with an error.");
+    }
+    WaitForRelease();
+    ResumeGame();
+}
+
 static void Watcher(void) {
     if (SleepRequested()) return;  // the console is going to sleep: not now
     StartScreenshotThread(true);  // one put off by a lid close
+    if (g_swapNews != SwapNews::kNone) {
+        TellSwapNews();
+        return;
+    }
     if (g_openMenu) {
         g_openMenu = false;
         Process::Pause();
@@ -2823,8 +3014,6 @@ static void Watcher(void) {
 // ---------------------------------------------------------------------------
 // Runs before the game's first instruction: records the game's memory budget as the game will
 // see it (Nintendo's SDK sizes the game's heap from these), for games that crash at start.
-extern "C" int g_loaderTries;  // framework_fixes.cpp
-
 static void LogBootMemory() {
     s64 appRegion = 0, appUsed = 0, sysUsed = 0, baseUsed = 0;
     svcGetSystemInfo(&appRegion, 0x10000, 0x80);  // Luma: the APPLICATION region's size
@@ -2845,6 +3034,7 @@ static void LogBootMemory() {
                          TitleIdHex().c_str(), (unsigned long)(appMemAlloc / 1024), (long)(commitMax / 1024),
                          (long)(commitNow / 1024), (long)(appRegion / 1024), (long)(appUsed / 1024),
                          (long)(sysUsed / 1024), (long)(baseUsed / 1024), (unsigned long)(__ctru_heap_size / 1024)));
+    if (!PluginMemoryIsPrivate()) LogOcr("boot: the plugin's memory is shared: Luma can swap it, no networking");
 }
 
 // ---------------------------------------------------------------------------
@@ -3058,14 +3248,20 @@ static void GiveGameItsMemory() {
 // finish at the game's priority rather than lose the picture mined.tsv names. Nothing freed here: when the game
 // exits, the plugin's memory may already be going away. Luma waits 10 s for the plugin's answer.
 static void WaitForScreenshotWriter() {
-    StartScreenshotThread(true);  // put off by a lid close and not started yet
+    StartScreenshotThread(true, false);  // put off by a lid close and not started yet (this is CTRPF's event thread)
     Handle writer = 0;  // a handle of our own: the plugin's thread may free its one meanwhile (FinishScreenshot)
+    bool putOff;
     {
         ShotLock lock;
+        putOff = g_shotDeferred;
         if (g_shotThread) {
             svcSetThreadPriority(threadGetHandle(g_shotThread), 0x18);
             if (R_FAILED(svcDuplicateHandle(&writer, threadGetHandle(g_shotThread)))) writer = 0;
         }
+    }
+    if (putOff) {
+        static const char kLine[] = "screenshot not written yet: no memory for its thread\n";
+        WriteLog(kLine, sizeof(kLine) - 1);
     }
     if (!writer) return;
     svcWaitSynchronization(writer, 8000000000LL);  // the first write of a session has taken up to 3.5 s
@@ -3085,6 +3281,24 @@ static void LogExit(u64 since) {
     if (n > 0 && n < (int)sizeof(line)) WriteLog(line, (size_t)n);
 }
 
+// "swap:" in the log, for the swap version (core/swap_version.hpp, extended-memory games on an Old 3DS): when Luma asked
+// for the plugin's memory and when it was back. A HOME Menu crash with no "swap: out" line before it: Luma asked too
+// late. (Like LogExit: nothing allocated, small enough for CTRPF's 4 KB stack.)
+static u64 g_swapOutAt = 0;
+static void LogSwap(bool out) {
+    const u64 now = osGetTime();
+    const u32 s = (u32)(now / 1000 % 86400);
+    char line[96];
+    int n = snprintf(line, sizeof(line), "swap: %s at %02lu:%02lu:%02lu", out ? "out" : "back",
+                     (unsigned long)(s / 3600), (unsigned long)(s / 60 % 60), (unsigned long)(s % 60));
+    if (out) g_swapOutAt = now;
+    else n += snprintf(line + n, sizeof(line) - n, ", away %lu ms", (unsigned long)(now - g_swapOutAt));
+    if (n > 0 && n + 1 < (int)sizeof(line)) {
+        line[n++] = '\n';
+        WriteLog(line, (size_t)n);
+    }
+}
+
 static void OnGameExit() {
     const u64 t0 = osGetTime();
     WaitForScreenshotWriter();
@@ -3101,17 +3315,21 @@ static void OnGameExit() {
 
 // What CTRPF's background thread reports (Process::Event; its numbers, read from the pinned build's code: 0 the
 // game exits, 1-4 sleep / HOME Menu in and out, 5 before the plugin's memory is swapped out, 6 once it is back).
-// 5 and 6 only come on an Old 3DS whose Luma swaps the plugin out all the same: Kotoba3DS.plgInfo asks it not to
-// (SwapNotNeeded). This replaces OnProcessExit(), which this CTRPF never calls.
+// 5 and 6 only come on an Old 3DS, with the swap version (core/swap_version.hpp) or a Luma that swaps the plugin out all
+// the same: Kotoba3DS.plgInfo asks it not to (SwapNotNeeded). This replaces OnProcessExit(), which this CTRPF never calls.
 static void OnProcessEvent(Process::Event event) {
     switch ((int)event) {
         case 0: OnGameExit(); break;
         case 5:
             // the game may be closed from the HOME Menu, and the plugin isn't told then: the picture first
+            LogSwap(true);
             WaitForScreenshotWriter();
             WriteMemSites(false);
             break;
-        case 6: WriteMemSites(true); break;
+        case 6:
+            WriteMemSites(true);
+            LogSwap(false);
+            break;
         default: break;
     }
 }
@@ -3142,6 +3360,7 @@ int main(void) {
     LoadSettings();
     LogOcr(Utils::Format("start: game %s, plugin heap %lu KB, heap free %lu KB", TitleIdHex().c_str(),
                          (unsigned long)(__ctru_heap_size / 1024), (unsigned long)(HeapFree() / 1024)));
+    SetUpSwapVersion();
     {   // CTRPF's own screenshot hotkey stays off: the plugin makes its screenshots itself
         bool *enabled = nullptr;
         u32 *hotkey = nullptr;

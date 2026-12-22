@@ -271,11 +271,59 @@ check(words == sorted(words, key=lambda w: w.encode()), "sorted by bytes, as the
 check(run("known") == 0 and open(os.path.join(kdir, "known.txt"), encoding="utf-8").read().splitlines()[1:] == words,
       "mine.py known puts known.txt on the 3DS")
 
+# --clear: the words with cards go, everything else stays byte for byte, also a line cut off inside a character (a
+# power cut) and a word saved while the cards were made
+row = lambda s, word, reading, entry, rest="": (f"2026-10-20 09:00:{s:02d}\t0004000000123400\t{word}\t{reading}\t1. x\t\t"
+                                                f"{word}\t\t{entry}{rest}").encode()
+tsv = os.path.join(kdir, "mined.tsv")
+cut, late = row(3, "犬", "いぬ", 7)[:-20] + b"\xe7\x8a", row(9, "鳥", "とり", 8, "\t鳥だ。")
+real_make = mine.make_card
+def make_and_save(cfg, enricher, row, *a, **k):  # the player saves 鳥 while the first card is made
+    with open(tsv, "rb") as f:
+        have = f.read()
+    if late not in have:
+        with open(tsv, "ab") as f:
+            f.write(late + b"\n")
+    return "added"
+mine.make_card = make_and_save
+for how in (("--sd", sd), ()):  # the card in the PC, then over FTP
+    os.path.exists(mine.STATE_FILE) and os.remove(mine.STATE_FILE)
+    with open(tsv, "wb") as f:
+        f.write(b"#time\ttitle_id\n" + row(1, "本", "ほん", 1) + b"\r\n" + cut + b"\n")
+    code = run("--clear", *how)
+    with open(tsv, "rb") as f:
+        left = f.read()
+    check(code == 0 and left == b"#time\ttitle_id\n" + late + b"\n", f"--clear {how[:1]}: a damaged line doesn't stop it, a word saved meanwhile stays")
+check(not os.path.exists(tsv + ".tmp"), "no .tmp left on the card")
+kept = mine.without_done(b"#h\n" + cut + b"\n" + row(1, "本", "ほん", 1) + b"\n", {mine.row_key(mine.parse_log(row(1, "本", "ほん", 1))[0])})
+check(kept == b"#h\n" + cut + b"\n", "a line without a card is kept byte for byte")
+mine.make_card = real_make
+
+# two readings of one word, or its entry in two dictionaries, saved within a second are two words
+a, b, c = (mine.parse_log(row(5, "上手", r, e))[0] for r, e in (("じょうず", 1), ("うわて", 2), ("じょうず", 3)))
+done = {mine.row_key(a)}
+check(mine.is_done(a, done) and not mine.is_done(b, done) and not mine.is_done(c, done), "saved in the same second: told apart")
+check(all(mine.is_done(r, {"2026-10-20 09:00:05|0004000000123400|上手"}) for r in (a, b, c)),
+      "a word imported by an older version still counts as done (no second card)")
+
+# a dictionary's stylesheet on the card applies to its own entry only
+import yomitan
+for css, want in {
+    '.a::after { content: "}"; color: red } .b { x: y }': '.s .a::after{ content: "}"; color: red }.s .b{ x: y }',
+    '@media (prefers-color-scheme: dark) { .a, .b { x: y } }': '@media (prefers-color-scheme: dark){.s .a,.s .b{ x: y }}',
+    ':is(.a, .b) i, [t="x,{"] { x: y }': '.s :is(.a, .b) i,.s [t="x,{"]{ x: y }',
+    '@import url("a;b.css"); .a { x: y; & .c { z: w } }': '@import url("a;b.css");.s .a{ x: y; & .c { z: w } }',
+    '@keyframes k { from { x: y } to { x: z } } .a { x: y }': '@keyframes k{ from { x: y } to { x: z } }.s .a{ x: y }',
+}.items():
+    check(yomitan.scope_css(css, ".s") == want, f"scoped: {css}  ->  {yomitan.scope_css(css, '.s')}")
+check('[data-dictionary="A \\"B\\" \\\\"] .a{' in yomitan.glossary_html(["x"], 'A "B" \\', "", ".a { x: y }"),
+      "a title with quotes in the selector")
+
 # dry run with dictionaries missing doesn't crash
 cfg["dictionaries"] = {"glossary": ["nope.zip"], "pitch": [], "frequency": []}
 cfg["audio"]["enabled"] = False
 json.dump(cfg, open(cfgp, "w"))
-os.remove(mine.STATE_FILE)
+os.path.exists(mine.STATE_FILE) and os.remove(mine.STATE_FILE)
 check(run("--dry-run") == 0, "dry run with a missing dictionary")
 
 print("\nALL PASSED" if not fails else f"\n{fails} FAILED")

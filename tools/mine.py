@@ -191,7 +191,13 @@ def save_state(done):
 
 
 def row_key(row):
-    return f"{row['time']}|{row['title_id']}|{row['expression']}"
+    """What tells one saved word from the others: also two readings of a word (上手) saved within the same second."""
+    return f"{row['time']}|{row['title_id']}|{row['expression']}|{row.get('reading', '')}|{row.get('entry', '')}"
+
+
+def is_done(row, done):
+    """Whether the word has its card. imported.json's older lines have no reading and entry."""
+    return row_key(row) in done or f"{row['time']}|{row['title_id']}|{row['expression']}" in done
 
 
 # ---------------------------------------------------------------------------
@@ -223,8 +229,11 @@ class LocalSource(Source):
             return None
 
     def write(self, rel, data):
-        with open(self._p(rel), "wb") as f:
+        """Through a .tmp file: stopped halfway (the card pulled out), the old file is still whole."""
+        tmp = self._p(rel) + ".tmp"
+        with open(tmp, "wb") as f:
             f.write(data)
+        os.replace(tmp, self._p(rel))
 
 
 class FtpSource(Source):
@@ -851,6 +860,13 @@ def make_card(cfg, enricher, row, img=None, dry_run=False, log=print):
     return "added"
 
 
+def without_done(data, done):
+    """mined.tsv without the words that have their cards. Every other line stays as it is, byte for byte."""
+    keep = [l for l in data.splitlines()
+            if l.startswith(b"#") or any(not is_done(r, done) for r in parse_log(l))]
+    return b"\n".join(keep) + b"\n"
+
+
 def mark_done(row):
     with _state_lock:
         done = load_state()
@@ -867,7 +883,7 @@ def run_import(cfg, args):
             print("No mined.tsv on the 3DS yet - save a word in the plugin first.")
             return 0
         rows = parse_log(data)
-        new = [r for r in rows if row_key(r) not in done]
+        new = [r for r in rows if not is_done(r, done)]
         print(f"{len(rows)} saved words, {len(new)} new" +
               (f" ({len(rows) - len(new)} already made into cards)." if len(rows) != len(new) else "."))
         enricher = Enricher(cfg) if new else None
@@ -904,10 +920,10 @@ def run_import(cfg, args):
                     print("Not flagged (Anki kept them open in an editor): " + ", ".join(PENDING_FLAGS.values())
                           + ". Flag them by hand (Ctrl+1 in the Browse window), or close the editor and run again.")
             if args.clear and failed == 0:
-                keep = [l for l in data.decode("utf-8").splitlines()
-                        if l.startswith("#") or (l.strip() and row_key(parse_log(l.encode())[0]) not in done)]
-                src.write("mined.tsv", ("\n".join(keep) + "\n").encode())
-                print("Cleared imported words from the 3DS log.")
+                now = src.read("mined.tsv")  # again: a word may have been saved while the cards were made
+                if now is not None:
+                    src.write("mined.tsv", without_done(now, done))
+                    print("Cleared imported words from the 3DS log.")
         return 1 if failed else 0
     finally:
         src.close()

@@ -1,5 +1,6 @@
 #include "core/deinflect.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 #include "core/dict.hpp"
@@ -20,6 +21,33 @@ const uint32_t V1 = POS_V1, V5 = POS_V5, VK = POS_VK, VS = POS_VSI, ADJ = POS_AD
 // Never destroyed on purpose: freeing at game exit can crash the plugin (see main.cpp).
 std::vector<Rule> *gRulesPtr = nullptr;
 #define gRules (*gRulesPtr)
+
+// The rules by the last character of what they take off (~570 rules, ~10 a character): only those a word can end
+// with are tried, in the order of gRules. A search deinflects every start of the text at each place, so this was most
+// of its CPU time.
+struct RuleGroup {
+    uint32_t last;  // the character's three UTF-8 bytes; 0: any other end (the rules that take nothing off)
+    std::vector<uint16_t> rules;  // indices in gRules, ascending
+};
+std::vector<RuleGroup> *gGroupsPtr = nullptr;
+
+uint32_t lastKana(const std::string &s) {  // the last three bytes: every rule ends with a three-byte character
+    const size_t n = s.size();
+    if (n < 3) return 0;
+    return (uint32_t)(uint8_t)s[n - 3] << 16 | (uint32_t)(uint8_t)s[n - 2] << 8 | (uint8_t)s[n - 1];
+}
+
+const std::vector<uint16_t> &rulesFor(const std::string &word) {
+    const uint32_t last = lastKana(word);
+    const std::vector<RuleGroup> &g = *gGroupsPtr;
+    size_t lo = 1, hi = g.size();  // g[0]: any other end; the rest sorted
+    while (lo < hi) {
+        const size_t mid = lo + (hi - lo) / 2;
+        if (g[mid].last < last) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo < g.size() && g[lo].last == last ? g[lo].rules : g[0].rules;
+}
 
 void add(const std::string &from, const std::string &to, uint32_t in, uint32_t out, const char *reason) {
     Rule r;
@@ -186,6 +214,26 @@ void buildRules() {
     static const char *naSuffix[] = {"な", "に", "だ", "で", "です", "だった", "でした",
                                      "じゃない", "ではない", "だろう", "でしょう", "なら"};
     for (const char *s : naSuffix) add(s, "", 0, NA, "na-adjective");
+
+    std::vector<uint32_t> ends(1, 0);
+    for (const Rule &r : gRules) ends.push_back(lastKana(r.from));
+    std::sort(ends.begin(), ends.end());
+    ends.erase(std::unique(ends.begin(), ends.end()), ends.end());
+    gGroupsPtr = new std::vector<RuleGroup>(ends.size());
+    for (size_t g = 0; g < ends.size(); g++) {
+        RuleGroup &group = (*gGroupsPtr)[g];
+        group.last = ends[g];
+        for (int pass = 0; pass < 2; pass++) {  // counted first: no room left over
+            size_t n = 0;
+            for (size_t i = 0; i < gRules.size(); i++) {
+                const uint32_t last = lastKana(gRules[i].from);
+                if (last != ends[g] && last != 0) continue;
+                n++;
+                if (pass) group.rules.push_back((uint16_t)i);
+            }
+            if (!pass) group.rules.reserve(n);
+        }
+    }
 }
 
 bool endsWith(const std::string &s, const std::string &suf) {
@@ -203,7 +251,8 @@ std::vector<Candidate> deinflect(const std::string &word) {
     for (size_t idx = 0; idx < out.size() && out.size() < 400; idx++) {
         Candidate cur = out[idx];  // copy: out may reallocate
         if (cur.reasons.size() >= 7) continue;
-        for (const Rule &r : gRules) {
+        for (uint16_t i : rulesFor(cur.text)) {
+            const Rule &r = gRules[i];
             if (cur.type != 0 && (cur.type & r.in) == 0) continue;
             if (cur.type == 0 && cur.reasons.size() > 0) continue;
             if (!endsWith(cur.text, r.from)) continue;

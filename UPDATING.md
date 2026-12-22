@@ -25,3 +25,6 @@ kept.
   replaces them with the standard ones.
 - **If you installed the plugin for one game only** (`SD:/luma/plugins/<TitleID>/Kotoba3DS.3gx`),
   delete that copy: the zip puts the new plugin at `SD:/luma/plugins/default.3gx`.
+- **On an original 3DS, 3DS XL or 2DS,** games that use extra memory have their own copy of the
+  plugin. It updates itself the next time you start the game, and the new version is used from the
+  start after that.

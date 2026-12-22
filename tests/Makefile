@@ -48,14 +48,19 @@ test_switch: test_switch.cpp libvocr.a $(CORE) $(wildcard ../plugin/Includes/cor
 test_memshare: test_memshare.cpp ../plugin/Sources/core/mem_share.cpp ../plugin/Includes/core/mem_share.hpp
 	$(CXX) $(CXXFLAGS) -I../plugin/Includes -o $@ test_memshare.cpp ../plugin/Sources/core/mem_share.cpp
 
-run: test_wrap test_core test_ocr_core test_ui test_memshare
+# the plugin's copy for extended-memory games: ./test_swapver [Kotoba3DS.3gx]
+test_swapver: test_swapver.cpp ../plugin/Sources/core/swap_version.cpp ../plugin/Includes/core/swap_version.hpp
+	$(CXX) $(CXXFLAGS) -I../plugin/Includes -o $@ test_swapver.cpp ../plugin/Sources/core/swap_version.cpp
+
+run: test_wrap test_core test_ocr_core test_ui test_memshare test_swapver
 	./test_memshare
+	./test_swapver
 	./test_core $(DICT)
 	./test_wrap $(DICT)
 	./test_ocr_core $(DICT)
 	./test_ui $(DICT)
 
 clean:
-	rm -f test_meta test_switch test_display test_memshare test_core test_net bmp_tool test_wrap test_ocr_core test_ui libvocr.a vocr_*.o
+	rm -f test_swapver test_meta test_switch test_display test_memshare test_core test_net bmp_tool test_wrap test_ocr_core test_ui libvocr.a vocr_*.o
 
 .PHONY: run clean

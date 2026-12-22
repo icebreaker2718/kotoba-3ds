@@ -44,6 +44,8 @@ SearchOutput scanWordAt(Dictionary &dict, const std::string &text, size_t start,
 // Splits text into words for the "tap a word" list: greedy longest dictionary
 // match from each position, one character where nothing matches. The pieces join back to `text`.
 std::vector<std::string> chunkText(Dictionary &dict, const std::string &text, uint32_t maxChars = 12);
+// The piece of chunkText's that starts at i: where it ends.
+size_t chunkEnd(Dictionary &dict, const std::string &text, size_t i, uint32_t maxChars = 12);
 
 // Picks the spelling the player actually saw: if the matched key is one of the entry's
 // kanji forms, use that form instead of the default headword.

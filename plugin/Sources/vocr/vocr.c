@@ -117,12 +117,13 @@ static int is_gate_magic(const unsigned char *b)
 }
 static unsigned umin(unsigned a, unsigned b) { return a < b ? a : b; }
 
-/* Kotoba3DS: the same CRC-32 a byte at a time from a table (built on first use: 1 KB) instead of a bit at a
- * time, ~7 instructions a byte where the bitwise loop took ~50 (the 1.2 MB model's check: ~60 M ARM
- * instructions -> ~9 M). Also used by vocr_textspot6.c. */
+/* Kotoba3DS: the same CRC-32 four bytes at a time from tables (built on first use: 4 KB) instead of a bit at a
+ * time: ~4 cycles a byte on the ARM11 where a byte at a time took ~15 (each step waits for the last one's table
+ * read) and the bitwise loop ~50 instructions (the 1.2 MB model's check at the first read). Also used by
+ * vocr_textspot6.c. */
 uint32_t vocr__crc32_ieee(const unsigned char *p, size_t n)
 {
-    static uint32_t tab[256];
+    static uint32_t tab[4][256];   /* tab[k][v]: byte v followed by k zero bytes */
     static int ready = 0;
     uint32_t c = 0xFFFFFFFFu;
     if (!ready) {
@@ -131,11 +132,17 @@ uint32_t vocr__crc32_ieee(const unsigned char *p, size_t n)
         for (i = 0; i < 256u; i++) {
             uint32_t v = i;
             for (b = 0; b < 8; b++) v = (v >> 1) ^ (0xEDB88320u & (0u - (v & 1u)));
-            tab[i] = v;
+            tab[0][i] = v;
         }
+        for (i = 0; i < 256u; i++)
+            for (b = 1; b < 4; b++) tab[b][i] = (tab[b - 1][i] >> 8) ^ tab[0][tab[b - 1][i] & 0xFFu];
         ready = 1;
     }
-    while (n--) c = (c >> 8) ^ tab[(c ^ *p++) & 0xFFu];
+    for (; n >= 4u; n -= 4u, p += 4) {
+        c ^= rd32(p);
+        c = tab[3][c & 0xFFu] ^ tab[2][(c >> 8) & 0xFFu] ^ tab[1][(c >> 16) & 0xFFu] ^ tab[0][c >> 24];
+    }
+    while (n--) c = (c >> 8) ^ tab[0][(c ^ *p++) & 0xFFu];
     return ~c;
 }
 #define crc32_ieee vocr__crc32_ieee
@@ -931,44 +938,56 @@ static float relu_f(float v) { return v > 0.0f ? v : 0.0f; }
 static float relu_f(float v) { return (v + fabsf(v)) * 0.5f; }
 #endif
 
-/* Kotoba3DS addition: the taps of the depthwise layers and of the first convolution for 8
- * channels at a time in ARM VFP assembly (the ARM11's VFP11): each tap's 8 inputs and 8 weights
- * in two VLDMs (two registers a cycle) instead of 16 VLDRs, and the 8 sums in s16-s23 throughout.
- * VMLA rounds the product before the add, as the C code's a = a + w * x, in the same tap order,
- * so the sums are the C code's bits. acc[8] in and out; t: the first tap's input and weights, the
- * byte steps to the next tap of a row (dx) and to the next row (dy), taps per row, rows (>= 1). */
+/* Kotoba3DS addition: an output position of the depthwise layers and of the first convolution in ARM VFP
+ * assembly (the ARM11's VFP11), 8 channels at a time: the sums start as the biases in s16-s23 and stay there; each
+ * tap's 8 inputs and 8 weights come in two VLDMs (two registers a cycle) instead of 16 VLDRs. VMLA rounds the product
+ * before the add, as the C code's a = a + w * x, in the same tap order, so the sums are the C code's bits. The ReLU
+ * clears negative sums as integers in the output (BIC with the sign: +0 for them and for -0, the others' bits as
+ * they are: relu_f's results). t: the first tap's input and weights, the byte steps to the next tap of a row (xs, ws)
+ * and to the next row (xr, wr), taps per row, rows (>= 1), blocks of 8 channels, bias, out. */
 #if defined(__arm__) && !defined(__thumb__) && !defined(VOCR_NEON) && defined(__VFP_FP__) && !defined(__SOFTFP__) && \
     !defined(VOCR_NO_VFP_ASM)
 #define VOCR_VFP_ASM 1
 typedef struct {
     const float *x, *w;
     uint32_t xs, ws, kw, ndy, xr, wr;
+    const float *bias;
+    float *out;
+    uint32_t blocks;
 } vocr_taps;
-void vocr__dw8(float *acc, const vocr_taps *t);   /* x: 8 channels of input per tap */
-void vocr__cv8(float *acc, const vocr_taps *t);   /* x: one input value per tap (one input channel) */
-__asm__(".pushsection .text.vocr__dw8,\"ax\",%progbits\n"
+void vocr__dw_relu(const vocr_taps *t);   /* x: 8 channels of input per tap, the next 8 for the next block */
+void vocr__cv_relu(const vocr_taps *t);   /* x: one input value per tap (one input channel) */
+__asm__(".pushsection .text.vocr__dw_relu,\"ax\",%progbits\n"
         ".syntax unified\n"
         ".arm\n"
         ".fpu vfp\n"
-        ".align 2\n"
         ".macro VOCR_TAPS name, scalar\n"
+        ".align 5\n"
         ".global \\name\n"
         ".type \\name, %function\n"
         "\\name:\n"
-        "    push    {r4-r9, lr}\n"
+        "    push    {r4-r11, lr}\n"
         "    vpush   {d8-d11}\n"
-        "    vldmia  r0, {s16-s23}\n"
-        "    ldm     r1, {r2-r9}\n"
+        "    sub     sp, sp, #12\n"
+        "    ldm     r0, {r2-r12}\n"            /* r2 x, r3 w, r4 xs, r5 ws, r6 kw, r7 rows, r8 xr, r9 wr, r10 bias, */
+        "    str     r12, [sp]\n"               /* r11 out, blocks on the stack */
+        "    str     r11, [sp, #4]\n"
+        "    str     r7, [sp, #8]\n"
+        "0:\n"
+        "    vldmia  r10!, {s16-s23}\n"
+        "    mov     r11, r2\n"
+        "    mov     r12, r3\n"
         "1:\n"
-        "    mov     ip, r6\n"
-        "    mov     r1, r2\n"
-        "    mov     lr, r3\n"
+        "    mov     r0, r6\n"
+        "    mov     r1, r11\n"
+        "    mov     lr, r12\n"
         "2:\n"
-        "    vldmia  lr, {s8-s15}\n"
         ".if \\scalar\n"
         "    vldr    s0, [r1]\n"
+        "    vldmia  lr, {s8-s15}\n"
         "    add     r1, r1, r4\n"
         "    add     lr, lr, r5\n"
+        "    subs    r0, r0, #1\n"
         "    vmla.f32 s16, s8, s0\n"
         "    vmla.f32 s17, s9, s0\n"
         "    vmla.f32 s18, s10, s0\n"
@@ -978,9 +997,11 @@ __asm__(".pushsection .text.vocr__dw8,\"ax\",%progbits\n"
         "    vmla.f32 s22, s14, s0\n"
         "    vmla.f32 s23, s15, s0\n"
         ".else\n"
+        "    vldmia  lr, {s8-s15}\n"
         "    vldmia  r1, {s0-s7}\n"
         "    add     r1, r1, r4\n"
         "    add     lr, lr, r5\n"
+        "    subs    r0, r0, #1\n"
         "    vmla.f32 s16, s8, s0\n"
         "    vmla.f32 s17, s9, s1\n"
         "    vmla.f32 s18, s10, s2\n"
@@ -990,19 +1011,44 @@ __asm__(".pushsection .text.vocr__dw8,\"ax\",%progbits\n"
         "    vmla.f32 s22, s14, s6\n"
         "    vmla.f32 s23, s15, s7\n"
         ".endif\n"
-        "    subs    ip, ip, #1\n"
         "    bne     2b\n"
-        "    add     r2, r2, r8\n"
-        "    add     r3, r3, r9\n"
         "    subs    r7, r7, #1\n"
+        "    add     r11, r11, r8\n"
+        "    add     r12, r12, r9\n"
         "    bne     1b\n"
-        "    vstmia  r0, {s16-s23}\n"
+        "    ldr     lr, [sp, #4]\n"
+        "    str     r10, [sp, #4]\n"           /* bias's place while its register is an output's */
+        "    vstmia  lr, {s16-s23}\n"
+        "    ldmia   lr, {r0, r1, r7, r10-r12}\n"
+        "    bic     r0, r0, r0, asr #31\n"
+        "    bic     r1, r1, r1, asr #31\n"
+        "    bic     r7, r7, r7, asr #31\n"
+        "    bic     r10, r10, r10, asr #31\n"
+        "    bic     r11, r11, r11, asr #31\n"
+        "    bic     r12, r12, r12, asr #31\n"
+        "    stmia   lr!, {r0, r1, r7, r10-r12}\n"
+        "    ldmia   lr, {r0, r1}\n"
+        "    ldr     r10, [sp, #4]\n"
+        "    ldr     r12, [sp]\n"
+        "    ldr     r7, [sp, #8]\n"
+        "    bic     r0, r0, r0, asr #31\n"
+        "    bic     r1, r1, r1, asr #31\n"
+        "    stmia   lr!, {r0, r1}\n"
+        "    add     r3, r3, #32\n"
+        ".if \\scalar == 0\n"
+        "    add     r2, r2, #32\n"
+        ".endif\n"
+        "    subs    r12, r12, #1\n"
+        "    str     lr, [sp, #4]\n"
+        "    str     r12, [sp]\n"
+        "    bne     0b\n"
+        "    add     sp, sp, #12\n"
         "    vpop    {d8-d11}\n"
-        "    pop     {r4-r9, pc}\n"
+        "    pop     {r4-r11, pc}\n"
         ".size \\name, .-\\name\n"
         ".endm\n"
-        "    VOCR_TAPS vocr__dw8, 0\n"
-        "    VOCR_TAPS vocr__cv8, 1\n"
+        "    VOCR_TAPS vocr__dw_relu, 0\n"
+        "    VOCR_TAPS vocr__cv_relu, 1\n"
         ".purgem VOCR_TAPS\n"
         ".popsection\n");
 #endif
@@ -1059,6 +1105,24 @@ static VOCR_NOINLINE void k_conv1(const vocr_op *op, const float *win, float *ou
                 vst1q_f32(o + c0 + 12, a3);
             }
 #endif
+#ifdef VOCR_VFP_ASM
+            if (relu && op->bias && dy1 > dy0 && C >= 8u) {
+                vocr_taps tp;
+                tp.x = win + (size_t)(t * op->sw) * Hi + (unsigned)(r0 + (int)dy0);
+                tp.w = op->w + (size_t)(dy0 * kw) * C;
+                tp.xs = Hi * 4u;
+                tp.ws = C * 4u;
+                tp.kw = kw;
+                tp.ndy = dy1 - dy0;
+                tp.xr = 4u;
+                tp.wr = kw * C * 4u;
+                tp.bias = op->bias;
+                tp.out = o;
+                tp.blocks = C / 8u;
+                vocr__cv_relu(&tp);
+                c0 = C & ~7u;
+            }
+#endif
             /* Scalar: 8 channels per pass with the sums in registers (see mm_f32). */
             for (; c0 + 8 <= C; c0 += 8) {
                 float a0, a1, a2, a3, a4, a5, a6, a7;
@@ -1068,23 +1132,6 @@ static VOCR_NOINLINE void k_conv1(const vocr_op *op, const float *win, float *ou
                 } else {
                     a0 = a1 = a2 = a3 = a4 = a5 = a6 = a7 = 0.0f;
                 }
-#ifdef VOCR_VFP_ASM
-                if (dy1 > dy0) {
-                    float acc[8];
-                    vocr_taps tp;
-                    acc[0] = a0, acc[1] = a1, acc[2] = a2, acc[3] = a3, acc[4] = a4, acc[5] = a5, acc[6] = a6, acc[7] = a7;
-                    tp.x = win + (size_t)(t * op->sw) * Hi + (unsigned)(r0 + (int)dy0);
-                    tp.w = op->w + (size_t)(dy0 * kw) * C + c0;
-                    tp.xs = Hi * 4u;
-                    tp.ws = C * 4u;
-                    tp.kw = kw;
-                    tp.ndy = dy1 - dy0;
-                    tp.xr = 4u;
-                    tp.wr = kw * C * 4u;
-                    vocr__cv8(acc, &tp);
-                    a0 = acc[0], a1 = acc[1], a2 = acc[2], a3 = acc[3], a4 = acc[4], a5 = acc[5], a6 = acc[6], a7 = acc[7];
-                }
-#else
                 for (dy = dy0; dy < dy1; dy++)
                     for (dx = 0; dx < kw; dx++) {
                         const float x = win[(size_t)(t * op->sw + dx) * Hi + (unsigned)(r0 + (int)dy)];
@@ -1098,7 +1145,6 @@ static VOCR_NOINLINE void k_conv1(const vocr_op *op, const float *win, float *ou
                         a6 = a6 + wt[6] * x;
                         a7 = a7 + wt[7] * x;
                     }
-#endif
                 if (relu) { /* straight from the registers (through s[], gcc 13 stores and reloads each) */
                     a0 = relu_f(a0), a1 = relu_f(a1), a2 = relu_f(a2), a3 = relu_f(a3);
                     a4 = relu_f(a4), a5 = relu_f(a5), a6 = relu_f(a6), a7 = relu_f(a7);
@@ -1181,6 +1227,24 @@ static VOCR_NOINLINE void k_dw(const vocr_op *op, const float *win, float *out, 
                 vst1q_f32(o + c0 + 12, a3);
             }
 #endif
+#ifdef VOCR_VFP_ASM
+            if (relu && op->bias && dy1 > dy0 && C >= 8u) {
+                vocr_taps tp;
+                tp.x = win + ((size_t)(t * op->sw) * Hi + (unsigned)(r0 + (int)dy0)) * C;
+                tp.w = op->w + (size_t)(dy0 * kw) * C;
+                tp.xs = Hi * C * 4u;
+                tp.ws = C * 4u;
+                tp.kw = kw;
+                tp.ndy = dy1 - dy0;
+                tp.xr = C * 4u;
+                tp.wr = kw * C * 4u;
+                tp.bias = op->bias;
+                tp.out = o;
+                tp.blocks = C / 8u;
+                vocr__dw_relu(&tp);
+                c0 = C & ~7u;
+            }
+#endif
             /* Scalar: 8 channels per pass with the sums in registers (see mm_f32). */
             for (; c0 + 8 <= C; c0 += 8) {
                 float a0, a1, a2, a3, a4, a5, a6, a7;
@@ -1190,23 +1254,6 @@ static VOCR_NOINLINE void k_dw(const vocr_op *op, const float *win, float *out, 
                 } else {
                     a0 = a1 = a2 = a3 = a4 = a5 = a6 = a7 = 0.0f;
                 }
-#ifdef VOCR_VFP_ASM
-                if (dy1 > dy0) {
-                    float acc[8];
-                    vocr_taps tp;
-                    acc[0] = a0, acc[1] = a1, acc[2] = a2, acc[3] = a3, acc[4] = a4, acc[5] = a5, acc[6] = a6, acc[7] = a7;
-                    tp.x = win + ((size_t)(t * op->sw) * Hi + (unsigned)(r0 + (int)dy0)) * C + c0;
-                    tp.w = op->w + (size_t)(dy0 * kw) * C + c0;
-                    tp.xs = Hi * C * 4u;
-                    tp.ws = C * 4u;
-                    tp.kw = kw;
-                    tp.ndy = dy1 - dy0;
-                    tp.xr = C * 4u;
-                    tp.wr = kw * C * 4u;
-                    vocr__dw8(acc, &tp);
-                    a0 = acc[0], a1 = acc[1], a2 = acc[2], a3 = acc[3], a4 = acc[4], a5 = acc[5], a6 = acc[6], a7 = acc[7];
-                }
-#else
                 for (dy = dy0; dy < dy1; dy++)
                     for (dx = 0; dx < kw; dx++) {
                         const float *x = win + ((size_t)(t * op->sw + dx) * Hi + (unsigned)(r0 + (int)dy)) * C + c0;
@@ -1220,7 +1267,6 @@ static VOCR_NOINLINE void k_dw(const vocr_op *op, const float *win, float *out, 
                         a6 = a6 + wt[6] * x[6];
                         a7 = a7 + wt[7] * x[7];
                     }
-#endif
                 if (relu) { /* straight from the registers (through s[], gcc 13 stores and reloads each) */
                     a0 = relu_f(a0), a1 = relu_f(a1), a2 = relu_f(a2), a3 = relu_f(a3);
                     a4 = relu_f(a4), a5 = relu_f(a5), a6 = relu_f(a6), a7 = relu_f(a7);
@@ -1536,6 +1582,75 @@ typedef uint32_t vocr_word __attribute__((may_alias));
 #else
 typedef uint32_t vocr_word;
 #endif
+#ifdef VOCR_VFP_ASM
+/* In assembly for the usual input, a ReLU's outputs (Kotoba3DS, 2026-12-22): vocr__maxbits returns the largest of n
+ * floats' bits as unsigned ints (n a multiple of 8; 0x80000000 or more: one of them has its sign set), and
+ * vocr__q16pos writes the words of n values >= +0: no sign to take off and put back, the steps of the loop below 8 values
+ * at a time, so that none waits for the VFP. */
+uint32_t vocr__maxbits(const float *x, unsigned n);
+void vocr__q16pos(const float *x, unsigned n, void *q, unsigned step, const float *inv);
+__asm__(".pushsection .text.vocr__q16pos,\"ax\",%progbits\n"
+        ".syntax unified\n"
+        ".arm\n"
+        ".fpu vfp\n"
+        ".align 5\n"
+        ".global vocr__maxbits\n"
+        ".type vocr__maxbits, %function\n"
+        "vocr__maxbits:\n"
+        "    push    {r4-r9, lr}\n"
+        "    mov     r12, #0\n"
+        "1:\n"
+        "    ldmia   r0!, {r2-r9}\n"
+        "    subs    r1, r1, #8\n"
+        "    pld     [r0, #32]\n"
+        ".irp r, r2, r3, r4, r5, r6, r7, r8, r9\n"
+        "    cmp     \\r, r12\n"
+        "    movhi   r12, \\r\n"
+        ".endr\n"
+        "    cmp     r1, #0\n"
+        "    bne     1b\n"
+        "    mov     r0, r12\n"
+        "    pop     {r4-r9, pc}\n"
+        ".size vocr__maxbits, .-vocr__maxbits\n"
+        ".align 5\n"
+        ".global vocr__q16pos\n"
+        ".type vocr__q16pos, %function\n"
+        "vocr__q16pos:\n"                        /* r0 x, r1 n, r2 q, r3 bytes from word to word, [sp] inv */
+        "    ldr     r12, [sp]\n"
+        "    push    {r4-r11, lr}\n"
+        "    mov     lr, #0x3F000000\n"          /* 0.5 */
+        "    vldr    s8, [r12]\n"
+        "    vmov    s9, lr\n"
+        "1:\n"
+        "    vldmia  r0!, {s0-s7}\n"
+        "    subs    r1, r1, #8\n"
+        "    pld     [r0, #32]\n"
+        ".irp r, s0, s1, s2, s3, s4, s5, s6, s7\n"
+        "    vmul.f32 \\r, \\r, s8\n"
+        ".endr\n"
+        ".irp r, s0, s1, s2, s3, s4, s5, s6, s7\n"
+        "    vadd.f32 \\r, \\r, s9\n"
+        ".endr\n"
+        ".irp r, s0, s1, s2, s3, s4, s5, s6, s7\n"
+        "    vcvt.s32.f32 \\r, \\r\n"
+        ".endr\n"
+        "    vmov    r4, r5, s0, s1\n"
+        "    vmov    r6, r7, s2, s3\n"
+        "    vmov    r8, r9, s4, s5\n"
+        "    vmov    r10, r11, s6, s7\n"
+        "    pkhbt   r4, r4, r5, lsl #16\n"
+        "    pkhbt   r6, r6, r7, lsl #16\n"
+        "    pkhbt   r8, r8, r9, lsl #16\n"
+        "    pkhbt   r10, r10, r11, lsl #16\n"
+        "    str     r4, [r2], r3\n"
+        "    str     r6, [r2], r3\n"
+        "    str     r8, [r2], r3\n"
+        "    str     r10, [r2], r3\n"
+        "    bne     1b\n"
+        "    pop     {r4-r11, pc}\n"
+        ".size vocr__q16pos, .-vocr__q16pos\n"
+        ".popsection\n");
+#endif
 /* quant16_plain's numbers for an even K, laid out for vocr__k2x8 (Kotoba3DS addition): positions
  * 2i and 2i + 1 interleaved by pairs of k, each pair (q(k), q(k + 1)) one word, and an odd last
  * position stored as usual. Element k of position p is at (p & ~1) K + (k & ~1) 2 + (p & 1) 2
@@ -1558,6 +1673,13 @@ static void quant16_pairs(const float *x, size_t xs, unsigned K, unsigned P, int
         const unsigned step = il ? 2u : 1u; /* words from one pair of k to the next */
         uint32_t mb = 0;
         float mx, inv;
+#ifdef VOCR_VFP_ASM
+        const uint32_t top = K && !(K & 7u) ? vocr__maxbits(xp, K) : 0x80000000u;
+        if (top < 0x80000000u) mb = top; /* no sign set */
+        else
+#else
+        const uint32_t top = 0x80000000u;
+#endif
         for (k = 0; k < K; k++) {
             const uint32_t a = xb[k] & 0x7FFFFFFFu;
             if (a > mb) mb = a;
@@ -1570,6 +1692,13 @@ static void quant16_pairs(const float *x, size_t xs, unsigned K, unsigned P, int
         }
         inv = 32767.0f / mx;
         sx[p] = mx / 32767.0f;
+#ifdef VOCR_VFP_ASM
+        if (top < 0x80000000u) {
+            vocr__q16pos(xp, K, qw, step * 4u, &inv);
+            continue;
+        }
+#endif
+        (void)top;
         for (k = 0; k < K; k += 2, qw += step) {
             int v0 = (int)(fabsf(xp[k] * inv) + 0.5f), v1 = (int)(fabsf(xp[k + 1] * inv) + 0.5f);
             if ((int32_t)xb[k] < 0) v0 = -v0;
@@ -1603,79 +1732,95 @@ static void quant16(const float *x, size_t xs, unsigned K, unsigned P, int16_t *
  * pair of k, one word (x_p(k), x_p(k + 1)) then one word (x_p+1(k), x_p+1(k + 1)). Each weight is
  * sign-extended once for both positions: 16 instructions per 16 multiply-accumulates where one
  * position at a time takes 23. The ARM version keeps both positions' sums for 4 outputs in r4-r11
- * and runs the 8 outputs as two halves; its loop is software-pipelined, so it reads (and ignores)
- * up to 16 bytes past the weights and 8 past x. */
+ * and runs the 8 outputs as two halves. Its loop is software-pipelined: the order of the instructions
+ * was searched for with the ARM11's latencies (4 cycles from a load to a multiply or an SXTB16, 2 from
+ * SXTB16 to a multiply), 17 cycles a pair of k where the straightforward order stalled for 5 more
+ * (2026-12-22), and the 17th holds a PLD: without an L2 cache (Old 3DS) a layer's weights come from
+ * main memory every tile. It reads (and ignores) up to 12 bytes past the weights (the second half's last load); the
+ * model's block has 32 spare bytes after it. */
 #if defined(__ARM_FEATURE_SIMD32) && defined(__arm__) && !defined(__thumb__) && !defined(VOCR_SIMD32_EMULATE)
 void vocr__k2x8(const void *w, const void *x, unsigned npairs, int32_t *out);
-/* r0 w, r1 x, r2 xa, r3 xb, r12 a weight word, lr its sign-extended halves; r4-r7 position p's
- * sums for the half's 4 outputs, r8-r11 position p + 1's; [sp] out, w, x, x end */
+/* r0 w, r1 x, r2 xa, r3 xb, r12 and lr the weight words and their sign-extended halves; r4-r7 position p's
+ * sums for the half's 4 outputs, r8-r11 position p + 1's; [sp] out, w, x, x end, bytes of the loop's first
+ * round to skip (it does 8 pairs of k a round) */
 __asm__(".pushsection .text.vocr__k2x8,\"ax\",%progbits\n"
         ".syntax unified\n"
         ".arm\n"
-        ".align 2\n"
-        ".global vocr__k2x8\n"
-        ".type vocr__k2x8, %function\n"
-        "vocr__k2x8:\n"
-        "    push    {r4-r11, lr}\n"
-        "    sub     sp, sp, #16\n"
-        "    add     r2, r1, r2, lsl #3\n"
-        "    str     r3, [sp, #0]\n"
-        "    str     r0, [sp, #4]\n"
-        "    str     r1, [sp, #8]\n"
-        "    str     r2, [sp, #12]\n"
-        ".macro VOCR_K2X8_PAIR\n"
-        "    sxtb16  lr, r12\n"
-        "    smlad   r6, lr, r2, r6\n"
-        "    smlad   r10, lr, r3, r10\n"
-        "    sxtb16  lr, r12, ror #8\n"
-        "    ldr     r12, [r0], #16\n"
-        "    smlad   r7, lr, r2, r7\n"
-        "    smlad   r11, lr, r3, r11\n"
-        "    sxtb16  lr, r12\n"
-        "    smlad   r4, lr, r2, r4\n"
-        "    smlad   r8, lr, r3, r8\n"
-        "    sxtb16  lr, r12, ror #8\n"
-        "    ldr     r12, [r0, #4]\n"
-        "    smlad   r5, lr, r2, r5\n"
+        ".macro VOCR_K2X8_PAIR last\n"
         "    ldr     r2, [r1], #4\n"
-        "    smlad   r9, lr, r3, r9\n"
         "    ldr     r3, [r1], #4\n"
+        "    sxtb16  r12, lr, ror #8\n"
+        "    sxtb16  lr, lr\n"
+        "    smlad   r5, r12, r2, r5\n"
+        "    smlad   r9, r12, r3, r9\n"
+        "    ldr     r12, [r0, #4]\n"
+        "    pld     [r0, #80]\n"
+        "    smlad   r8, lr, r3, r8\n"
+        "    smlad   r4, lr, r2, r4\n"
+        "    sxtb16  lr, r12, ror #8\n"
+        "    sxtb16  r12, r12\n"
+        "    smlad   r7, lr, r2, r7\n"
+        "    smlad   r10, r12, r3, r10\n"
+        "    smlad   r11, lr, r3, r11\n"
+        ".if \\last\n"
+        "    ldr     r3, [sp, #12]\n"
+        ".endif\n"
+        "    ldr     lr, [r0, #16]!\n"
+        "    smlad   r6, r12, r2, r6\n"
         ".endm\n"
         ".macro VOCR_K2X8_HALF off\n"
         "    ldr     r0, [sp, #4]\n"
         "    ldr     r1, [sp, #8]\n"
-        "    ldr     lr, [sp, #12]\n"
-        "    add     r0, r0, #(\\off / 2)\n"
-        "    sub     lr, lr, r1\n"
+        "    ldr     r2, [sp, #16]\n"
         "    mov     r4, #0\n"
+        ".if \\off\n"
+        "    add     r0, r0, #(\\off / 2)\n"
+        ".endif\n"
         "    mov     r5, #0\n"
+        "    ldr     lr, [r0]\n"
         "    mov     r6, #0\n"
         "    mov     r7, #0\n"
         "    mov     r8, #0\n"
         "    mov     r9, #0\n"
         "    mov     r10, #0\n"
+        "    cmp     r2, #0\n"
         "    mov     r11, #0\n"
-        "    ldr     r12, [r0, #4]\n"
-        "    ldr     r2, [r1], #4\n"
-        "    ldr     r3, [r1], #4\n"
-        "    tst     lr, #8\n"
-        "    bne     2f\n"
+        "    addne   pc, pc, r2\n"
+        "    nop\n"
         "1:\n"
-        "    VOCR_K2X8_PAIR\n"
-        "2:\n"
-        "    VOCR_K2X8_PAIR\n"
-        "    ldr     lr, [sp, #12]\n"
-        "    cmp     r1, lr\n"
-        "    bls     1b\n"
+        ".rept 7\n"
+        "    VOCR_K2X8_PAIR 0\n"
+        ".endr\n"
+        "    VOCR_K2X8_PAIR 1\n"
+        "    cmp     r1, r3\n"
+        "    bne     1b\n"
         "    ldr     lr, [sp, #0]\n"
+        ".if \\off\n"
         "    add     lr, lr, #\\off\n"
+        ".endif\n"
         "    stmia   lr, {r4-r7}\n"
         "    add     lr, lr, #32\n"
         "    stmia   lr, {r8-r11}\n"
         ".endm\n"
+        ".align 5\n"
+        ".global vocr__k2x8\n"
+        ".type vocr__k2x8, %function\n"
+        "vocr__k2x8:\n"
+        "    push    {r4-r11, lr}\n"
+        "    sub     sp, sp, #20\n"
+        "    add     r12, r1, r2, lsl #3\n"
+        "    str     r3, [sp, #0]\n"
+        "    str     r0, [sp, #4]\n"
+        "    str     r1, [sp, #8]\n"
+        "    str     r12, [sp, #12]\n"
+        "    rsb     r2, r2, #0\n"
+        "    and     r2, r2, #7\n"             /* pairs of k to leave out of the first round */
+        "    add     r2, r2, r2, lsl #4\n"     /* 17 instructions each */
+        "    mov     r2, r2, lsl #2\n"
+        "    str     r2, [sp, #16]\n"
         "    VOCR_K2X8_HALF 0\n"
         "    VOCR_K2X8_HALF 16\n"
-        "    add     sp, sp, #16\n"
+        "    add     sp, sp, #20\n"
         "    pop     {r4-r11, pc}\n"
         ".purgem VOCR_K2X8_PAIR\n"
         ".purgem VOCR_K2X8_HALF\n"
@@ -1699,6 +1844,62 @@ static void vocr__k2x8(const void *w, const void *x, unsigned npairs, int32_t *o
 #endif
 #endif
 
+#if defined(VOCR_SIMD32) && defined(__ARM_FEATURE_SIMD32) && defined(__arm__) && !defined(__thumb__) && \
+    !defined(VOCR_SIMD32_EMULATE)
+/* One position (Kotoba3DS): out[0..7] = the exact sums over npairs pairs of k (0: none) from packed weights and a plain
+ * input x (2-byte aligned: the word loads may be unaligned, which the ARM11 does itself). In an order without
+ * stalls but one, as vocr__k2x8. */
+void vocr__k1x8(const void *w, const void *x, unsigned npairs, int32_t *out);
+__asm__(".pushsection .text.vocr__k1x8,\"ax\",%progbits\n"
+        ".syntax unified\n"
+        ".arm\n"
+        ".align 5\n"
+        ".global vocr__k1x8\n"
+        ".type vocr__k1x8, %function\n"
+        "vocr__k1x8:\n"
+        "    add     r12, r1, r2, lsl #2\n"
+        "    push    {r3-r11, lr}\n"             /* [sp] out */
+        "    str     r12, [sp, #-8]!\n"          /* [sp] x end */
+        "    cmp     r1, r12\n"
+        ".irp r, r4, r5, r6, r7, r8, r9, r10, r11\n"
+        "    mov     \\r, #0\n"
+        ".endr\n"
+        "    beq     2f\n"
+        "1:\n"
+        "    ldr     lr, [r0, #8]\n"
+        "    ldr     r2, [r1], #4\n"
+        "    ldr     r12, [r0, #4]\n"
+        "    pld     [r0, #80]\n"
+        "    sxtb16  r3, lr, ror #8\n"
+        "    sxtb16  lr, lr\n"
+        "    smlad   r9, r3, r2, r9\n"
+        "    sxtb16  r3, r12, ror #8\n"
+        "    smlad   r8, lr, r2, r8\n"
+        "    smlad   r7, r3, r2, r7\n"
+        "    ldr     lr, [r0, #12]\n"
+        "    sxtb16  r3, r12\n"
+        "    ldr     r12, [r0], #16\n"
+        "    smlad   r6, r3, r2, r6\n"
+        "    sxtb16  r3, lr\n"
+        "    sxtb16  lr, lr, ror #8\n"
+        "    smlad   r10, r3, r2, r10\n"
+        "    ldr     r3, [sp]\n"
+        "    smlad   r11, lr, r2, r11\n"
+        "    sxtb16  lr, r12, ror #8\n"
+        "    sxtb16  r12, r12\n"
+        "    cmp     r1, r3\n"
+        "    smlad   r5, lr, r2, r5\n"
+        "    smlad   r4, r12, r2, r4\n"
+        "    bne     1b\n"
+        "2:\n"
+        "    ldr     r3, [sp, #8]\n"
+        "    add     sp, sp, #12\n"
+        "    stmia   r3, {r4-r11}\n"
+        "    pop     {r4-r11, pc}\n"
+        ".size vocr__k1x8, .-vocr__k1x8\n"
+        ".popsection\n");
+#endif
+
 #ifdef VOCR_SIMD32
 /* mm_i16 for packed weights (vocr_pack_simd32): for each pair of k, 16 bytes hold
  * [w(k,j) w(k,j+1) w(k+1,j) w(k+1,j+1)] for j = 0, 2, 4, 6; an odd last k is unpacked. */
@@ -1716,42 +1917,10 @@ static void mm_i16_simd32(const int8_t *qw, const float *scale, const float *bia
             int32_t c0 = 0, c1 = 0, c2 = 0, c3 = 0, c4 = 0, c5 = 0, c6 = 0, c7 = 0;
             const uint32_t *w = (const uint32_t *)(const void *)(qw + (size_t)k0 * 8);
 #if defined(__ARM_FEATURE_SIMD32) && defined(__arm__) && !defined(__thumb__) && !defined(VOCR_SIMD32_EMULATE)
-            /* the same loop in ARM assembly: SXTB16's built-in ROR #8, no register spills */
             {
-                const int16_t *xk = xp + k0;
-                const int16_t *xe = xp + k0 + ((k1 - k0) & ~1u);
-                while (xk < xe) {
-                    uint32_t t0, t1, t2;
-                    __asm__ volatile(
-                        "ldrh   %[t0], [%[x]], #2\n\t"
-                        "ldrh   %[t1], [%[x]], #2\n\t"
-                        "pkhbt  %[t0], %[t0], %[t1], lsl #16\n\t"
-                        "ldr    %[t1], [%[w]], #4\n\t"
-                        "sxtb16 %[t2], %[t1]\n\t"
-                        "smlad  %[c0], %[t2], %[t0], %[c0]\n\t"
-                        "sxtb16 %[t2], %[t1], ror #8\n\t"
-                        "smlad  %[c1], %[t2], %[t0], %[c1]\n\t"
-                        "ldr    %[t1], [%[w]], #4\n\t"
-                        "sxtb16 %[t2], %[t1]\n\t"
-                        "smlad  %[c2], %[t2], %[t0], %[c2]\n\t"
-                        "sxtb16 %[t2], %[t1], ror #8\n\t"
-                        "smlad  %[c3], %[t2], %[t0], %[c3]\n\t"
-                        "ldr    %[t1], [%[w]], #4\n\t"
-                        "sxtb16 %[t2], %[t1]\n\t"
-                        "smlad  %[c4], %[t2], %[t0], %[c4]\n\t"
-                        "sxtb16 %[t2], %[t1], ror #8\n\t"
-                        "smlad  %[c5], %[t2], %[t0], %[c5]\n\t"
-                        "ldr    %[t1], [%[w]], #4\n\t"
-                        "sxtb16 %[t2], %[t1]\n\t"
-                        "smlad  %[c6], %[t2], %[t0], %[c6]\n\t"
-                        "sxtb16 %[t2], %[t1], ror #8\n\t"
-                        "smlad  %[c7], %[t2], %[t0], %[c7]\n\t"
-                        : [c0] "+r"(c0), [c1] "+r"(c1), [c2] "+r"(c2), [c3] "+r"(c3), [c4] "+r"(c4),
-                          [c5] "+r"(c5), [c6] "+r"(c6), [c7] "+r"(c7), [x] "+r"(xk), [w] "+r"(w),
-                          [t0] "=&r"(t0), [t1] "=&r"(t1), [t2] "=&r"(t2)
-                        :
-                        : "memory");
-                }
+                int32_t c[8];
+                vocr__k1x8(w, xp + k0, (k1 - k0) / 2u, c);
+                c0 = c[0], c1 = c[1], c2 = c[2], c3 = c[3], c4 = c[4], c5 = c[5], c6 = c[6], c7 = c[7];
                 k = k0 + ((k1 - k0) & ~1u);
             }
 #else
@@ -1829,6 +1998,87 @@ static VOCR_ALWAYS_INLINE void pair_out(const float *fs, const int32_t *is, cons
     }
 }
 
+#ifdef VOCR_VFP_ASM
+/* pair_out from one chunk's ints in assembly for the layers with a bias (Kotoba3DS, 2026-12-22): 8 outputs at a time
+ * through each step, so that none waits for the VFP's 8 cycles; the same operations in the same order. _relu: BIC
+ * with the sign on the stored bits, as vocr__dw_relu; _relu_res: (v + |v|) / 2, then the residual. */
+typedef struct {
+    const int32_t *is;
+    const float *scale, *bias, *sx;
+    float *y;
+    uint32_t ys;          /* bytes to the second position */
+    const float *res;
+    uint32_t rs;
+} vocr_pair;
+void vocr__out_bias(const vocr_pair *j);
+void vocr__out_relu(const vocr_pair *j);
+void vocr__out_relu_res(const vocr_pair *j);
+__asm__(".pushsection .text.vocr__pair_out,\"ax\",%progbits\n"
+        ".syntax unified\n"
+        ".arm\n"
+        ".fpu vfp\n"
+        ".macro VOCR_OUT name, relu, res\n"
+        ".align 5\n"
+        ".global \\name\n"
+        ".type \\name, %function\n"
+        "\\name:\n"
+        "    push    {r4-r11, lr}\n"
+        "    vpush   {d8-d15}\n"
+        "    ldm     r0, {r0-r7}\n"                 /* r0 is, r1 scale, r2 bias, r3 sx, r4 y, r5 ys, r6 res, r7 rs */
+        "    vldmia  r1, {s16-s23}\n"
+        "    mov     lr, #2\n"
+        "    vldmia  r2, {s24-s31}\n"
+        "1:\n"
+        "    vldmia  r3!, {s0}\n"
+        "    vmul.f32 s8, s16, s0; vmul.f32 s9, s17, s0; vmul.f32 s10, s18, s0; vmul.f32 s11, s19, s0\n"   /* scale * sx */
+        "    vmul.f32 s12, s20, s0; vmul.f32 s13, s21, s0; vmul.f32 s14, s22, s0; vmul.f32 s15, s23, s0\n"
+        "    vldmia  r0!, {s0-s7}\n"
+        "    vcvt.f32.s32 s0, s0; vcvt.f32.s32 s1, s1; vcvt.f32.s32 s2, s2; vcvt.f32.s32 s3, s3\n"
+        "    vcvt.f32.s32 s4, s4; vcvt.f32.s32 s5, s5; vcvt.f32.s32 s6, s6; vcvt.f32.s32 s7, s7\n"
+        "    vmul.f32 s0, s0, s8; vmul.f32 s1, s1, s9; vmul.f32 s2, s2, s10; vmul.f32 s3, s3, s11\n"
+        "    vmul.f32 s4, s4, s12; vmul.f32 s5, s5, s13; vmul.f32 s6, s6, s14; vmul.f32 s7, s7, s15\n"
+        "    vadd.f32 s0, s0, s24; vadd.f32 s1, s1, s25; vadd.f32 s2, s2, s26; vadd.f32 s3, s3, s27\n"
+        "    vadd.f32 s4, s4, s28; vadd.f32 s5, s5, s29; vadd.f32 s6, s6, s30; vadd.f32 s7, s7, s31\n"
+        ".if \\res\n"
+        "    vabs.f32 s8, s0; vabs.f32 s9, s1; vabs.f32 s10, s2; vabs.f32 s11, s3\n"
+        "    vabs.f32 s12, s4; vabs.f32 s13, s5; vabs.f32 s14, s6; vabs.f32 s15, s7\n"
+        "    mov     r12, #0x3F000000\n"
+        "    vadd.f32 s0, s0, s8; vadd.f32 s1, s1, s9; vadd.f32 s2, s2, s10; vadd.f32 s3, s3, s11\n"
+        "    vadd.f32 s4, s4, s12; vadd.f32 s5, s5, s13; vadd.f32 s6, s6, s14; vadd.f32 s7, s7, s15\n"
+        "    vmov    s8, r12\n"   /* 0.5 */
+        "    vmul.f32 s0, s0, s8; vmul.f32 s1, s1, s8; vmul.f32 s2, s2, s8; vmul.f32 s3, s3, s8\n"
+        "    vmul.f32 s4, s4, s8; vmul.f32 s5, s5, s8; vmul.f32 s6, s6, s8; vmul.f32 s7, s7, s8\n"
+        "    vldmia  r6, {s8-s15}\n"
+        "    add     r6, r6, r7\n"
+        "    vadd.f32 s0, s0, s8; vadd.f32 s1, s1, s9; vadd.f32 s2, s2, s10; vadd.f32 s3, s3, s11\n"
+        "    vadd.f32 s4, s4, s12; vadd.f32 s5, s5, s13; vadd.f32 s6, s6, s14; vadd.f32 s7, s7, s15\n"
+        ".endif\n"
+        "    vstmia  r4, {s0-s7}\n"
+        ".if \\relu\n"
+        "    ldmia   r4, {r2, r6-r12}\n"   /* r2 r6 r7: read already, or not needed */
+        "    bic     r2, r2, r2, asr #31\n"
+        "    bic     r6, r6, r6, asr #31\n"
+        "    bic     r7, r7, r7, asr #31\n"
+        "    bic     r8, r8, r8, asr #31\n"
+        "    bic     r9, r9, r9, asr #31\n"
+        "    bic     r10, r10, r10, asr #31\n"
+        "    bic     r11, r11, r11, asr #31\n"
+        "    bic     r12, r12, r12, asr #31\n"
+        "    stmia   r4, {r2, r6-r12}\n"
+        ".endif\n"
+        "    subs    lr, lr, #1\n"
+        "    add     r4, r4, r5\n"
+        "    bne     1b\n"
+        "    vpop    {d8-d15}\n"
+        "    pop     {r4-r11, pc}\n"
+        ".size \\name, .-\\name\n"
+        ".endm\n"
+        "    VOCR_OUT vocr__out_bias, 0, 0\n"
+        "    VOCR_OUT vocr__out_relu, 1, 0\n"
+        "    VOCR_OUT vocr__out_relu_res, 0, 1\n"
+        ".purgem VOCR_OUT\n"
+        ".popsection\n");
+#endif
 static void mm_i16_pairs(const int8_t *qw, const float *scale, const float *bias, const int16_t *qx,
                          const float *sx, unsigned K, unsigned P, float *y, size_t ys, const float *res,
                          size_t rs, int relu)
@@ -1856,6 +2106,23 @@ static void mm_i16_pairs(const int8_t *qw, const float *scale, const float *bias
         int32_t s[16];
         if (K <= W8I_CHUNK) { /* one chunk: S = 0 + float(c) = float(c) (an int's float is never -0) */
             vocr__k2x8(qw, xp, K / 2, s);
+#ifdef VOCR_VFP_ASM
+            if (kind == 1 || kind == 3 || kind == 7) {
+                vocr_pair j;
+                j.is = s;
+                j.scale = scale;
+                j.bias = bias;
+                j.sx = sx + p;
+                j.y = y + p * ys;
+                j.ys = (uint32_t)ys * 4u;
+                j.res = res ? res + p * rs : NULL;
+                j.rs = (uint32_t)rs * 4u;
+                if (kind == 7) vocr__out_relu_res(&j);
+                else if (kind == 3) vocr__out_relu(&j);
+                else vocr__out_bias(&j);
+                continue;
+            }
+#endif
             VOCR_PAIR_OUT(NULL, s);
         } else {
             float fs[16];
@@ -2677,21 +2944,16 @@ static unsigned gate_tile(const vocr_ctx *c, out_t *o, unsigned s0, unsigned s1,
 #define H2_STEP 4u
 #endif
 
+#ifdef VOCR_NEON
 /* any of the 8 values above thr (a NaN never is) */
 static int block_above(const float *v8, float thr)
 {
-#ifdef VOCR_NEON
     const int32x4_t kt = fkey(vdupq_n_f32(thr));
     const uint32x4_t gt = vorrq_u32(vcgtq_s32(fkey(vld1q_f32(v8)), kt), vcgtq_s32(fkey(vld1q_f32(v8 + 4)), kt));
     const uint32x2_t g2 = vorr_u32(vget_low_u32(gt), vget_high_u32(gt));
     return vget_lane_u32(vpmax_u32(g2, g2), 0) != 0;
-#else
-    unsigned j;
-    for (j = 0; j < 8; j++)
-        if (v8[j] > thr) return 1;
-    return 0;
-#endif
 }
+#endif
 
 /* One block's 8 logits v (classes cls0 + j < N) into a frame's state: its first maximum (bestv, besti), in
  * level 1 its largest non-blank logit (nbv; NULL in level 2) and the top-K (tv, tc; TK = 0: none). */
@@ -2701,7 +2963,11 @@ static void h2_update(const float *v, unsigned cls0, unsigned N, float *bestv, u
     unsigned j;
     float thr = nbv ? *nbv : *bestv;
     if (TK && tv[TK - 1] < thr) thr = tv[TK - 1];
+#ifdef VOCR_NEON
     if (!block_above(v, thr)) return;
+#else
+    if (!head_above(v, thr)) return; /* Kotoba3DS: by the floats' bits, no VFP compares (the same answer but for NaN) */
+#endif
     for (j = 0; j < 8 && cls0 + j < N; j++) {
         const float x = v[j];
         if (x > *bestv) {
@@ -3100,6 +3366,12 @@ static void ring_shift(float *ring, unsigned cap, unsigned halo, unsigned col)
 #ifdef VOCR_NEON
     /* 4 floats at a time, still forwards: each load comes before the store that could reach it */
     for (; i + 4 <= n; i += 4) vst1q_f32(ring + i, vld1q_f32(src + i));
+#endif
+#if defined(__GNUC__)
+    { /* Kotoba3DS: 8 at a time, forwards too (LDM / STM: each block is read whole before it is written) */
+        typedef struct { uint32_t v[8]; } __attribute__((may_alias)) block8;
+        for (; i + 8 <= n; i += 8) *(block8 *)(void *)(ring + i) = *(const block8 *)(const void *)(src + i);
+    }
 #endif
     for (; i < n; i++) ring[i] = src[i];
 }

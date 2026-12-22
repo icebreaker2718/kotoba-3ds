@@ -7,6 +7,7 @@
 
 #include <3ds.h>
 
+#include <algorithm>
 #include <cstring>
 
 #include "core/bmp.hpp"
@@ -60,20 +61,17 @@ bool SystemFont::pixels(uint32_t cp, uint8_t *out) {
     // glyph cells are laid out in rows with a 1-pixel border; the sheet is 8x8 tiles, each in
     // Morton (Z) order
     int x0 = (inSheet % perRow_) * (cellW_ + 1) + 1, y0 = (inSheet / perRow_) * (cellH_ + 1) + 1;
-    for (int y = 0; y < cellH_; y++)
-        for (int x = 0; x < cellW_; x++) {
-            int px = x0 + x, py = y0 + y;
-            uint8_t a = 0;
-            if (px < sheetW_ && py < sheetH_) {
-                int tile = (py >> 3) * (sheetW_ >> 3) + (px >> 3);
-                int tx = px & 7, ty = py & 7;
-                int m = (tx & 1) | ((ty & 1) << 1) | ((tx & 2) << 1) | ((ty & 2) << 2) | ((tx & 4) << 2) | ((ty & 4) << 3);
-                int pos = tile * 64 + m;
-                if (fmt_ == GPU_A4) a = (uint8_t)(((sheet[pos >> 1] >> ((pos & 1) * 4)) & 0xF) * 0x11);
-                else a = sheet[pos];
-            }
-            out[y * cellW_ + x] = a;
+    static const uint8_t kMorton[8] = {0, 1, 4, 5, 16, 17, 20, 21};  // a tile's column; its row: twice that
+    const int w = std::min(cellW_, sheetW_ - x0);  // the cell's columns inside the sheet
+    memset(out, 0, (size_t)cellW_ * cellH_);
+    for (int y = 0; y < cellH_ && y0 + y < sheetH_; y++, out += cellW_) {
+        const int py = y0 + y, row = (py >> 3) * (sheetW_ >> 3) * 64 + 2 * kMorton[py & 7];
+        for (int x = 0; x < w; x++) {
+            const int px = x0 + x, pos = row + (px >> 3) * 64 + kMorton[px & 7];
+            if (fmt_ == GPU_A4) out[x] = (uint8_t)(((sheet[pos >> 1] >> ((pos & 1) * 4)) & 0xF) * 0x11);
+            else out[x] = sheet[pos];
         }
+    }
     return true;
 }
 
@@ -113,7 +111,14 @@ void ScreenCanvas::fill(int x, int y, int w, int h, kt::Rgb c) {
         const u16 v = (u16)(px[0] | px[1] << 8);
         for (int xx = x; xx < x + w; xx++) {
             u16 *q = (u16 *)(void *)at(xx, y + h - 1);
-            for (int k = 0; k < h; k++) q[k] = v;
+            int k = 0;
+            if ((uintptr_t)q & 2) q[k++] = v;
+            const u32 two = (u32)v << 16 | v;  // then two pixels a word, eight at a time
+            for (; k + 8 <= h; k += 8) {
+                u32 *d = (u32 *)(void *)(q + k);
+                d[0] = two, d[1] = two, d[2] = two, d[3] = two;
+            }
+            for (; k < h; k++) q[k] = v;
         }
         return;
     }
