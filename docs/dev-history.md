@@ -931,6 +931,11 @@ were milder than said.
   s / b / w the same text; every box, line and confidence bit the same in the ARM build; 3 threads the same (111 screens);
   the older VOCR5 model too. `tests/test_vocr_kernels.c`: 26,700 random checks (deliberate mistakes are caught). Lookups: 107
   opened, 547 moves, every pixel of both screens the same; deinflection the same for 94,564 strings.
+- The built plugin file too (02ee926, alpha-dev): its own code, taken from the 3gx (loaded at 0x07000100 by its symbol table,
+  malloc and new redirected to a test program's), read all 668 screens under qemu-arm as an ARM11 MPCore: boxes, text and
+  confidence bits identical. The same estimate on the two files, an 8-line screen with loading: 2.66 -> 1.80 s.
+- On both cards since 2026-12-22 (New 3DS and Old 3DS XL); not run on a console yet. To compare: ocr_log.txt's "spotter
+  N ms", "read N in M ms", "view: opened in", "draw avg".
 - Tried and dropped: bigger recognizer batches (tiles of 8 / 12 frames, head of 32 / 48: no quicker on one core either);
   weights expanded to 16 bits first (4% at best); skipping zero inputs (only 1-8% of the pairs are zero); PLD in the
   depthwise layers (slower).
