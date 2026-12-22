@@ -65,7 +65,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
     the file before our code runs, so there the normal version makes `luma/plugins/<title ID>/Kotoba3DS-swap.3gx`, a
     copy of default.3gx with `UsePrivateMemory` / `SwapNotNeeded` cleared (`core/swap_version`), and restarts the console,
     once per game. The copy compares itself with default.3gx at each start and rewrites itself when they differ (used from the
-    next start). No networking in it (`NetStart` says so).
+    next start). No networking in it (`NetStart` says so). A one-game install (any .3gx name in the game's folder; Luma says
+    which it loaded: `LoadedPlugin`) has its own file changed in place instead, and refreshed the same way.
   - One core for reading (268 MHz, no L2): `OcrWorkers` = 1, no `RunOnCores` (its first worker is core 2, which an Old
     3DS doesn't have: never call it there with 1).
 
@@ -116,7 +117,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
   attribution files), `dicts/jitendex.ktd` (from alpha-dev; it went on as three pieces joined on the laptop by
   `Join dictionary pieces.bat`), `dicts/jpdb.ktm`, `settings.txt`, `known.txt`, `mined.tsv`, `ocr_log.txt`, `shots/` (40);
   in `/luma/plugins/00040000001B5100/` Ultra Moon's swap version, named `Kotoba3DS.3gx` since the one-game test of 2026-12-22 (or
-  `Kotoba3DS-swap.3gx`, if the owner renamed it back; it refreshes itself under either name: leave it, never both). Its
+  `Kotoba3DS-swap.3gx`, if the owner renamed it back; it refreshes itself under either name: leave it, not both). Its
   `luma/config.ini` had the plugin loader off: `plugin_loader_enabled` was set to 1 (the only change). Bowser's
   Inside Story DX crashed at start with 131ef74's build, starts and reads since 2b5bbe4; folders asked for:
   `E:\luma` and `E:\3ds\kotoba3ds`.
@@ -301,10 +302,6 @@ history (measurements, console results, options chosen or declined) is in `docs/
   (`ocrProfile`, `kt_vocr_prof`) are unused but kept for speed work.
 
 ## Owner decisions pending
-
-A one-game install under another file name (default.3gx moved into the game's folder as it is) isn't recognised: an
-extended-memory game on an Old 3DS then says it couldn't set itself up "(is the SD card full?)". Offered 2026-12-22: take
-whatever .3gx Luma loaded from the folder.
 
 One release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as

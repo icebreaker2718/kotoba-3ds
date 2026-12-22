@@ -1010,3 +1010,12 @@ were milder than said.
     pressed ("swap: out"). No "swap: back" line after it, so coming back from HOME wasn't logged this time (seen with
     d4c01d6 / b971ef8). No crash dump, errdisp.txt unchanged.
   - default.3gx put back afterwards.
+- **Any file name for a one-game install** (owner's OK, 2026-12-22): `SetUpSwapVersion` asks Luma which file it loaded
+  (`PLGLDR__GetPluginPath`, plg:ldr command 10; the same in Luma 13.0, 13.2.1 and master) instead of looking for
+  `Kotoba3DS.3gx`. A file in the game's own folder is changed in place / refreshed under its own name; default.3gx makes the
+  copy as before; a file loaded from anywhere else (Luma's load parameters) isn't touched. If Luma doesn't answer:
+  the old way, by name. The call is already in the plugin (CTRPF makes it itself in `KeepThreadMain`), and
+  `PLGLDR__FetchEvent` only reads memory, so the event thread is never in the middle of a request on that link (both read in
+  1cbe102's code). Only extended-memory games on an Old 3DS get there. The log line now ends with the file's path.
+  Checked with main.cpp's own functions on a stand-in SD card: five names, with and without default.3gx, updates, a power cut at
+  every write.

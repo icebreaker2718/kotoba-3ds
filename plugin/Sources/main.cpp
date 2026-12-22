@@ -2818,8 +2818,8 @@ static bool OnMenuOpening() {  // CTRPF's menu key (Select) opens the plugin's o
 // The normal version copies itself, with two flags changed, into the game's folder, and the console restarts: Luma
 // takes the copy from then on. The copy keeps itself up to date with default.3gx (an update is used from the next
 // start). A game with another plugin in its folder never gets here: Luma loads that one instead of ours.
-// Installed for that one game only (the README's other way: Kotoba3DS.3gx in the game's folder), that file itself is
-// changed instead: Luma loads one file from the folder, whichever comes first.
+// Installed for that one game only (the README's other way: the file in the game's folder), that file itself is changed
+// instead: Luma loads one .3gx from the folder, whichever comes first, whatever its name. So Luma is asked which.
 // ---------------------------------------------------------------------------
 static const char *kNormalPlugin = "/luma/plugins/default.3gx";
 
@@ -2827,6 +2827,16 @@ static bool PluginMemoryIsPrivate() {
     MemInfo mem;
     PageInfo page;
     return R_FAILED(svcQueryMemory(&mem, &page, 0x07000000)) || mem.state == MEMSTATE_PRIVATE;  // where Luma maps it
+}
+
+extern "C" int g_loaderTries;                         // framework_fixes.cpp
+extern "C" Result PLGLDR__GetPluginPath(char *path);  // in CTRPF; asks Luma, which writes at most 255 bytes
+
+static std::string LoadedPlugin() {  // the plugin file Luma loaded; empty when it doesn't say
+    char path[256] = {0};
+    if (g_loaderTries <= 0 || R_FAILED(PLGLDR__GetPluginPath(path))) return "";
+    path[sizeof(path) - 1] = '\0';
+    return path;
 }
 
 // Calls fn(chunk, bytes) over what the swap version of the plugin file `normal` holds, in order. False when that
@@ -2907,16 +2917,20 @@ static void SetUpSwapVersion() {
     using kt::swapver::Action;
     const Action action = kt::swapver::whatToDo(System::IsNew3DS(), *(vu32 *)0x1FF80040, PluginMemoryIsPrivate());
     if (action == Action::kNothing) return;
-    const std::string dir = "/luma/plugins/" + TitleIdHex(), oneGame = dir + "/Kotoba3DS.3gx", normal = kNormalPlugin;
-    const bool own = File::Exists(oneGame) == 1;
-    const std::string path = own ? oneGame : dir + "/Kotoba3DS-swap.3gx";
+    const std::string dir = "/luma/plugins/" + TitleIdHex(), normal = kNormalPlugin;
+    std::string path = LoadedPlugin();
+    if (path.empty() && File::Exists(dir + "/Kotoba3DS.3gx") == 1) path = dir + "/Kotoba3DS.3gx";  // the README's name
+    const bool own = path.compare(0, dir.size() + 1, dir + "/") == 0;  // this game's: the copy, or a one-game install
+    if (!own) path = dir + "/Kotoba3DS-swap.3gx";
     const u64 t0 = osGetTime();
+    auto log = [&](const char *did) {
+        LogOcr(Utils::Format("swap version: %s (%lu ms): ", did, (unsigned long)(osGetTime() - t0)) + path);
+    };
     if (own && action == Action::kSetUp) {  // turned into the swap version where it is
-        const bool ok = FlagSwapVersion(oneGame);
+        const bool ok = FlagSwapVersion(path);
         g_swapNews = ok ? SwapNews::kSetUp : SwapNews::kFailed;
-        LogOcr(Utils::Format("swap version: %s (%lu ms)", ok ? "this game's own plugin file changed, the console has to restart"
-                                                             : "this game's own plugin file couldn't be changed",
-                             (unsigned long)(osGetTime() - t0)));
+        log(ok ? "this game's own plugin file changed, the console has to restart"
+               : "this game's own plugin file couldn't be changed");
         return;
     }
     const bool there = File::Exists(path) == 1, good = there && IsSwapVersion(path, normal);
@@ -2936,7 +2950,7 @@ static void SetUpSwapVersion() {
         did = ok ? "made, the console has to restart" : "couldn't be made";
         g_swapNews = ok ? SwapNews::kSetUp : SwapNews::kFailed;
     }
-    LogOcr(Utils::Format("swap version: %s (%lu ms)", did, (unsigned long)(osGetTime() - t0)));
+    log(did);
 }
 
 static void TellSwapNews() {
@@ -3000,8 +3014,6 @@ static void Watcher(void) {
 // ---------------------------------------------------------------------------
 // Runs before the game's first instruction: records the game's memory budget as the game will
 // see it (Nintendo's SDK sizes the game's heap from these), for games that crash at start.
-extern "C" int g_loaderTries;  // framework_fixes.cpp
-
 static void LogBootMemory() {
     s64 appRegion = 0, appUsed = 0, sysUsed = 0, baseUsed = 0;
     svcGetSystemInfo(&appRegion, 0x10000, 0x80);  // Luma: the APPLICATION region's size
