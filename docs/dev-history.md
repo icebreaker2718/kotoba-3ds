@@ -1019,3 +1019,6 @@ were milder than said.
   1cbe102's code). Only extended-memory games on an Old 3DS get there. The log line now ends with the file's path.
   Checked with main.cpp's own functions on a stand-in SD card: five names, with and without default.3gx, updates, a power cut at
   every write.
+  **On the Old 3DS XL** (9def7a8, 2026-12-22): default.3gx moved into Ultra Moon's folder as it was, none in `/luma/plugins/`:
+  Luma's answer was that file, changed in place in 24 ms, one restart, the swap version from then on. HOME pressed ("swap:
+  out"), again no "swap: back" after it in the log. default.3gx put back afterwards.
