@@ -242,7 +242,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   game. No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says to set one.
 - The speed pass of 2026-12-22 (02ee926) on the Old 3DS XL (10 reads with text, 2 games, `docs/dev-history.md`): reads 30-35% quicker,
   nothing failed. Still to see: drawing after a move (29 ms over the only 29 moves; estimated 24), a longer session, Ultra Moon
-  (its copy updated itself, used from the next start), the New 3DS. The README's times and CHANGELOG.md don't say it yet.
+  (its copy updated itself, used from the next start), the New 3DS. No speed numbers in CHANGELOG.md
+  (owner, 2026-12-22: 1.3.0 is the first version for the Old 3DS).
 - To confirm on the console: System Settings on an Old 3DS with the two fixes of 2026-12-17 in `framework_fixes.cpp`
   (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
 - To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
