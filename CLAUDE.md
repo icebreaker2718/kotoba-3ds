@@ -200,11 +200,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Current state (2026-12-22)
 
-- `alpha` is ahead of `test` by three things, not to be moved without the owner's OK: the swap version for the Old 3DS's
-  extended-memory games (`core/swap_version`, with README / UPDATING / CHANGELOG drafts), the speed pass of
-  2026-12-22 and the second Gemini review's fixes (same day, `docs/dev-history.md`: what was real, what wasn't). Its plugin is
-  9def7a8 (1cbe102 + one-game installs under any file name): on both cards since 2026-12-22, run in Ultra Moon on the Old 3DS XL, not started yet on the New 3DS. The
-  laptop's `kotoba-3ds-main/tools` is in step with it.
+- `test` was brought up to `alpha` on 2026-12-22 (the owner's OK): the swap version for the Old 3DS's extended-memory games
+  (`core/swap_version`), the speed pass of 2026-12-22 and the second Gemini review's fixes (`docs/dev-history.md`). The plugin's
+  code is 9def7a8's, on both cards since 2026-12-22, run in Ultra Moon on the Old 3DS XL, not started yet on the New 3DS. The
+  laptop's `kotoba-3ds-main/tools` is in step with it. CHANGELOG.md for this move is the owner's to write, on `test`
+  (`alpha`'s "Test fix 2" entry is only a draft).
 - `main` = **1.2.0**. `test` = **1.3.0** (moved 2026-12-16, then alpha 31c968e as a1805b1 on 2026-12-17, the
   owner's OK both times; then the owner's own CHANGELOG.md edits, up to 3a13336): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
   accent and frequency files (`.ktm`), stylesheet-aware conversion, the box search in the recognizer's memory, and two
@@ -276,8 +276,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   2026-12-21 and 12-22): the self-made copy, the message, the restart, HOME and back, a normal game next, the copy's refresh
   after an update, *Make Anki cards* refusing there; a one-game install (1cbe102: `Kotoba3DS.3gx` in the game's folder, no
   default.3gx, its flags changed in place by `FlagSwapVersion`), also under another file name (9def7a8, `LoadedPlugin`). Still to
-  see: Dragon Quest XI (the tester), this build on a New 3DS (nothing of it should run there). Next: to `test`
-  when the owner says so. README / UPDATING / a CHANGELOG draft are on alpha for the owner to review. Closing such a game from HOME shows
+  see: Dragon Quest XI (the tester), this build on a New 3DS (nothing of it should run there). On `test` since
+  2026-12-22. Closing such a game from HOME shows
   Luma's own "A console reboot is needed to close extended memory games" (0xD86007F3) and restarts: not ours to change.
 - Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
   error -115)" (2026-12-17): newlib's 115 is ENETDOWN, so likely no Wi-Fi connection in that game; it worked in Mario &
@@ -304,6 +304,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
   (`ocrProfile`, `kt_vocr_prof`) are unused but kept for speed work.
 
 ## Owner decisions pending
+
+Declined 2026-12-22: checking free memory before a dictionary is opened (one of ~1.6 million keys, estimated, would abort the
+plugin on a New 3DS; Jitendex has 0.6, JMnedict 0.7).
 
 One release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as
