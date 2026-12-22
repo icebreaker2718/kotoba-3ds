@@ -1160,13 +1160,16 @@ static void ShotDone(u64 waitedMs) {
 }
 
 // Starts writing the screenshot in g_shotJob. onlyDeferred: only one put off by a lid close, if there is one
-// (whichever thread asks first starts it, once).
-static void StartScreenshotThread(bool onlyDeferred = false) {
+// (whichever thread asks first starts it, once). No memory for the writer's thread: written here and now, but only on
+// the plugin's own thread (hereToo). CTRPF's event thread has a 4 KB stack, too small for it, and the plugin's thread
+// could start on the next screenshot meanwhile: from there it stays put off, for the plugin's thread to try again.
+static void StartScreenshotThread(bool onlyDeferred = false, bool hereToo = true) {
     {
         ShotLock lock;
         if (onlyDeferred && !g_shotDeferred) return;
-        g_shotDeferred = false;
         g_shotThread = threadCreate(WriteShot, nullptr, 32 * 1024, 0x3F, -2, false);
+        if (!g_shotThread && !hereToo) return;
+        g_shotDeferred = false;
         if (g_shotThread) return;
     }
     WriteShot(nullptr);  // no thread: now, then
@@ -1240,21 +1243,13 @@ static bool SaveWord(const kt::Entry &e, const kt::Result &r, const std::string 
                      std::string &status, std::string &line) {
     const u64 t0 = osGetTime();
     std::string shot = SaveScreenshot();
-    bool fresh = File::Exists(kLogPath) != 1;
-    File f;
-    if (File::Open(f, kLogPath, File::WRITE | File::CREATE | File::APPEND | File::SYNC) != File::SUCCESS) {
-        status = std::string("Could not write ") + kLogPath;
-        return false;
-    }
     std::string text;
-    if (fresh)
+    if (File::Exists(kLogPath) != 1)
         text += "#time\ttitle_id\texpression\treading\tdefinition\tscreenshot\tquery\tinflection\tentry\tsentence\n";
     line = kt::mineLogLine(Timestamp(), TitleIdHex(), e, r, shot, query, sentence, g_kanjiForm);
     text += line + "\n";
-    bool ok = f.Write(text.data(), text.size()) == File::SUCCESS;
-    f.Close();
-    if (!ok) {
-        status = "Could not save (is the SD card full?)";
+    if (!AppendLines(kLogPath, text)) {  // a line of its own, also after one a power cut or an editor left without its end
+        status = "Could not save to mined.tsv (is the SD card full?)";
         return false;
     }
     int n = CountSaved();
@@ -2364,7 +2359,12 @@ static void MakeCards() {
     }
     if (!cards.empty()) {
         CloseKnown();  // it's searched where it is: closed while it grows
-        AppendLines(kKnownPath, cards);
+        if (!AppendLines(kKnownPath, cards))
+            Notice("Make Anki cards",
+                   std::string("The words are cards now, but ") + kKnownPath +
+                       " couldn't be written (is the SD card full?): they aren't green in lookups until you get the list "
+                       "from your PC again (Known words).",
+                   kCardsHelp);
     }
     g_knownLoaded = false;
 }
@@ -2866,15 +2866,38 @@ static bool IsSwapVersion(const std::string &path, const std::string &normal) { 
 static bool WriteSwapVersion(const std::string &path, const std::string &normal) {
     const std::string part = path + ".part";  // not .3gx: Luma never loads it
     File f;
-    if (File::Open(f, part, File::WRITE | File::CREATE | File::TRUNCATE | File::SYNC) != File::SUCCESS) return false;
-    const bool written =
-        ForEachSwapChunk(normal, [&](const u8 *chunk, u32 n) { return f.Write(chunk, n) == File::SUCCESS; });
+    bool made = false;  // at the first chunk: nothing is written when `normal` isn't there or isn't ours
+    const bool written = ForEachSwapChunk(normal, [&](const u8 *chunk, u32 n) {
+        if (!made)
+            made = File::Open(f, part, File::WRITE | File::CREATE | File::TRUNCATE | File::SYNC) == File::SUCCESS;
+        return made && f.Write(chunk, n) == File::SUCCESS;
+    });
+    if (!made) return false;
     f.Close();
     if (!written || !IsSwapVersion(part, normal)) {  // read back: Luma runs whatever is in it
         File::Remove(part);
         return false;
     }
     return ReplaceFile(part, path);
+}
+
+// Turns a normal plugin file into the swap version where it is: only the four bytes of its flags are written. For a
+// one-game install, whose file may be the only plugin on the card: putting a copy in its place (ReplaceFile) has a
+// moment with no .3gx there, and after a power cut in it nothing of ours would run any more to put it back.
+static bool FlagSwapVersion(const std::string &path) {
+    constexpr u32 kChunk = 32 * 1024, at = kt::swapver::kFlagsAt;
+    File f;
+    if (File::Open(f, path, File::READ | File::WRITE | File::SYNC) != File::SUCCESS) return false;
+    u8 *buf = (u8 *)malloc(kChunk);
+    const u32 n = (u32)std::min<u64>(kChunk, f.GetSize());
+    u8 back[4] = {0};
+    const bool ok = buf && n && f.Read(buf, n) == File::SUCCESS && kt::swapver::makeSwapVersion(buf, n) &&
+                    f.Seek(at, File::SET) == File::SUCCESS && f.Write(buf + at, 4) == File::SUCCESS &&
+                    f.Seek(at, File::SET) == File::SUCCESS && f.Read(back, 4) == File::SUCCESS &&
+                    memcmp(back, buf + at, 4) == 0;
+    free(buf);
+    f.Close();
+    return ok;
 }
 
 enum class SwapNews { kNone, kSetUp, kFailed };
@@ -2884,19 +2907,26 @@ static void SetUpSwapVersion() {
     using kt::swapver::Action;
     const Action action = kt::swapver::whatToDo(System::IsNew3DS(), *(vu32 *)0x1FF80040, PluginMemoryIsPrivate());
     if (action == Action::kNothing) return;
-    const std::string dir = "/luma/plugins/" + TitleIdHex(), oneGame = dir + "/Kotoba3DS.3gx";
-    std::string path = dir + "/Kotoba3DS-swap.3gx", normal = kNormalPlugin;
-    if (File::Exists(oneGame) == 1) {
-        path = oneGame;
-        if (action == Action::kSetUp) normal = oneGame;  // turned into the swap version where it is
-    }
+    const std::string dir = "/luma/plugins/" + TitleIdHex(), oneGame = dir + "/Kotoba3DS.3gx", normal = kNormalPlugin;
+    const bool own = File::Exists(oneGame) == 1;
+    const std::string path = own ? oneGame : dir + "/Kotoba3DS-swap.3gx";
     const u64 t0 = osGetTime();
+    if (own && action == Action::kSetUp) {  // turned into the swap version where it is
+        const bool ok = FlagSwapVersion(oneGame);
+        g_swapNews = ok ? SwapNews::kSetUp : SwapNews::kFailed;
+        LogOcr(Utils::Format("swap version: %s (%lu ms)", ok ? "this game's own plugin file changed, the console has to restart"
+                                                             : "this game's own plugin file couldn't be changed",
+                             (unsigned long)(osGetTime() - t0)));
+        return;
+    }
     const bool there = File::Exists(path) == 1, good = there && IsSwapVersion(path, normal);
     const char *did = "up to date";
     if (action == Action::kRefresh) {
         if (!there) return;  // loaded some other way: nothing of ours to keep up
-        // default.3gx gone or not ours: the copy stays as it is
-        if (!good) did = WriteSwapVersion(path, normal) ? "updated, used from the next start" : "not updated";
+        // no default.3gx (a one-game install) or not ours: the file stays as it is
+        if (!good)
+            did = WriteSwapVersion(path, normal) ? "updated, used from the next start"
+                                                 : "not updated (no default.3gx of ours to copy, or the copy failed)";
     } else if (good) {  // the copy is there and Luma took default.3gx all the same: a restart wouldn't help
         did = "there, but Luma didn't load it";
         g_swapNews = SwapNews::kFailed;
@@ -3206,14 +3236,20 @@ static void GiveGameItsMemory() {
 // finish at the game's priority rather than lose the picture mined.tsv names. Nothing freed here: when the game
 // exits, the plugin's memory may already be going away. Luma waits 10 s for the plugin's answer.
 static void WaitForScreenshotWriter() {
-    StartScreenshotThread(true);  // put off by a lid close and not started yet
+    StartScreenshotThread(true, false);  // put off by a lid close and not started yet (this is CTRPF's event thread)
     Handle writer = 0;  // a handle of our own: the plugin's thread may free its one meanwhile (FinishScreenshot)
+    bool putOff;
     {
         ShotLock lock;
+        putOff = g_shotDeferred;
         if (g_shotThread) {
             svcSetThreadPriority(threadGetHandle(g_shotThread), 0x18);
             if (R_FAILED(svcDuplicateHandle(&writer, threadGetHandle(g_shotThread)))) writer = 0;
         }
+    }
+    if (putOff) {
+        static const char kLine[] = "screenshot not written yet: no memory for its thread\n";
+        WriteLog(kLine, sizeof(kLine) - 1);
     }
     if (!writer) return;
     svcWaitSynchronization(writer, 8000000000LL);  // the first write of a session has taken up to 3.5 s

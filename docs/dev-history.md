@@ -958,3 +958,47 @@ were milder than said.
   (d) a plain background behind the entry on an Old 3DS instead of the dimmed game: a move ~7 ms quicker (24 -> 17).
   (e) the swap version compared with default.3gx by a build number instead of byte by byte: ~0.65 s less SD card work at the
       start of extended-memory games; a damaged copy would no longer be noticed.
+
+## 2026-12-22: a second outside review (Gemini, of fc17272), checked claim by claim
+
+- 14 findings. Each checked in the code; main.cpp's own functions, cut out and built against a stand-in SD card, ran old and
+  new (a power cut at every write of the swap version's set-up; no memory for the screenshot's thread; mined.tsv cut short).
+- **Real, fixed:**
+  - F1: no memory for the screenshot writer's thread when the game exits or is swapped out (only for a picture put off by a
+    lid close): the picture was written on CTRPF's event thread (4 KB stack), and nothing kept the plugin's own thread from
+    starting on the next one meanwhile. Now it stays put off, and the plugin's thread writes it if there is still time.
+    Never seen on the console. The review adds that a crash there would leave no "exit:" line either; it needs a lid close with a
+    picture waiting and no 32 KB free, so it doesn't explain the loader stop (0xD86007F3), only one way to misread its log.
+  - F2: a one-game install turned into the swap version: a power cut between ReplaceFile's two renames left no .3gx, and no
+    plugin to run RecoverFile (so the review's own fix wouldn't have helped). Now only the four bytes of the flags are written, in
+    place (`FlagSwapVersion`). The usual install needed nothing: the copy is made again at the next start, at any cut.
+  - F3: `row_key` (mine.py): two readings of a word, or its entries in two dictionaries, saved within the same second
+    counted as one; with `allow_duplicates` on, the second got no card (with it off, Anki refuses it anyway). The key now has the
+    reading and the entry; imported.json's old lines still count (`is_done`).
+  - F4: `.ktm`: the number of groups wasn't capped before it was allocated (a hand-made header only; a real file has
+    ~40). Now 1024 groups (a 256 MB file) and 64 KB of keys.
+  - F5: `mine.py --clear`: stopped on a line cut off inside a character (after its cards were made); wrote back the list as
+    it was before the cards, so a word saved meanwhile was lost; wrote in place on an SD card in the PC.
+  - F6: a one-game install without default.3gx made and removed a `.part` file at every start and logged "not updated".
+  - F7, two of its three parts: a word saved after a last line without its end went onto that line (`SaveWord` now uses
+    `AppendLines`); *Make Anki cards* said nothing when known.txt couldn't be written.
+  - F9: `scope_css` (Anki cards): braces and commas in quotes or brackets, rules in @media or after an @import, a dictionary title
+    with quotes. Jitendex's cards were never affected (its scoped stylesheet is byte-identical to before).
+  - F10: `alpha-dictionaries` could put an older push's dictionaries over a newer one's. Skipped now, but only when the newer
+    commit has another converter: the check the review proposed (skip whenever alpha-dev is ahead) would have
+    lost the new files when the newer push took them from the cache. `release` / `test-release`: three tries at making the
+    release once the old one is deleted. Updating it in place instead was left alone (see "one release tag per version").
+- **Not real, or nothing that can happen, left as it is:**
+  - F7's third part (WriteShot's Remove then Rename): there is no older file under that name to lose.
+  - F8 (screenshot names by the second): two words saved within a second come from the same lookup, so from the same picture.
+    A second picture would need a lookup closed, another screen read and a word saved, all in one second.
+  - F11 (net.cpp): only ocr_server.py answers, with valid ports and "Content-Length" as written. A wrong port just fails
+    to connect; newlib's atoi is strtol, which stops at the limit; without the header the reply is read to the connection's end.
+  - F12: wrong. `GlyphInfo`'s fields have initialisers (ui_text.hpp), nothing uninitialised is read.
+  - F13: a 0 byte in a tag id is never written by the converter, `tag()` checks the range, and a damaged file shows wrong text
+    anyway.
+  - F14: wrong. `ForEachLine` takes off a line's '\r'; libctru's LightEvent has a barrier (dmb) before the signal's store and after the
+    wait's (synchronization.c).
+  - Its "suspicions": nothing found. Its doc list: `vocr__k2x8`'s comment was wrong (12 bytes read past the weights, not 4; the
+    32 spare bytes cover them), fixed; the function names it says CLAUDE.md has wrong aren't in CLAUDE.md.
+- yomitan.py changed, so CI and `make_dicts.py` build their dictionaries again once (same output).

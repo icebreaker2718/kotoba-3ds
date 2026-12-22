@@ -1736,7 +1736,8 @@ static void quant16(const float *x, size_t xs, unsigned K, unsigned P, int16_t *
  * was searched for with the ARM11's latencies (4 cycles from a load to a multiply or an SXTB16, 2 from
  * SXTB16 to a multiply), 17 cycles a pair of k where the straightforward order stalled for 5 more
  * (2026-12-22), and the 17th holds a PLD: without an L2 cache (Old 3DS) a layer's weights come from
- * main memory every tile. It reads (and ignores) up to 4 bytes past the weights. */
+ * main memory every tile. It reads (and ignores) up to 12 bytes past the weights (the second half's last load); the
+ * model's block has 32 spare bytes after it. */
 #if defined(__ARM_FEATURE_SIMD32) && defined(__arm__) && !defined(__thumb__) && !defined(VOCR_SIMD32_EMULATE)
 void vocr__k2x8(const void *w, const void *x, unsigned npairs, int32_t *out);
 /* r0 w, r1 x, r2 xa, r3 xb, r12 and lr the weight words and their sign-extended halves; r4-r7 position p's

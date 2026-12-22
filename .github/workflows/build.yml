@@ -327,11 +327,7 @@ jobs:
             echo "::notice title=latest::a newer build is already there, ${GITHUB_SHA::7} not published"
             exit 0
           fi
-          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest out/Kotoba3DS.3gx out/jitendex.ktd out/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip \
-            --target "$GITHUB_SHA" --latest \
-            --title "Kotoba3DS $VERSION" \
-            --notes "Kotoba3DS $VERSION, built from ${GITHUB_SHA::7} on $(date -u +%Y-%m-%d). What's new: [CHANGELOG.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/CHANGELOG.md). **Already using Kotoba3DS?** Follow [UPDATING.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/UPDATING.md) instead of the steps below.
+          NOTES="Kotoba3DS $VERSION, built from ${GITHUB_SHA::7} on $(date -u +%Y-%m-%d). What's new: [CHANGELOG.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/CHANGELOG.md). **Already using Kotoba3DS?** Follow [UPDATING.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/UPDATING.md) instead of the steps below.
 
           **Over Wi-Fi, no SD card reader:** in [3dsDL](https://ankush.one/3dsDL/), scan the code below (or type \`https://github.com/$GH_REPO/releases/latest/download/Kotoba3DS-SD.zip\`), then in **Files** pick **Kotoba3DS-SD.zip** → **Extract** → **Here**. Details: [README](https://github.com/$GH_REPO#install-over-wi-fi-with-3dsdl).
 
@@ -346,6 +342,13 @@ jobs:
           **Kotoba3DS-SD.zip** holds all of these, already in their folders.
 
           See the README for the PC tools (OCR server, Anki cards)."
+          publish() {
+            gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+            gh release create latest out/Kotoba3DS.3gx out/jitendex.ktd out/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip \
+              --target "$GITHUB_SHA" --latest --title "Kotoba3DS $VERSION" --notes "$NOTES"
+          }
+          # the old release is gone while this fails, and with it every download link: not given up at the first error
+          publish || { sleep 20; publish; } || { sleep 60; publish; }
 
   alpha-release:
     # The alpha branch's plugin as a development pre-release ("alpha-dev"), so the console build can be
@@ -408,7 +411,17 @@ jobs:
           path: out
       - name: Put them on "alpha-dev"
         if: steps.need.outputs.upload == 'true'
-        run: gh release upload alpha-dev out/*.ktd out/*.ktm --clobber
+        run: |
+          # an older push's dictionaries, done after a newer one's, must not replace them. Only when the newer push has
+          # another converter, though: it builds its own then. With the same one it may have taken these from the cache
+          # and count on this upload.
+          newer=$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...alpha-dev" --jq \
+            'select(.status == "ahead") | .files[].filename | select(. == "tools/build_dict.py" or . == "tools/yomitan.py")' 2>/dev/null || true)
+          if [ -n "$newer" ]; then
+            echo "::notice title=alpha-dev::a newer build has another converter, ${GITHUB_SHA::7}'s dictionaries not published"
+            exit 0
+          fi
+          gh release upload alpha-dev out/*.ktd out/*.ktm --clobber
 
   test-release:
     # The test branch's plugin and OCR models as a pre-release ("test"), for trying on the console before main.
@@ -449,7 +462,6 @@ jobs:
             echo "::notice title=test-build::a newer build is already there, ${GITHUB_SHA::7} not published"
             exit 0
           fi
-          gh release delete test-build --yes --cleanup-tag 2>/dev/null || true
           # the notes: the build's commit, then the changelog's newest entry (what's new in the coming release)
           { echo "Built from the test branch (${GITHUB_SHA::7}, $(date -u +%Y-%m-%d))."
             echo
@@ -460,5 +472,10 @@ jobs:
             echo "**Or by hand:** copy **Kotoba3DS.3gx** to \`/luma/plugins/default.3gx\`, copy **jitendex.ktd** and **jpdb.ktm** to \`/3ds/kotoba3ds/dicts/\`, and unzip **Kotoba3DS-ocr-model.zip** to the root of the SD card."
             echo; awk '/^## /{n++} n==1' CHANGELOG.md \
               | sed -E "s#\]\(([A-Z]+\.md[^)]*)\)#](https://github.com/$GH_REPO/blob/$GITHUB_SHA/\1)#g"; } > notes.md
-          gh release create test-build out/Kotoba3DS.3gx dict/jitendex.ktd dict/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip --target "$GITHUB_SHA" --prerelease \
-            --title "Kotoba3DS test build" --notes-file notes.md
+          publish() {
+            gh release delete test-build --yes --cleanup-tag 2>/dev/null || true
+            gh release create test-build out/Kotoba3DS.3gx dict/jitendex.ktd dict/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip \
+              --target "$GITHUB_SHA" --prerelease --title "Kotoba3DS test build" --notes-file notes.md
+          }
+          # the old release is gone while this fails, and with it every download link: not given up at the first error
+          publish || { sleep 20; publish; } || { sleep 60; publish; }

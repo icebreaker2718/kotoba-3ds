@@ -963,29 +963,65 @@ def render_html(node):
     return f"<{tag}{a}>{render_html(node.get('content'))}</{tag}>"
 
 
-def scope_css(css, scope):
-    """Prefixes every top-level selector with `scope` (keeps nested blocks intact)."""
-    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    out, i, depth, start = [], 0, 0, 0
-    sel_start = 0
-    while i < len(css):
-        ch = css[i]
-        if ch == "{":
-            if depth == 0:
-                sel = css[sel_start:i].strip()
-                if sel.startswith("@"):
-                    out.append(sel + "{")
-                else:
-                    out.append(",".join(f"{scope} {s.strip()}" for s in sel.split(",") if s.strip()) + "{")
-                start = i + 1
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                out.append(css[start:i] + "}")
-                sel_start = i + 1
+def _css_find(css, i, end, chars):
+    """The next of `chars` from i on that isn't in a quoted string, () or [], or `end`."""
+    inside = 0
+    while i < end:
+        c = css[i]
+        if c == "\\":
+            i += 1
+        elif c in "\"'":
+            i += 1
+            while i < end and css[i] != c:
+                i += 2 if css[i] == "\\" else 1
+        elif not inside and c in chars:
+            return i
+        elif c in "([":
+            inside += 1
+        elif c in ")]" and inside:
+            inside -= 1
         i += 1
-    return "".join(out)
+    return end
+
+
+def scope_css(css, scope):
+    """Prefixes every rule's selectors with `scope`, those in @media, @supports, ... too. What is in a rule (nested
+    rules too) and the other at-rules (@font-face, @keyframes, ...) stay as they are."""
+    css = _CSS_COMMENT.sub("", css)
+
+    def walk(i, end):
+        out = []
+        while i < end:
+            j = _css_find(css, i, end, "{};")
+            head = css[i:j].strip()
+            if j == end:
+                break
+            if css[j] != "{":  # @import ...; or a stray } or ;
+                if css[j] == ";" and head.startswith("@"):
+                    out.append(head + ";")
+                i = j + 1
+                continue
+            close, depth = j, 1
+            while depth and close < end:
+                close = _css_find(css, close + 1, end, "{}")
+                if close < end:
+                    depth += 1 if css[close] == "{" else -1
+            if re.match(r"@(media|supports|container|layer|starting-style)\b", head, re.I):
+                out.append(head + "{" + walk(j + 1, close) + "}")
+            elif head.startswith("@"):
+                out.append(head + "{" + css[j + 1:close] + "}")
+            else:
+                sels, k = [], i
+                while k < j:
+                    comma = _css_find(css, k, j, ",")
+                    if css[k:comma].strip():
+                        sels.append(f"{scope} {css[k:comma].strip()}")
+                    k = comma + 1
+                out.append(",".join(sels) + "{" + css[j + 1:close] + "}")
+            i = close + 1
+        return "".join(out)
+
+    return walk(0, len(css))
 
 
 def glossary_html(glossary, dict_title, def_tags="", css=""):
@@ -998,7 +1034,8 @@ def glossary_html(glossary, dict_title, def_tags="", css=""):
     content = "".join(body) if len(body) <= 1 else "<ul>" + "".join(f"<li>{b}</li>" for b in body) + "</ul>"
     style = ""
     if css:
-        style = "<style>" + scope_css(css, f'.yomitan-glossary [data-dictionary="{dict_title}"]') + "</style>"
+        title = dict_title.replace("\\", "\\\\").replace('"', '\\"')  # as a CSS string
+        style = "<style>" + scope_css(css, f'.yomitan-glossary [data-dictionary="{title}"]') + "</style>"
     return (f'<div style="text-align: left;" class="yomitan-glossary"><ol>'
             f'<li data-dictionary="{html.escape(dict_title)}"><i>({html.escape(tags)})</i> '
             f"<span>{content}</span></li></ol>{style}</div>")

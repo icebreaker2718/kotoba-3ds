@@ -24,6 +24,7 @@ Action whatToDo(bool new3DS, uint32_t appMemAlloc, bool privateMemory);
 // `chunk`: the first n bytes of the plugin's normal file. True when it is Kotoba3DS's normal version; its two flags
 // are then changed to the swap version's. Else false, and nothing is changed.
 bool makeSwapVersion(uint8_t *chunk, size_t n);
+constexpr uint32_t kFlagsAt = 48;  // where they are in the file: 4 bytes, the only ones that change
 
 }  // namespace swapver
 }  // namespace kt

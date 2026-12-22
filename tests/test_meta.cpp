@@ -18,13 +18,16 @@
 using namespace kt;
 
 static unsigned long g_news = 0;
+static size_t g_largest = 0;
 void *operator new(size_t n) {
     g_news++;
+    if (n > g_largest) g_largest = n;
     if (void *p = malloc(n ? n : 1)) return p;
     abort();
 }
 void *operator new[](size_t n) {
     g_news++;
+    if (n > g_largest) g_largest = n;
     if (void *p = malloc(n ? n : 1)) return p;
     abort();
 }
@@ -69,6 +72,25 @@ struct BoxFont : GlyphSource {
     bool pixels(uint32_t, uint8_t *out) override { memset(out, 0, 24 * 30); return true; }
 };
 
+// A file as big as its header says, with only the header in it.
+struct HeaderOnly : Reader {
+    uint8_t h[64] = {'K', 'T', 'M', '1'};
+    uint32_t sz = 0;
+    void set(int at, uint32_t v) { for (int i = 0; i < 4; i++) h[at + i] = (uint8_t)(v >> (8 * i)); }
+    HeaderOnly(uint32_t blocks, uint32_t step, uint32_t keys) {
+        const uint32_t groups = (blocks + step - 1) / step, keyOff = 64 + blocks * 4096;
+        const uint32_t v[] = {1, MetaFile::FREQ, 1, 4096, blocks, 64, keyOff, keyOff, step, groups, keyOff + 1, 100};
+        for (int i = 0; i < 12; i++) set(4 + 4 * i, v[i]);
+        sz = keyOff + 1 + groups * 4 + keys;
+    }
+    bool read(uint32_t o, void *d, uint32_t n) override {
+        memset(d, 0, n);
+        for (uint32_t i = 0; i < n && o + i < 64; i++) ((uint8_t *)d)[i] = h[o + i];
+        return (uint64_t)o + n <= sz;
+    }
+    uint32_t size() override { return sz; }
+};
+
 static std::string pieces(const std::string &reading, int pos) {
     PitchPiece p[16];
     const int n = pitchPieces(reading, pos, p, 16);
@@ -97,6 +119,19 @@ int main(int argc, char **argv) {
     FileReader dr;
     Dictionary d;
     std::string err;
+    // a header that asks for more memory than a real file needs: refused before it is taken (a failed allocation
+    // ends the plugin)
+    {
+        HeaderOnly many(65536, 1, 65536 * 2), keys(64, 64, 200 * 1024), fine(6400, 64, 100 * 2);
+        MetaFile a, b, c;
+        err.reserve(200);
+        g_largest = 0;
+        const bool refused = !a.open(&many, err) && !b.open(&keys, err);
+        check(refused && g_largest < 4096, "too many groups, or too long keys: refused, nothing big allocated (" +
+                                               std::to_string(g_largest) + " bytes)");
+        check(c.open(&fine, err), "... 25 MB of blocks, 64 to a group: opens " + err);
+        err.clear();
+    }
     check(dr.open(argv[1]) && d.open(&dr, err), std::string("dictionary opens ") + err);
     std::vector<FileReader *> readers;
     MetaSet set;

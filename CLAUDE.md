@@ -27,7 +27,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 ## Constraints the code lives under
 
 - **Memory:** the plugin has a 5 MiB block (plgInfo `MemorySize`; Luma takes 2 / 5 / 10 MiB only); the heap is ~3.5 MB
-  after code. After the first read ~290-400 KB is free, often in pieces. So what every read needs is taken once at the
+  after code. After the first read ~290-400 KB is free (466 KB on the Old 3DS XL, 2026-12-22), often in pieces. So what every read needs is taken once at the
   first read and kept: the model + the workers' block (564 KB with 3 workers, also lent to the spotter, the text-box
   search and the socket service), the picture pool (`g_picPool`, 337 KB), the grey copies (`g_greyPool`, 169 KB),
   the glyph cache and the font metrics (96 + 8 KB), the dictionary's block cache and recent-answer caches (fixed blocks, 144 KB), the entry layout's

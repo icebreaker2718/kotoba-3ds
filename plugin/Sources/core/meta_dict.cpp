@@ -40,7 +40,10 @@ bool MetaFile::open(Reader *r, std::string &error) {
     const uint32_t groups = rd32(h + 40), groupOff = rd32(h + 44);
     largestGroup_ = rd32(h + 48);
     keyLen_ = titleOff - keyOff_;
-    const bool sane = blockSize_ == 4096 && groupStep_ > 0 && groups == ((uint64_t)blocks_ + groupStep_ - 1) / groupStep_ &&
+    // the groups stay in memory, so no more of them than a real file has (JPDB, 10 MB: 39 groups, 1 KB of keys)
+    constexpr uint32_t kMaxGroups = 1024, kMaxGroupKeys = 64 * 1024;
+    const bool sane = blockSize_ == 4096 && groupStep_ > 0 && groups <= kMaxGroups &&
+                      groups == ((uint64_t)blocks_ + groupStep_ - 1) / groupStep_ &&
                       (uint64_t)dataOff_ + (uint64_t)blocks_ * blockSize_ <= keyOff_ && keyOff_ <= titleOff &&
                       titleOff < groupOff && groupOff + groups * 4ull <= size && largestGroup_ <= 64 * 1024;
     if (!sane) {
@@ -57,7 +60,7 @@ bool MetaFile::open(Reader *r, std::string &error) {
     if (groups && !r->read(groupOff, groupAt_.data(), groups * 4)) { error = "can't be read"; return false; }
     for (uint32_t &o : groupAt_) o = rd32((const uint8_t *)&o);
     const uint32_t keysAt = groupOff + groups * 4, keysLen = size - keysAt;
-    if (keysLen > 256 * 1024) { error = "the file is damaged (copy it again)"; return false; }
+    if (keysLen > kMaxGroupKeys) { error = "the file is damaged (copy it again)"; return false; }
     std::string raw(keysLen, '\0');
     if (keysLen && !r->read(keysAt, &raw[0], keysLen)) { error = "can't be read"; return false; }
     groupPool_.clear();

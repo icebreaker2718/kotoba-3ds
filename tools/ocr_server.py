@@ -340,7 +340,7 @@ class CardMaker:
     def _make(self, row, img):
         """One word. -> whether it has its card."""
         import mine
-        if mine.row_key(row) in mine.load_state():  # made already: closed before its files were removed
+        if mine.is_done(row, mine.load_state()):  # made already: closed before its files were removed
             return True
         for _ in range(self.TRIES):
             self._wait_for_anki()
@@ -492,7 +492,7 @@ def make_handler(reader, log, maker=None):
             row = rows[0]
             row["title_id"] = row["title_id"].upper()
             try:
-                if mine.row_key(row) in mine.load_state():
+                if mine.is_done(row, mine.load_state()):
                     return self._send(200, "OK\nalready a card\n")
             except ValueError:  # cut off while an older version wrote it
                 log("imported.json is damaged: delete it (words that have cards already won't get a second one).")
