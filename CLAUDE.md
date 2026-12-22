@@ -104,17 +104,18 @@ history (measurements, console results, options chosen or declined) is in `docs/
 ## The owner's SD cards and laptop (when linked)
 
 - The owner has two cards, a New 3DS card and an Old 3DS XL card, and both show up as drive `E:`: only one is in the
-  laptop at a time, so check which one before writing (the Old 3DS card has no `dict.bin`, `shots/` or `mined.tsv`
-  until it has been used). Alpha builds go on whichever card is connected; say which.
-- New 3DS card: plugin at `/luma/plugins/default.3gx`; data in `/3ds/kotoba3ds/`: `dict.bin`,
-  `dicts/` (`jitendex.ktd`, `jk-dojg.ktd`, `jmnedict.ktd`; `bccwj.ktm`, `jpdb.ktm`, `kanjium.ktm`, `nhk2016.ktm`),
-  `ocr/` (`VOCR6.2_N_w8g2.vocr`, `textspot8_t64n8c16_w8.vtsp`, `VOCR5_N_w8.vocr`), `areas.txt`, `mined.tsv`, `shots/`,
+  laptop at a time, so check which one before writing: only the New 3DS card has a `dict.bin`, only the Old 3DS card has
+  Ultra Moon's folder (`00040000001B5100`) in `/luma/plugins/`. Alpha builds go on whichever card is connected; say which.
+- New 3DS card (as of 2026-12-22): plugin at `/luma/plugins/default.3gx`; data in `/3ds/kotoba3ds/`: `dict.bin`,
+  `dicts/` (`jitendex.ktd`, `jmnedict.ktd`; `jpdb.ktm`, `kanjium.ktm`; the owner's DOJG, BCCWJ and NHK files are no longer
+  there), `ocr/` (VOCR6.2 + textspot8 and the zip's model cards), `areas.txt`, `mined.tsv`, `shots/` (585 screenshots),
   `known.txt` (+ `known_backup.txt`), `marked.txt`, `settings.txt`, `ocr_log.txt` (+ `ocr_log.old.txt`); crash dumps
   in `/luma/dumps/arm11/` (not a connected folder: ask for it when needed).
 - Old 3DS XL card (set up 2026-12-16 for testing Old 3DS support; Luma with config version 3.16): the alpha plugin at
   `/luma/plugins/default.3gx`; in `/3ds/kotoba3ds/`: `ocr/` (VOCR6.2 + textspot8 and the release zip's model cards /
   attribution files), `dicts/jitendex.ktd` (from alpha-dev; it went on as three pieces joined on the laptop by
-  `Join dictionary pieces.bat`), `dicts/jpdb.ktm`, `settings.txt`, `shots/`; no known.txt or mined.tsv yet. Its
+  `Join dictionary pieces.bat`), `dicts/jpdb.ktm`, `settings.txt`, `known.txt`, `mined.tsv`, `ocr_log.txt`, `shots/` (40);
+  in `/luma/plugins/00040000001B5100/` the swap version the plugin made for Ultra Moon (it refreshes itself: leave it). Its
   `luma/config.ini` had the plugin loader off: `plugin_loader_enabled` was set to 1 (the only change). Bowser's
   Inside Story DX crashed at start with 131ef74's build, starts and reads since 2b5bbe4; folders asked for:
   `E:\luma` and `E:\3ds\kotoba3ds`.
@@ -191,17 +192,21 @@ history (measurements, console results, options chosen or declined) is in `docs/
   through word by word: SD card reads per open / move / idle by file (dictionary, known.txt, .ktm), font lookups, and a
   trace of everything shown (entry spans, known marks, pixel hashes) to diff old against new. ARM11 instruction counts
   of small routines: `qemu-arm -one-insn-per-tb -d exec -D /dev/stdout prog | grep -c ^Trace`.
-- **Backtest:** every screenshot in the card's `shots/` (QOI decoded with `mine.py`'s `open_screenshot`, ~650 now,
-  mostly Mario & Luigi: Dream Team), old vs new CLI, diff the `PARAGRAPH` / `FAILED` lines.
+- **Backtest:** every screenshot in both cards' `shots/` (QOI decoded with `mine.py`'s `open_screenshot`; 668 screens in
+  625 files on 2026-12-22, mostly Mario & Luigi: Dream Team), old vs new CLI, diff the `PARAGRAPH` / `FAILED` lines. The
+  quickest way to get them here is one zip the owner makes of `shots/` on the card.
 
-## Current state (2026-12-16)
+## Current state (2026-12-22)
 
-- `main` = **1.2.0**. `test` = `alpha` = **1.3.0** (moved 2026-12-16, then alpha 31c968e as a1805b1 on 2026-12-17, the
-  owner's OK both times; the owner is editing CHANGELOG.md on `test`): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
+- `alpha` is ahead of `test` by two things, not to be moved without the owner's OK: the swap version for the Old 3DS's
+  extended-memory games (`core/swap_version`, with README / UPDATING / CHANGELOG drafts) and the speed pass of
+  2026-12-22. Its plugin is 02ee926, on both cards since 2026-12-22 (later alpha commits are notes only).
+- `main` = **1.2.0**. `test` = **1.3.0** (moved 2026-12-16, then alpha 31c968e as a1805b1 on 2026-12-17, the
+  owner's OK both times; then the owner's own CHANGELOG.md edits, up to 3a13336): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
   accent and frequency files (`.ktm`), stylesheet-aware conversion, the box search in the recognizer's memory, and two
   rounds of review fixes (outside audits checked claim by claim). On the console up to 85a4ed7 (2026-12-05 to 12-12,
   Bowser's Inside Story DX only): no errors, free before a read ~294 KB, flat; Select switches 11-113 ms.
-- Since then, not yet on the New 3DS: saves tracked per match and dictionary; Saved words / Make Anki cards
+- Since then (these builds have run on both consoles, see Still to do for what hasn't been seen): saves tracked per match and dictionary; Saved words / Make Anki cards
   never hold mined.tsv whole (the menu lists the newest 64 KB of words); screenshots written as `.part` then renamed;
   a word whose screenshot is gone becomes a card without it; 8 s exit wait (also for a screenshot put off by a lid
   close); limits on header-driven sizes in `.ktd` / `.ktm` / known.txt; long entries cut instead of refused; the
@@ -223,6 +228,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   loops rewritten for the ARM11's pipeline (the owner: the model files are off limits, the engine's code isn't), text
   drawing (font metrics remembered, glyphs scaled twice as fast), painting, deinflection by last character, line checks that stop
   once settled, "line k of n" at most twice a second. Estimated, not yet measured on a console: a top-screen read ~30-40% quicker.
+  Five further speed-ups that would change how the plugin works were offered and **all declined** (owner, 2026-12-22; listed
+  at the end of that day's notes): don't build them.
 - `tools/make_dicts.py` (2026-12-16, option 1 of four the owner was offered: a folder + one command / a .bat; not
   chosen: part of mine.py, a window app / packaged .exe, a web page): on the real Jitendex + JPDB zips its
   jitendex.ktd is byte-identical to CI's alpha-dev file (~100 s for Jitendex, JMnedict and JPDB here).
@@ -232,9 +239,11 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - Old 3DS: Bowser's Inside Story DX starts and reads (Old 3DS XL, 2026-12-16: one screen 1.4-2.1 s, both 3.1-3.3 s;
   the spotter 613 / 811 ms of it); Ocarina of Time 3D and Mario & Luigi RPG 3 DX one after the other, known words from
   the PC, a saved word and its Anki card (2026-12-17, 20689dc). Not seen yet: reads after HOME and back into the same
-  game. Speed: the pass of 2026-12-22 to be measured there (before: spotter 811 ms top / 613 ms touchscreen, a lookup's
-  "draw avg" 26-45 ms); a second worker on core 1 with a CPU time limit is offered, not built. No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says
-  to set one.
+  game. No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says to set one.
+- **The speed pass of 2026-12-22 (02ee926) hasn't run on a console yet.** Read ocr_log.txt from both cards after the owner has
+  played with it. Old 3DS, before -> estimated: "spotter" 811 -> ~470 ms (top), 613 -> ~360 (touchscreen); a lookup's "draw
+  avg" 26-45 ms -> about a third less; also free memory before a read (~20 KB more is used) and any new crash dump. Only then
+  put a speed figure in CHANGELOG.md or change the README's "about 2 seconds for one screen and 3 for both".
 - To confirm on the console: System Settings on an Old 3DS with the two fixes of 2026-12-17 in `framework_fixes.cpp`
   (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
 - To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
@@ -274,7 +283,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
   ...108800, ...1AE200, ...0EC200), the first three read, one word saved; no new crash dump. Then 458d236 (2026-12-17): seven games
   started and read, every one linked to Luma's loader at the first try, known words from the PC, a saved word, free
   memory flat at ~300 KB, nothing failed; the owner says everything works well there.
-- The Gemini review's fixes: both cards have 8cf805a (2026-12-17). Old 3DS XL: 9 game starts with it (reads, screenshots, a
+- The Gemini review's fixes: both cards had 8cf805a (2026-12-17). Old 3DS XL: 9 game starts with it (reads, screenshots, a
   saved word, known words from the PC, the limit put back at every exit). New 3DS: run with 8c12aa5, the same but for the
   "exit:" line: two words saved, the game closed right after the first and its screenshot whole on the card all the same,
   and Make Anki cards with the real Anki and the queue on disk (every word has its card, `waiting_cards/` empty). To
@@ -294,7 +303,5 @@ One release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as
 「聞く，聴く」 (~60 more common words with pitch); every core on each line; an easier dictionary builder or prebuilt
 dictionaries in releases (the simple builder is done: `make_dicts.py`); a workflow diagram in the README; from the 2026-12-14 speed pass: drawing the entry
-before its pitch / frequency lines (the first frame sooner by the .ktm reads); from the 2026-12-22 one (all for the Old 3DS, see
-`docs/dev-history.md`): a second worker on core 1, loading the model before the first read, showing the first text while
-the rest is read, a plain background behind the entry, a quicker check of the swap version at start. Leftover branches the owner may delete: bootlog, freq,
-heap, mem-fix, release-1.1.0, speed2, symbolize, ui-overhaul, ui-speed.
+before its pitch / frequency lines (the first frame sooner by the .ktm reads). Leftover branches the owner may delete:
+bootlog, freq, heap, mem-fix, release-1.1.0, speed2, symbolize, ui-overhaul, ui-speed.

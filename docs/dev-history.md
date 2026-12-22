@@ -939,10 +939,11 @@ were milder than said.
 - Tried and dropped: bigger recognizer batches (tiles of 8 / 12 frames, head of 32 / 48: no quicker on one core either);
   weights expanded to 16 bits first (4% at best); skipping zero inputs (only 1-8% of the pairs are zero); PLD in the
   depthwise layers (slower).
-- Offered, not built (the owner's call):
-  (a) a second reading thread on core 1 (the system's core, which an Old 3DS game may use up to a limit): perhaps 1.5-1.8x
-      quicker reads, ~190 KB more memory of the ~500 KB free. Risks: the game's sound thread lives there, the CPU time
-      limit is the game's own setting and must be put back, and early games already broke on a thread there once.
+- Offered, **all five declined by the owner (2026-12-22)**, nothing of them built:
+  (a) a second reading thread on core 1 (the system's core, which an Old 3DS game may use up to a limit): ~1.3x quicker reads
+      at best (first told the owner 1.5-1.8x, which was wrong: 3dbrew says a share above 30% of that core doesn't seem to help
+      on an Old 3DS), ~190 KB more memory of the ~500 KB free. Risks: the game's sound thread lives there, the CPU time limit
+      is the game's own setting and can't be put back to 0% once set, and early games already broke on a thread there once.
   (b) the model and the dictionary loaded a while after the game starts instead of at the first read: that read
       ~0.3 s sooner; a hitch in the game while the card is read, and 2.6 MB taken even when nothing is ever read.
   (c) the lookup opened as soon as the first text block is read, the rest added while the player reads.
