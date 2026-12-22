@@ -894,3 +894,6 @@ were milder than said.
 - b971ef8: the README's other install, `luma/plugins/<title ID>/Kotoba3DS.3gx` for one game, was missed: there the setup
   would have failed (no default.3gx) or made a second file next to it, and Luma loads only one of them. Now that file itself
   is changed.
+- b971ef8 on the same console (2026-12-21 and 12-22, ocr_log.txt): Ultra Moon's older copy updated itself at the first start
+  (2.8 s, no message), "up to date" at the three after it; on the card it is b971ef8 but for the two flag bytes. *Make Anki
+  cards* there: "not started: the swap version", and the owner says the message is right. No new ErrDisp.
