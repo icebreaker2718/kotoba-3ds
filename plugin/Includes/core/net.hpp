@@ -66,10 +66,6 @@ bool netPostToSink(const std::string &host, int port, const std::string &path,
                    const std::vector<std::string> &headers, Reader &src, int connectTimeoutMs, int replyTimeoutMs,
                    ReplySink &sink, std::string &error, uint64_t maxReply);
 
-// Parses the server reply: "KOTOBA1\n<sentence>\n<chunk>\t<chunk>...\n".
-bool parseOcrReply(const std::string &body, std::string &sentence, std::vector<std::string> &chunks,
-                   std::string &error);
-
 // "192.168.1.20:7331" -> host/port. Port defaults to 7331.
 bool parseHostPort(const std::string &s, std::string &host, int &port);
 

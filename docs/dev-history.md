@@ -1035,3 +1035,7 @@ were milder than said.
   error for an unreadable screenshot is "the PC couldn't read the screenshot: ..." now.
 - Checked: the same pixels as Pillow from every kind of file (random QOI streams too), damaged files refused, the card-queue
   test with a server that has no Pillow.
+- The PC's own screen reading taken out (owner, same day): `pick_crop.py`, `ocrprep.py`, `/ocr` (an old plugin is told to
+  update), manga-ocr for words without a sentence (they get their card, the sentence empty), `mine.py --no-ocr`, and
+  `parseOcrReply` in net.cpp, which nothing called. An old "ocr" section in config.json is ignored. The RGB565 upload stays:
+  the plugin sends old BMP screenshots that way. `tests/test_ocr.py` is `tests/test_server.py` now.

@@ -474,38 +474,4 @@ bool netDiscover(int port, int timeoutMs, std::string &hostOut, int &portOut, st
     return found;
 }
 
-bool parseOcrReply(const std::string &body, std::string &sentence, std::vector<std::string> &chunks,
-                   std::string &error) {
-    sentence.clear();
-    chunks.clear();
-    if (body.compare(0, 8, "KOTOBA1\n") != 0) { error = "unexpected answer from the OCR server"; return false; }
-    size_t a = 8, b = body.find('\n', a);
-    sentence = body.substr(a, b == std::string::npos ? std::string::npos : b - a);
-    if (b != std::string::npos) {
-        size_t c = body.find('\n', b + 1);
-        std::string line = body.substr(b + 1, c == std::string::npos ? std::string::npos : c - b - 1);
-        size_t start = 0;
-        while (start <= line.size() && !line.empty()) {
-            size_t t = line.find('\t', start);
-            std::string piece = line.substr(start, t == std::string::npos ? std::string::npos : t - start);
-            if (!piece.empty()) chunks.push_back(piece);
-            if (t == std::string::npos) break;
-            start = t + 1;
-        }
-    }
-    std::string joined;
-    for (const std::string &c : chunks) joined += c;
-    if (joined != sentence) {  // fall back to one chunk per character
-        chunks.clear();
-        for (size_t i = 0; i < sentence.size();) {
-            size_t j = i + 1;
-            while (j < sentence.size() && ((unsigned char)sentence[j] & 0xC0) == 0x80) j++;
-            chunks.push_back(sentence.substr(i, j - i));
-            i = j;
-        }
-    }
-    if (sentence.empty()) { error = "no text found on the screen (try cropping to the text box)"; return false; }
-    return true;
-}
-
 }  // namespace kt

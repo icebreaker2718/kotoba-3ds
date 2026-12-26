@@ -14,8 +14,6 @@ note per word through AnkiConnect.
 
 Needs: Anki with the AnkiConnect add-on (2055492159).
 Better with: `pip install pillow` (smaller screenshots on the cards).
-Optional: `pip install manga-ocr`, only for words saved by old plugin versions, which didn't
-keep the sentence (it is then read off the screenshot).
 """
 import argparse
 import base64
@@ -97,14 +95,6 @@ DEFAULT_CONFIG = {
         "enabled": True,
         "sources": ["local", "jpod101", "jpod101-alt", "lingualibre", "forvo"],
         "forvo_key": "",
-    },
-    "ocr": {
-        "_comment": "engine: manga-ocr or none. crop: [left, top, right, bottom] in top-screen pixels "
-                    "(400x240); set it to your game's text box for much better OCR. "
-                    "Per-game crops go in game_crops keyed by title id.",
-        "engine": "manga-ocr",
-        "crop": [0, 0, 400, 240],
-        "game_crops": {},
     },
     "picture": {"format": "webp", "scale": 2},
     "known": {
@@ -549,7 +539,7 @@ def pos_codes_of(definition):
 
 
 # ---------------------------------------------------------------------------
-# screenshots + OCR
+# screenshots
 # ---------------------------------------------------------------------------
 NO_PILLOW = ("Pillow isn't installed: cards still get their screenshot, as a bigger PNG file instead of WebP.\n"
              "  For smaller ones: {python} -m pip install pillow  (then start this again)")
@@ -611,28 +601,6 @@ def encode_picture(img, cfg):
     return buf.getvalue(), fmt
 
 
-_ocr_model = None
-
-
-def ocr_sentence(img, cfg, title_id):
-    oc = cfg["ocr"]
-    if oc.get("engine", "none") != "manga-ocr":
-        return ""
-    global _ocr_model
-    if _ocr_model is None:
-        try:
-            from manga_ocr import MangaOcr
-        except ImportError:
-            print("  (manga-ocr not installed: pip install manga-ocr - leaving Sentence empty)")
-            oc["engine"] = "none"
-            return ""
-        print("  loading manga-ocr (first time takes a while)...")
-        _ocr_model = MangaOcr()
-    import ocrprep
-    box = ocrprep.crop_for(cfg, title_id, img)
-    return ocrprep.read_box(_ocr_model, img.crop(tuple(box))).strip()
-
-
 KANJI = re.compile(r"[\u3400-\u9fff\u3005]")
 HIRAGANA = re.compile(r"[\u3041-\u309f]")
 STOP = set("のはをがもへねよや")
@@ -647,7 +615,7 @@ def sentence_from_device(row):
 
 
 def highlight(sentence, expression, reading):
-    """Bold the word in the OCR'd sentence. A conjugated word is found by the longest
+    """Bold the word in the sentence. A conjugated word is found by the longest
     prefix it shares with the dictionary form (食べる -> 食べ in 食べなかった), and the
     hiragana that follow are bolded with it."""
     if not sentence:
@@ -793,10 +761,8 @@ def make_card(cfg, enricher, row, img=None, dry_run=False, log=print):
     """Builds and adds one note. img: open_screenshot()'s image or None.
     -> "added" | "duplicate" | "failed" | "unreachable" | "dry"."""
     label = f"{row['expression']}【{row['reading']}】"
-    sentence, picture_html, media = "", "", None
+    sentence, picture_html, media = "", "", None  # (versions before the 3DS read the screen itself kept no sentence)
     if img is not None:
-        if not row["sentence"]:
-            sentence = highlight(ocr_sentence(img, cfg, row["title_id"]), row["expression"], row["reading"])
         pic, ext = encode_picture(img, cfg)
         stamp = re.sub(r"\D", "", row["time"])
         fname = f"kotoba3ds_{stamp}_{row['title_id'][-8:] or 'game'}.{ext}"
@@ -921,7 +887,6 @@ def main():
     ap.add_argument("--ftp", help="HOST[:PORT] of ftpd on the 3DS (overrides config)")
     ap.add_argument("--sd", help="path where the SD card is mounted (overrides config)")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--no-ocr", action="store_true")
     ap.add_argument("--clear", action="store_true", help="remove imported words from the 3DS log afterwards")
     args = ap.parse_args()
 
@@ -933,8 +898,6 @@ def main():
         if args.command != "setup":
             return 0
         cfg = load_config(args.config)
-    if args.no_ocr:
-        cfg["ocr"]["engine"] = "none"
     if args.command != "known":
         pillow_note()
     try:
