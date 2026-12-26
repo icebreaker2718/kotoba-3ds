@@ -202,12 +202,15 @@ history (measurements, console results, options chosen or declined) is in `docs/
   625 files on 2026-12-22, mostly Mario & Luigi: Dream Team), old vs new CLI, diff the `PARAGRAPH` / `FAILED` lines. The
   quickest way to get them here is one zip the owner makes of `shots/` on the card.
 
-## Current state (2026-12-22)
+## Current state (2026-12-26)
 
+- `alpha` since that move: Pillow optional, the PC's screen reading gone, and the dead code taken out (kanji parts, typed search,
+  known.txt in memory, speed-test hooks; `docs/dev-history.md`). Its plugin (adb7881) is on the New 3DS card since 2026-12-26,
+  not started yet; the Old 3DS card still has 9def7a8's. The laptop's `kotoba-3ds-main/tools` is in step with `alpha`.
 - `test` was brought up to `alpha` on 2026-12-22 (the owner's OK): the swap version for the Old 3DS's extended-memory games
   (`core/swap_version`), the speed pass of 2026-12-22 and the second Gemini review's fixes (`docs/dev-history.md`). The plugin's
-  code is 9def7a8's, on both cards since 2026-12-22, run in Ultra Moon on the Old 3DS XL, not started yet on the New 3DS. The
-  laptop's `kotoba-3ds-main/tools` is in step with it. CHANGELOG.md for this move is the owner's to write, on `test`
+  code is 9def7a8's, on both cards on 2026-12-22, run in Ultra Moon on the Old 3DS XL and in several games on the New 3DS
+  (2026-12-26: reads, a saved word, Make Anki cards). CHANGELOG.md for this move is the owner's to write, on `test`
   (`alpha`'s "Test fix 2" entry is only a draft).
 - `main` = **1.2.0**. `test` = **1.3.0** (moved 2026-12-16, then alpha 31c968e as a1805b1 on 2026-12-17, the
   owner's OK both times; then the owner's own CHANGELOG.md edits, up to 3a13336): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
