@@ -204,14 +204,13 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Current state (2026-12-26)
 
-- `alpha` since that move: Pillow optional, the PC's screen reading gone, and the dead code taken out (kanji parts, typed search,
+- `test` was brought up to `alpha` on 2026-12-26 (the owner's OK): Pillow optional, the PC's screen reading gone, and the dead code taken out (kanji parts, typed search,
   known.txt in memory, speed-test hooks; `docs/dev-history.md`). Its plugin (adb7881) is on the New 3DS card since 2026-12-26,
   not started yet; the Old 3DS card still has 9def7a8's. The laptop's `kotoba-3ds-main/tools` is in step with `alpha`.
-- `test` was brought up to `alpha` on 2026-12-22 (the owner's OK): the swap version for the Old 3DS's extended-memory games
+- The move before it, 2026-12-22 (the owner's OK): the swap version for the Old 3DS's extended-memory games
   (`core/swap_version`), the speed pass of 2026-12-22 and the second Gemini review's fixes (`docs/dev-history.md`). The plugin's
   code is 9def7a8's, on both cards on 2026-12-22, run in Ultra Moon on the Old 3DS XL and in several games on the New 3DS
-  (2026-12-26: reads, a saved word, Make Anki cards). CHANGELOG.md for this move is the owner's to write, on `test`
-  (`alpha`'s "Test fix 2" entry is only a draft).
+  (2026-12-26: reads, a saved word, Make Anki cards). CHANGELOG.md is the owner's to write, on `test`.
 - `main` = **1.2.0**. `test` = **1.3.0** (moved 2026-12-16, then alpha 31c968e as a1805b1 on 2026-12-17, the
   owner's OK both times; then the owner's own CHANGELOG.md edits, up to 3a13336): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
   accent and frequency files (`.ktm`), stylesheet-aware conversion, the box search in the recognizer's memory, and two
@@ -247,7 +246,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Still to do
 
-- Pillow optional in the PC tools (alpha, 2026-12-26; not on `test`): a card made without Pillow with the real 3DS and Anki.
+- Pillow optional in the PC tools (on `test` since 2026-12-26): a card made without Pillow with the real 3DS and Anki.
 - Old 3DS: Bowser's Inside Story DX starts and reads (Old 3DS XL, 2026-12-16: one screen 1.4-2.1 s, both 3.1-3.3 s;
   the spotter 613 / 811 ms of it); Ocarina of Time 3D and Mario & Luigi RPG 3 DX one after the other, known words from
   the PC, a saved word and its Anki card (2026-12-17, 20689dc). Not seen yet: reads after HOME and back into the same
