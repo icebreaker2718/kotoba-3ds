@@ -27,7 +27,7 @@ def free_port():
         return s.getsockname()[1]
 
 
-notes, media, refuse, slow = [], {}, set(), [0.0]
+notes, media, refuse, slow, closing = [], {}, set(), [0.0], threading.Event()
 
 
 class Anki(BaseHTTPRequestHandler):
@@ -43,7 +43,8 @@ class Anki(BaseHTTPRequestHandler):
         elif a == "storeMediaFile":
             media[p["filename"]] = base64.b64decode(p["data"])
         elif a == "addNote":
-            time.sleep(slow[0])
+            if closing.wait(slow[0]):  # Anki closed over it: no card, no answer
+                return
             w = p["note"]["fields"]["Expression"]
             if w in refuse:
                 err = "something Anki doesn't like"
@@ -64,11 +65,13 @@ anki_port, anki = free_port(), None
 
 def anki_open():
     global anki
+    closing.clear()
     anki = HTTPServer(("127.0.0.1", anki_port), Anki)
     threading.Thread(target=anki.serve_forever, daemon=True).start()
 
 
 def anki_close():
+    closing.set()
     anki.shutdown()
     anki.server_close()
 
@@ -192,7 +195,7 @@ try:
     check(send(0, "犬") == "OK\nalready a card\n", "a word that has its card: says so")
 
     # Anki closed while words wait: kept, and made once it is open again, without a restart
-    slow[0] = 3  # long enough that a stalled machine can't have both cards before Anki closes
+    slow[0] = 3  # so that Anki closes over the second card at the latest
     check(send(5, "牛").startswith("OK") and send(6, "羊").startswith("OK"), "two more taken")
     time.sleep(0.1)
     anki_close()
