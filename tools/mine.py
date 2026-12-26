@@ -480,9 +480,6 @@ class Enricher:
             names.append(n)
         print("Audio: " + (", ".join(names) if au.get("enabled") else "off"))
 
-    def definition_html(self, expression, reading, fallback_text):
-        return self.lookup_definition(expression, reading, fallback_text)[0]
-
     def lookup_definition(self, expression, reading, fallback_text):
         """-> (definition HTML, whether one of the dictionaries had the word). Without, the 3DS's
         own definition (fallback_text) is used."""

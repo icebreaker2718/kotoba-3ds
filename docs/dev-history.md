@@ -1039,3 +1039,13 @@ were milder than said.
   update), manga-ocr for words without a sentence (they get their card, the sentence empty), `mine.py --no-ocr`, and
   `parseOcrReply` in net.cpp, which nothing called. An old "ocr" section in config.json is ignored. The RGB565 upload stays:
   the plugin sends old BMP screenshots that way. `tests/test_ocr.py` is `tests/test_server.py` now.
+- Dead code taken out (owner, same day), nothing read or shown differently:
+  - the search by kanji parts, which never got a screen: `radicals()` / `kanjiWithRadicals()` in dict.cpp, RADKFILE in
+    build_dict.py, make_dicts.py's note about `jamdict`. Header bytes 24-39 are 0 in new files; older files open as before, and older
+    plugins open new ones. Jitendex and JMnedict built with the old and the new converter: every entry, key and fence the same.
+  - in core/: `ocrProfile` and `kt_vocr_prof` (the speed-test hooks), `findLines`, `setOptions`, `setSpeedSections`,
+    `modelInfo` and its text, `headGate()` / `twoLevel()`, `memoryLent`, `utf8PopBack`; `definition_html` in mine.py; `decode_runs` and `file_title`
+    moved into the tests that use them.
+  - kept: the fallbacks (box reader, VOCR5, dict.bin, BMP screenshots); found, not decided: the typed search (`kt::search`,
+    `Dictionary::prefix`, `romajiToKana`) and known.txt held whole in memory (`KnownWords::load` / `adopt`), only tests call them.
+  - old branches the owner is deleting on GitHub (a session here may not), with their last commits: bootlog 4452e7ca25, freq b421a843d4, heap cf964ba72f, mem-fix 6a71c1f437, release-1.1.0 1ae03f6045, speed2 314686e13d, symbolize 4db9b2938b, ui-overhaul 00b22c1177, ui-speed 2783604cdd.

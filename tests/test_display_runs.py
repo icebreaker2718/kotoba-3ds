@@ -24,6 +24,36 @@ def check(ok, what):
         fails += 1
 
 
+def decode_runs(data, tags):
+    """Display runs -> [(kind, indent, text with chips as [label] and ruby as base(reading))]."""
+    out, i, n = [], 0, len(data)
+    while i < n:
+        c = data[i]
+        if c == 1:
+            out.append([data[i + 1], data[i + 2] - 1, ""])
+            i += 3
+        elif c == 2:
+            i += 2
+        elif c == 3:
+            t = (data[i + 1] - 1) * 255 + data[i + 2] - 1
+            out[-1][2] += f"[{tags[t][2]}]"
+            i += 3
+        elif c == 4:
+            i += 1
+        elif c == 5:
+            j = data.index(6, i)
+            k = data.index(7, j)
+            out[-1][2] += data[i + 1:j].decode() + "(" + data[j + 1:k].decode() + ")"
+            i = k + 1
+        else:
+            j = i
+            while j < n and data[j] >= 0x20:
+                j += 1
+            out[-1][2] += data[i:j].decode()
+            i = j
+    return [tuple(p) for p in out]
+
+
 def chip(code, label, title, kind="part-of-speech-info"):
     return {"tag": "span", "title": title, "data": {"class": "tag", "code": code, "content": kind}, "content": label}
 
@@ -142,7 +172,7 @@ check(all(isinstance(p.items[-1], tuple) and not p.items[-1][2].endswith(" ") fo
 tags = b.TagTable()
 runs = b.encode_runs(paras, tags)
 check(min(runs) >= 1, "no NUL in the runs")
-dec = b.decode_runs(runs, tags.rows)
+dec = decode_runs(runs, tags.rows)
 check(dec[0] == (y.P_GROUP, 0, "[1-dan][transitive]") and dec[2][2] == "果(くだ)を食(た)べる" and dec[4][1] == 1,
       f"runs decode to the paragraphs ({dec[:3]})")
 many = b.TagTable()
@@ -150,7 +180,7 @@ for k in range(300):  # ids past 255 take both bytes
     many.id((1, f"c{k}", f"l{k}", ""))
 p = y.Para(y.P_GROUP)
 p.items = [("chip", (1, "c299", "l299", ""))]
-check(b.decode_runs(b.encode_runs([p], many), many.rows)[0][2] == "[l299]", "a tag id over 255")
+check(decode_runs(b.encode_runs([p], many), many.rows)[0][2] == "[l299]", "a tag id over 255")
 
 # --- files from a small Yomitan zip
 with tempfile.TemporaryDirectory() as tmp:
@@ -164,8 +194,8 @@ with tempfile.TemporaryDirectory() as tmp:
     entries = list(b.load_yomitan(z, keep_display=True))
     out2, out3 = os.path.join(tmp, "dict.bin"), os.path.join(tmp, "dicts", "test.ktd")
     os.makedirs(os.path.dirname(out3))
-    b.build(entries, [], out2)
-    b.build(entries, [], out3, version=3, title="Test Dict")
+    b.build(entries, out2)
+    b.build(entries, out3, version=3, title="Test Dict")
     d = open(out3, "rb").read()
     h = struct.unpack("<4s15I", d[:64])
     check(h[0] == b"KTB1" and h[1] == 3 and h[2] == 2, "version 3 header, 2 entries")
@@ -179,7 +209,7 @@ with tempfile.TemporaryDirectory() as tmp:
     rec = d[idx[0]:idx[2] - 1]
     machine, r = rec.split(b"\n", 1)
     check(machine.decode().split("\t")[:3] == ["食べる", "たべる", "v1,vt"] and "喰べる" in machine.decode(), "the machine line, redirect forms kept")
-    check(b.decode_runs(r, rows)[1][2] == "1. to eat", "the record's runs")
+    check(decode_runs(r, rows)[1][2] == "1. to eat", "the record's runs")
     d2 = open(out2, "rb").read()
     check(d2[4:8] == struct.pack("<I", 2) and len(d2) > 64, "dict.bin from the same entries is still version 2")
     # another dictionary's rows of one word: every row's rules count for deinflection, not only the longest's
@@ -197,7 +227,7 @@ with tempfile.TemporaryDirectory() as tmp:
     e = b.Entry(1)
     e.kana = [("は", [], [], False)]
     e.senses = [(["prt"], [], ["topic marker"]), (["prt"], ["uk"], ["contrast"])]
-    dp = b.decode_runs(b.encode_runs(b.paras_from_senses(e), b.TagTable()), b.TagTable().rows or [(1, "prt", "prt", ""), (2, "uk", "uk", "")])
+    dp = decode_runs(b.encode_runs(b.paras_from_senses(e), b.TagTable()), b.TagTable().rows or [(1, "prt", "prt", ""), (2, "uk", "uk", "")])
     check([k for k, _, _ in dp] == [y.P_GROUP, y.P_SENSE, y.P_SENSE], "JMdict senses as paragraphs")
 
 # --- pitch accent and frequency files (.ktm)

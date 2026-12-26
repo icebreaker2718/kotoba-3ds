@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import struct
 import sys
 import tempfile
 import time
@@ -23,6 +24,24 @@ def check(ok, what):
     global fails
     print(("ok   " if ok else "FAIL ") + what)
     fails += not ok
+
+
+def file_title(path):
+    """The dictionary's name inside a .ktd (version 3) or .ktm file, or None."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(64)
+            if head[:4] == b"KTB1" and len(head) >= 64 and struct.unpack_from("<I", head, 4)[0] >= 3:
+                off = struct.unpack_from("<I", head, 60)[0]
+            elif head[:4] == b"KTM1" and len(head) >= 36:
+                off = struct.unpack_from("<I", head, 32)[0]
+            else:
+                return None
+            f.seek(off)
+            raw = f.read(512)
+    except OSError:
+        return None
+    return raw.split(b"\0", 1)[0].decode("utf-8", "replace")
 
 
 def yomitan_zip(path, title, banks, revision="2026-01-01"):
@@ -70,9 +89,9 @@ try:
     check("KANJIDIC.zip: skipped - a kanji dictionary" in out and "bundle.zip: skipped - holds other .zip files" in out
           and "broken.zip: skipped - not a zip file" in out, "kanji dictionaries, bundles and broken zips skipped, saying why")
     check("most common first by JPDBv2" in out, "words ranked by the frequency dictionary in the folder")
-    check(make_dicts.file_title(os.path.join(made, "jitendex.ktd")) == "Jitendex.org" and
-          make_dicts.file_title(os.path.join(made, "jpdbv2.ktm")) == "JPDBv2" and
-          make_dicts.file_title(os.path.join(made, "kanjium.ktm")) == "Kanjium",
+    check(file_title(os.path.join(made, "jitendex.ktd")) == "Jitendex.org" and
+          file_title(os.path.join(made, "jpdbv2.ktm")) == "JPDBv2" and
+          file_title(os.path.join(made, "kanjium.ktm")) == "Kanjium",
           "the files carry the dictionaries' names (revision and ㋕ left out)")
     check("nothing was copied to the SD card" in out and not hasattr(make_dicts, "copy_to_card")
           and not hasattr(make_dicts, "find_cards"), "no SD card copying: says to copy the files by hand")

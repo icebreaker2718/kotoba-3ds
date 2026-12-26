@@ -39,14 +39,6 @@ size_t utf8Length(const std::string &s) {
     return n;
 }
 
-void utf8PopBack(std::string &s) {
-    while (!s.empty()) {
-        unsigned char c = (unsigned char)s.back();
-        s.pop_back();
-        if ((c & 0xC0) != 0x80) break;
-    }
-}
-
 bool isKanaCp(uint32_t cp) { return (cp >= 0x3041 && cp <= 0x30FF); }
 bool isKanjiCp(uint32_t cp) {
     return (cp >= 0x4E00 && cp <= 0x9FFF) || (cp >= 0x3400 && cp <= 0x4DBF) || cp == 0x3005 /* 々 */;

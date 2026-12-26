@@ -13,7 +13,6 @@ uint32_t utf8Next(const char *s, size_t size, size_t &i);  // the same in size b
 void utf8Append(std::string &out, uint32_t cp);
 size_t utf8Length(const std::string &s);
 // Remove the last code point (for "delete last character").
-void utf8PopBack(std::string &s);
 
 bool isKanaCp(uint32_t cp);
 bool isKanjiCp(uint32_t cp);

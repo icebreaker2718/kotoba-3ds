@@ -116,7 +116,7 @@ jobs:
           python-version: "3.12"
 
       - name: Python packages (the tests need them too)
-        run: pip install jamdict jamdict-data pyftpdlib pillow
+        run: pip install jamdict-data pyftpdlib pillow
 
       # alpha only: the dictionaries are kept from the last build and made again when the converter changes (or after a
       # week unused). Change v1 when the downloads or the commands below change. test and main always get the newest

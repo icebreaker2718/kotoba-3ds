@@ -22,7 +22,6 @@ import hashlib
 import json
 import os
 import re
-import struct
 import subprocess
 import sys
 import zipfile
@@ -103,27 +102,6 @@ def pick_frequency(freqs):
 
 
 # ---------------------------------------------------------------------------
-# the files' own names
-# ---------------------------------------------------------------------------
-def file_title(path):
-    """The dictionary's name inside a .ktd (version 3) or .ktm file, or None."""
-    try:
-        with open(path, "rb") as f:
-            head = f.read(64)
-            if head[:4] == b"KTB1" and len(head) >= 64 and struct.unpack_from("<I", head, 4)[0] >= 3:
-                off = struct.unpack_from("<I", head, 60)[0]
-            elif head[:4] == b"KTM1" and len(head) >= 36:
-                off = struct.unpack_from("<I", head, 32)[0]
-            else:
-                return None
-            f.seek(off)
-            raw = f.read(512)
-    except OSError:
-        return None
-    return raw.split(b"\0", 1)[0].decode("utf-8", "replace")
-
-
-# ---------------------------------------------------------------------------
 def default_folder():
     cfg = os.path.join(HERE, "config.json")
     folder = "dictionaries"
@@ -201,9 +179,6 @@ def main(argv=None):
     elif terms:
         say("No frequency dictionary in the folder (JPDB's, say): words with the same spelling are listed in the "
             "dictionary's own order.")
-    if terms and not (has_jamdict()):
-        say("Note: the jamdict package isn't installed (pip install jamdict), so the kanji-parts search will be "
-            "empty when one of these opens first.")
 
     # names: the dictionary's, once each
     used = set()
@@ -266,11 +241,6 @@ def main(argv=None):
     if failed:
         say(f"\nNot made: {', '.join(failed)}")
     return 1 if failed else 0
-
-
-def has_jamdict():
-    import importlib.util
-    return importlib.util.find_spec("jamdict") is not None
 
 
 if __name__ == "__main__":

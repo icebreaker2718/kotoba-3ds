@@ -57,7 +57,6 @@ int main(int argc, char **argv) {
     const unsigned workers = wk ? (unsigned)atoi(wk) : 3;
     ocr.setParallel(workers, workers > 1 ? runThreads : nullptr);
     ocr.setFixer(fix, nullptr);
-    if (getenv("KT_TILE")) ocr.setOptions((unsigned)atoi(getenv("KT_TILE")), 0);  // VOCR frames per tile (0: its default 4)
     if (!ocr.load(mf, e)) { printf("MODEL FAILED: %s\n", e.c_str()); return 3; }
     TextSpotter spot;
     if (!spot.load(sf, e)) { printf("SPOTTER FAILED: %s\n", e.c_str()); return 3; }

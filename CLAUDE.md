@@ -305,8 +305,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
   CHANGELOG.md from `test`).
 - Known, not fixed: game audio is sometimes silent for a few seconds after a lookup closes (likely the game's sound
   engine after CTRPF's pause; the screenshot write is a smaller suspect). One screen of a both-screens read can fail
-  without a message when the other one read (rare since the grey copies are kept). The OCR speed-test hooks
-  (`ocrProfile`, `kt_vocr_prof`) are unused but kept for speed work.
+  without a message when the other one read (rare since the grey copies are kept).
 
 ## Owner decisions pending
 
@@ -317,5 +316,4 @@ One release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as
 「聞く，聴く」 (~60 more common words with pitch); every core on each line; an easier dictionary builder or prebuilt
 dictionaries in releases (the simple builder is done: `make_dicts.py`); a workflow diagram in the README; from the 2026-12-14 speed pass: drawing the entry
-before its pitch / frequency lines (the first frame sooner by the .ktm reads). Leftover branches the owner may delete:
-bootlog, freq, heap, mem-fix, release-1.1.0, speed2, symbolize, ui-overhaul, ui-speed.
+before its pitch / frequency lines (the first frame sooner by the .ktm reads).
