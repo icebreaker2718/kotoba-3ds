@@ -1,13 +1,13 @@
 """End-to-end test of tools/mine.py with a fake 3DS (FTP server like ftpd), a fake AnkiConnect
 that has the Lapis note type, fake audio servers (JapanesePod101-style and Local-Audio-Server
-style) and small Yomitan dictionaries. manga-ocr is stubbed.
+style) and small Yomitan dictionaries.
 
     pip install pyftpdlib pillow
     python3 tests/test_mine.py [path/to/jitendex-yomitan.zip]
 
 With a Jitendex zip, real entries for the test words are copied into the test dictionary.
 """
-import base64, hashlib, io, json, os, re, sys, tempfile, threading, types, zipfile
+import base64, hashlib, json, os, re, sys, tempfile, threading, zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -158,17 +158,12 @@ class Anki(BaseHTTPRequestHandler):
 http = HTTPServer(("127.0.0.1", 0), Anki)
 threading.Thread(target=http.serve_forever, daemon=True).start()
 
-class FakeMangaOcr:
-    def __call__(self, im): return "もう何も食べられなかった。"
-sys.modules["manga_ocr"] = types.SimpleNamespace(MangaOcr=FakeMangaOcr)
-
 # ---- config ----
 mine.STATE_FILE = os.path.join(work, "imported.json")
 cfgp = os.path.join(work, "config.json")
 cfg = json.loads(json.dumps(mine.DEFAULT_CONFIG))
 cfg["source"]["ftp_host"], cfg["source"]["ftp_port"] = "127.0.0.1", ftp.socket.getsockname()[1]
 cfg["anki"]["url"] = f"http://127.0.0.1:{http.server_port}"
-cfg["ocr"]["crop"] = [0, 160, 400, 240]
 cfg["games"]["0004000000123400"] = "Test Game"
 cfg["dictionaries"] = {"glossary": [gz], "pitch": [pz], "frequency": [fz]}
 cfg["audio"]["sources"] = [{"name": "local", "url": A + "/local?term={term}&reading={reading}"},
@@ -208,7 +203,7 @@ check(s["ExpressionAudio"].startswith("[sound:kotoba3ds_local_") and s["Expressi
 check(k["ExpressionAudio"] == "", "jpod 'missing' clip rejected for 猫")
 check(any(q.get("kanji") == ["食べる"] and q.get("kana") == ["たべる"] for p, q in audio_reqs if p == "/jpod"),
       "jpod request has kanji + kana")
-check(t["Sentence"] == "もう何も<b>食べられなかった</b>。", "sentence " + t["Sentence"])
+check(t["Sentence"] == "", "a word of an old version, saved without its sentence: left empty")
 check(t["Picture"].startswith('<img src="kotoba3ds_') and s["Picture"] == "", "picture")
 tb = by["宝箱"]["fields"]
 check(tb["Sentence"] == "この先に<b>宝箱</b>があるらしいぞ。", "sentence read on the console is used, tapped word bold: " + tb["Sentence"])

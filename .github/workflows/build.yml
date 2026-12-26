@@ -116,7 +116,7 @@ jobs:
           python-version: "3.12"
 
       - name: Python packages (the tests need them too)
-        run: pip install jamdict jamdict-data pyftpdlib pillow
+        run: pip install jamdict-data pyftpdlib pillow
 
       # alpha only: the dictionaries are kept from the last build and made again when the converter changes (or after a
       # week unused). Change v1 when the downloads or the commands below change. test and main always get the newest
@@ -282,14 +282,14 @@ jobs:
       - name: Test the screenshot converter (compact upload)
         run: python tests/test_bmp.py
 
-      - name: Test text-line detection (furigana removal)
-        run: python tests/test_ocrprep.py
-
-      - name: Test the plugin's network code against the OCR server
-        run: python tests/test_ocr.py dict.bin
+      - name: Test the plugin's network code against the PC server
+        run: python tests/test_server.py
 
       - name: Test that no word is lost when the card server is closed
         run: python tests/test_card_queue.py
+
+      - name: Test the screenshots without Pillow
+        run: python tests/test_picture.py
 
       - name: Test the audio fallbacks
         run: python tests/test_audio.py

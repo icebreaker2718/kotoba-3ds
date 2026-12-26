@@ -1,17 +1,12 @@
-"""Runs tools/ocr_server.py with a stand-in OCR model and drives it with the plugin's own
+"""Runs tools/ocr_server.py with a stand-in Anki and drives it with the plugin's own
 network code (tests/test_net.cpp, compiled natively).
-    python3 tests/test_ocr.py path/to/dict.bin
+    python3 tests/test_server.py
 """
 import os, socket, subprocess, sys, tempfile, threading
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
 from PIL import Image
 import mine, ocr_server
-
-seen = []
-def fake_model(img):
-    seen.append(img.size)
-    return "もう何も 食べられなかった。"
 
 import json, time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -46,21 +41,20 @@ ocr_server.WAITING_DIR = os.path.join(tempfile.mkdtemp(), "waiting_cards")
 
 s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
 cfg = json.loads(json.dumps(mine.DEFAULT_CONFIG))
-cfg["ocr"]["game_crops"] = {"0004000000123400": [0, 160, 400, 240]}
 cfg["anki"]["url"] = f"http://127.0.0.1:{anki_srv.server_port}"
 cfg["audio"]["enabled"] = False
 cfg["dictionaries"] = {"folder": "", "glossary": [], "pitch": [], "frequency": []}
 cfg["games"]["0004000000123400"] = "Test Game"
 ready, stop = threading.Event(), threading.Event()
-threading.Thread(target=ocr_server.serve, kwargs=dict(cfg=cfg, port=port, engine="fake", preload=False,
-                 ready=ready, stop=stop, model=fake_model, log=lambda *a: print("  server:", *a)), daemon=True).start()
+threading.Thread(target=ocr_server.serve, kwargs=dict(cfg=cfg, port=port,
+                 ready=ready, stop=stop, log=lambda *a: print("  server:", *a)), daemon=True).start()
 ready.wait(5)
 bmp = os.path.join(tempfile.mkdtemp(), "shot - 000.bmp")
 Image.new("RGB", (400, 480), (20, 20, 60)).save(bmp)
 subprocess.run(["make", "-s", "-C", HERE, "test_net"], check=True)
 line = ("2026-10-19 18:50:00\t0004000000123400\t宝箱\tたからばこ\t1. (n) treasure chest\tshot - 007.bmp"
         "\t宝箱\t\t4000\tこの先に宝箱があるらしいぞ。")
-r = subprocess.run([os.path.join(HERE, "test_net"), str(port), bmp, sys.argv[1], line])
+r = subprocess.run([os.path.join(HERE, "test_net"), str(port), bmp, line])
 for _ in range(50):
     if len(notes) >= 2: break
     time.sleep(0.1)
@@ -147,17 +141,7 @@ ts = [threading.Thread(target=marks, args=(k,)) for k in range(4)]
 [t.start() for t in ts]; [t.join() for t in ts]
 ok = not bad and sum("|T|e" in x for x in mine.load_state()) == 200
 print(("ok   " if ok else "FAIL ") + f"imported.json from four threads: {len(bad)} errors, nothing lost"); card_ok = card_ok and ok
-# pick_crop.py's Test button: X-Crop overrides the configured box
-import urllib.request
-req = urllib.request.Request(f"http://127.0.0.1:{port}/ocr", data=open(bmp, "rb").read(),
-                             headers={"X-Title-Id": "0004000000123400", "X-Crop": "10,20,110,60"})
-reply = urllib.request.urlopen(req, timeout=10).read().decode()
 stop.set()
-last = os.path.join(os.path.dirname(ocr_server.__file__), "cache", "last_screens", "0004000000123400.png")
-had_last = os.path.exists(last)
-if had_last: os.remove(last)
-print("server cropped to the game's text box:", seen, "| last screen saved for pick_crop:", had_last)
-ok = (r.returncode == 0 and seen == [(400, 80), (400, 80), (100, 40)] and reply.startswith("KOTOBA1") and had_last
-      and card_ok)
+ok = r.returncode == 0 and card_ok
 print("ALL PASSED" if ok else "FAILED")
 sys.exit(0 if ok else 1)

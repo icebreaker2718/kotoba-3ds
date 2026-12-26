@@ -46,7 +46,6 @@ public:
     // the spotter runs. Used by every find() it is big enough for. False if bytes is too small for a w x h screen or
     // no memory for the results (1.7 KB).
     bool lendMemory(void *p, size_t bytes, unsigned w, unsigned h);
-    bool memoryLent() const { return keptLent_; }
     void releaseMemory();
     size_t keptBytes() const { return keptBytes_; }
     // Its rows computed by `workers` threads at once (the same boxes): runner(n, job, arg) must run job(arg) on

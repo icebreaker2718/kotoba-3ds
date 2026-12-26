@@ -17,6 +17,7 @@
 #include "core/known_words.hpp"
 #include "core/lookup_view.hpp"
 #include "core/meta_dict.hpp"
+#include "core/net.hpp"  // MemReader
 #include "core/textbox.hpp"
 #include "core/ui_text.hpp"
 
@@ -152,10 +153,12 @@ int main(int argc, char **argv) {
         view.setMeta(&meta);
     }
     KnownWords known;
+    MemReader *knownList = nullptr;
     if (const char *k = getenv("KNOWN")) {
         std::string list = k;
         for (char &c : list) if (c == ',') c = '\n';
-        known.load(list.data(), list.size());
+        knownList = new MemReader(list);
+        known.openFile(knownList);
         view.setKnown(&known);
     }
     view.setText(blocks);

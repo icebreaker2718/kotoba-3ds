@@ -1,7 +1,6 @@
 // known_words.hpp - the words the player has already (Anki cards, words saved on the 3DS), so the
-// lookup screens can show them in green. A list of words, one per line, either kept in one block of
-// memory and searched by halves (load/adopt), or searched where it is, on the SD card (openFile): a
-// small index in memory (the first word of each ~2 KB of the file) and one block read per check, so a
+// lookup screens can show them in green. A list of words, one per line, searched where it is, on the SD card
+// (openFile): a small index in memory (the first word of each ~2 KB of the file) and one block read per check, so a
 // collection of any size costs a few KB. Platform independent (unit-tested natively).
 #pragma once
 #include <cstddef>
@@ -16,21 +15,12 @@ namespace kt {
 class KnownWords {
 public:
     KnownWords() = default;
-    ~KnownWords();
     KnownWords(const KnownWords &) = delete;
     KnownWords &operator=(const KnownWords &) = delete;
 
     void clear();
-    // Replaces the list with `text`'s lines (blank lines and lines starting with '#' skipped, a
-    // trailing '\r' and spaces trimmed). At most maxBytes of it is kept. False when memory ran out
-    // (then the list is empty).
-    bool load(const char *text, size_t len, size_t maxBytes = 1u << 20);
-    // The same, for a file read into buf (malloc'd, len bytes of it read and room for one more):
-    // the list keeps buf (no copy) and frees it. fileSize > len: the file was longer (then the
-    // last, partial line is dropped).
-    bool adopt(char *buf, size_t len, size_t fileSize);
-    // Searches the list in r (not owned; kept open by the caller until clear()) instead of loading it. The
-    // file is read once to index it: its words must come sorted by their UTF-8 bytes (as mine.py and
+    // Searches the list in r (not owned; kept open by the caller until clear()): one word a line, blank lines and lines
+    // starting with '#' skipped, a trailing '\r' and spaces trimmed. The file is read once to index it: its words must come sorted by their UTF-8 bytes (as mine.py and
     // ocr_server.py write them); a word out of order (Make Anki cards appends its cards' words at the
     // end) is kept in memory instead, up to kMaxSpill of them (the rest are left out: spillDropped()).
     // False when it couldn't be read or memory ran out (then the list is empty).
@@ -46,14 +36,9 @@ public:
     // Takes back a word add()ed (not one of the list's).
     void remove(const std::string &word);
     bool has(const std::string &word) const;
-    size_t size() const { return count_ + fileCount_ + spill_.size() + extra_.size(); }
-    bool truncated() const { return truncated_; }
+    size_t size() const { return fileCount_ + spill_.size() + extra_.size(); }
 
 private:
-    char *pool_ = nullptr;      // the words, each ending in '\0'
-    uint32_t *offs_ = nullptr;  // their offsets in pool_, sorted by the words' bytes
-    size_t count_ = 0;
-    bool truncated_ = false;
     std::vector<std::string> extra_;  // added one by one, sorted
 
     // openFile()

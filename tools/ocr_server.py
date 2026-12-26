@@ -8,14 +8,11 @@ Run it on your PC with Anki open, on the same Wi-Fi as the 3DS:
     py -3.12 tools\\ocr_server.py
 
 The plugin finds it automatically on your home network (or type the address shown below under
-"PC" in the plugin's menu). The 3DS reads the screen itself: no OCR runs here. (The old
-/ocr request, for plugin versions that sent screenshots to read, still works when manga-ocr
-is installed: it is loaded then, at the first such request.)
+"PC" in the plugin's menu). The 3DS reads the screen itself: no OCR runs here, whatever the name says.
 
-Uses the same config.json as mine.py. Needs: pip install pillow
+Uses the same config.json as mine.py. Better with: pip install pillow (smaller screenshots on the cards)
 """
 import argparse
-import io
 import json
 import os
 import re
@@ -34,143 +31,33 @@ DISCOVERY_REPLY = b"KOTOBA3DS!"
 MAX_BODY = 4 * 1024 * 1024
 
 # ---------------------------------------------------------------------------
-# text -> tappable chunks
+# screenshots
 # ---------------------------------------------------------------------------
-_KANJI = re.compile(r"[㐀-鿿豈-﫿々]")
-_KATA = re.compile(r"[゠-ヿｦ-ﾟ]")
-_HIRA = re.compile(r"[぀-ゟ]")
-_PUNCT = set("、。！？!?…‥・「」『』（）()〈〉《》【】〜～ー―─,.:;　 \n")
-
-
-def _kind(ch):
-    if ch in _PUNCT:
-        return "p"
-    if _KANJI.match(ch):
-        return "k"
-    if _KATA.match(ch):
-        return "K"
-    if _HIRA.match(ch):
-        return "h"
-    return "o"
-
-
-def chunk_heuristic(text):
-    """Without a tokenizer: a chunk starts at each kanji or katakana run, or after punctuation.
-    'もう何も食べられなかった。' -> もう|何も|食べられなかった|。"""
-    chunks = []
-    prev = None
-    for ch in text:
-        k = _kind(ch)
-        if ch == "ー" and prev in ("K", "h"):  # long vowel mark belongs to the word before it
-            k = prev
-        start = (not chunks or k == "p" or prev == "p" or
-                 (k == "k" and prev != "k") or (k == "K" and prev != "K") or
-                 (k in ("h", "o") and prev == "K"))
-        if start:
-            chunks.append(ch)
-        else:
-            chunks[-1] += ch
-        prev = k
-    return chunks
-
-
-_tagger = None
-
-
-def chunk_text(text):
-    """Bunsetsu-like chunks using fugashi (installed with manga-ocr), else the heuristic."""
-    global _tagger
-    if _tagger is None:
-        try:
-            import fugashi
-            _tagger = fugashi.Tagger()
-        except Exception:
-            _tagger = False
-    if not _tagger:
-        return chunk_heuristic(text)
-    chunks, prev_pos, prev_pos2 = [], None, None
-    for w in _tagger(text):
-        surface = w.surface
-        try:
-            pos1, pos2 = w.feature.pos1, w.feature.pos2
-        except AttributeError:
-            parts = str(w.feature).split(",")
-            pos1, pos2 = parts[0], parts[1] if len(parts) > 1 else ""
-        attach = bool(chunks) and (
-            pos1 in ("助動詞", "接尾辞")
-            or (pos1 == "助詞" and pos2 == "接続助詞" and prev_pos in ("動詞", "形容詞", "助動詞"))
-            or (pos1 in ("動詞", "形容詞") and pos2 == "非自立可能"
-                and (prev_pos in ("動詞", "助動詞") or (prev_pos == "助詞" and prev_pos2 == "接続助詞"))))
-        if attach:
-            chunks[-1] += surface
-        else:
-            chunks.append(surface)
-        prev_pos, prev_pos2 = pos1, pos2
-    # keep whitespace/newlines out of the chunks but preserve the exact text
-    out = [c for c in chunks if c]
-    return out if "".join(out) == text else chunk_heuristic(text)
-
-
-# ---------------------------------------------------------------------------
-# OCR
-# ---------------------------------------------------------------------------
-LAST_DIR = os.path.join(HERE, "cache", "last_screens")
-
-
 def decode_screen(data):
     """A screenshot as an RGB image (the top screen, the touchscreen, or both, as the plugin saved
-    it), from the plugin's compact RGB565 upload or any image file."""
-    from PIL import Image
+    it), from the plugin's compact RGB565 upload (a BMP of an older version) or any image file."""
     import mine
+    import picture
     if data.startswith(b"K3RGB565 "):
         nl = data.index(b"\n")
         w, h = (int(v) for v in data[9:nl].split())
-        mine.check_size(w, h)
+        picture.check_size(w, h)
+        if picture.pillow_missing():
+            return picture.rgb565(w, h, data[nl + 1:])
+        from PIL import Image
         return Image.frombytes("RGB", (w, h), data[nl + 1:nl + 1 + w * h * 2], "raw", "BGR;16")
     return mine.open_screenshot(data)
 
 
-class Reader:
-    def __init__(self, cfg, engine, model=None, config_path=None):
+class Shots:
+    """The last screenshots the 3DS sent, so that another word of the same one needn't send it again."""
+
+    def __init__(self, cfg):
         self.cfg = cfg
-        self.engine = engine
-        self.model = model
-        self.config_path = config_path
-        self._cfg_mtime = os.path.getmtime(config_path) if config_path and os.path.exists(config_path) else 0
         self.lock = threading.Lock()
         self.shots = {}
 
-    def load(self):
-        if self.engine == "manga-ocr" and self.model is None:
-            try:
-                from manga_ocr import MangaOcr
-            except ImportError:
-                print("A screenshot came to be read, but manga-ocr isn't installed: update the plugin "
-                      "(it reads the screen itself), or pip install manga-ocr.")
-                self.engine = "none"
-                return
-            print("Loading manga-ocr (first start downloads the model)...")
-            self.model = MangaOcr()
-
-    def _reload_config(self):
-        """Picks up crops saved by pick_crop.py without restarting the server."""
-        if not self.config_path or not os.path.exists(self.config_path):
-            return
-        m = os.path.getmtime(self.config_path)
-        if m != self._cfg_mtime:
-            try:
-                with open(self.config_path, encoding="utf-8") as f:
-                    self.cfg = json.load(f)
-                self._cfg_mtime = m
-            except (OSError, ValueError):
-                pass
-
-    def crop_for(self, title_id):
-        oc = self.cfg.get("ocr", {})
-        return oc.get("game_crops", {}).get(title_id) or oc.get("crop") or [0, 0, 400, 240]
-
     def remember(self, title_id, shot_name, img):
-        """Keeps recent screenshots so in-game card creation needn't upload them again."""
         if not shot_name:
             return
         with self.lock:
@@ -181,26 +68,6 @@ class Reader:
     def screenshot(self, title_id, shot_name):
         with self.lock:
             return self.shots.get((title_id, shot_name))
-
-    @staticmethod
-    def top_screen(image_bytes):
-        return decode_screen(image_bytes)
-
-    def read(self, image_bytes, title_id, crop=None, shot_name=""):
-        import ocrprep
-        self._reload_config()
-        img = self.top_screen(image_bytes)
-        self.remember(title_id, shot_name, img)
-        if title_id and re.fullmatch(r"[0-9A-Fa-f]{16}", title_id):  # for pick_crop.py
-            os.makedirs(LAST_DIR, exist_ok=True)
-            img.save(os.path.join(LAST_DIR, f"{title_id.upper()}.png"))
-        box = crop or ocrprep.crop_for(self.cfg, title_id, img)
-        self.last_box = box
-        img = img.crop(tuple(box))
-        with self.lock:
-            self.load()
-            text = ocrprep.read_box(self.model, img) if self.model else ""
-        return re.sub(r"\s+", "", text or "")
 
 
 # ---------------------------------------------------------------------------
@@ -218,9 +85,9 @@ class CardMaker:
     RETRY = 15  # seconds between tries while Anki is closed
     TRIES = 3   # for one word, when Anki goes away while its card is made
 
-    def __init__(self, reader, log):
+    def __init__(self, shots, log):
         import queue
-        self.reader, self.log = reader, log
+        self.shots, self.log = shots, log
         self.jobs = queue.Queue()
         self.enricher = None
         self.lock = threading.Lock()
@@ -241,7 +108,6 @@ class CardMaker:
         if not os.path.isdir(WAITING_DIR):
             return
         import mine
-        from PIL import Image
         for n in sorted(os.listdir(WAITING_DIR)):
             if not n.endswith(".json"):
                 continue
@@ -256,8 +122,8 @@ class CardMaker:
             img = None
             if os.path.exists(path[:-5] + ".png"):
                 try:
-                    with Image.open(path[:-5] + ".png") as im:
-                        img = im.convert("RGB")
+                    with open(path[:-5] + ".png", "rb") as f:
+                        img = mine.open_screenshot(f.read())
                 except Exception as e:
                     self.log(f"WARNING: {row['expression']}: its screenshot can't be read, the card gets none ({e})")
             self.waiting[mine.row_key(row)] = n[:-5]
@@ -307,11 +173,11 @@ class CardMaker:
         will get, with a warning when there are no definitions or pitch accent to add."""
         import mine
         try:
-            self.enricher = mine.Enricher(self.reader.cfg, log=self.log)
+            self.enricher = mine.Enricher(self.shots.cfg, log=self.log)
         except Exception as e:
             self.log(f"WARNING: could not open the dictionaries: {type(e).__name__}: {e}")
             return
-        e, d = self.enricher, self.reader.cfg.get("dictionaries", {})
+        e, d = self.enricher, self.shots.cfg.get("dictionaries", {})
         names = lambda items: ", ".join(x.title for x in items) or "none"
         self.log(f"Cards get: definitions {names(e.glossaries)}; pitch accent {names(e.pitches)}; "
                  f"frequency {names(e.freqs)}.")
@@ -329,7 +195,7 @@ class CardMaker:
         said = None
         while True:
             try:
-                return mine.check_anki(self.reader.cfg)
+                return mine.check_anki(self.shots.cfg)
             except mine.AnkiError as e:
                 if str(e) != said:
                     said = str(e)
@@ -344,17 +210,9 @@ class CardMaker:
             return True
         for _ in range(self.TRIES):
             self._wait_for_anki()
-            cfg = self.reader.cfg
+            cfg = self.shots.cfg
             if self.enricher is None:
                 self.enricher = mine.Enricher(cfg, log=self.log)
-            model = self.reader.model
-            if model is not None:  # share the loaded OCR model, one user at a time
-                def locked(image, _m=model):
-                    with self.reader.lock:
-                        return _m(image)
-                mine._ocr_model = locked
-            else:
-                cfg = dict(cfg, ocr=dict(cfg.get("ocr", {}), engine="none"))
             result = mine.make_card(cfg, self.enricher, row, img, log=self.log)
             if result in ("added", "duplicate"):
                 mine.mark_done(row)
@@ -372,7 +230,7 @@ class CardMaker:
                 row, img = self.jobs.get(timeout=15 if mine.PENDING_FLAGS else None)
             except queue.Empty:
                 try:
-                    mine.retry_flags(self.reader.cfg, log=self.log)
+                    mine.retry_flags(self.shots.cfg, log=self.log)
                 except Exception:
                     pass
                 continue
@@ -389,7 +247,7 @@ class CardMaker:
 # ---------------------------------------------------------------------------
 # HTTP + discovery
 # ---------------------------------------------------------------------------
-def make_handler(reader, log, maker=None):
+def make_handler(shots, log, maker=None):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -434,46 +292,26 @@ def make_handler(reader, log, maker=None):
                 return self._post_mine()
             if self.path.startswith("/known"):
                 return self._post_known()
-            if not self.path.startswith("/ocr"):
-                return self._send(404, "ERR\nnot found\n")
-            body = self._body()
-            if body is None:
-                return self._send(400, "ERR\nbad image size\n")
-            title_id = self.headers.get("X-Title-Id", "").upper()
-            crop = None
-            if self.headers.get("X-Crop"):  # pick_crop.py's "Test" button
-                try:
-                    crop = [int(v) for v in self.headers["X-Crop"].split(",")][:4]
-                except ValueError:
-                    crop = None
-            t0 = time.time()
-            try:
-                text = reader.read(body, title_id, crop, self.headers.get("X-Shot-Name", ""))
-            except Exception as e:
-                log(f"OCR failed: {e}")
-                return self._send(500, f"ERR\n{type(e).__name__}: {e}\n")
-            chunks = chunk_text(text) if text else []
-            box = getattr(reader, "last_box", None) or [0, 0, 400, 240]
-            hint = "" if list(box) != [0, 0, 400, 240] else "   <- whole screen; run pick_crop.py to set this game's text box"
-            log(f"[{time.strftime('%H:%M:%S')}] {title_id or '?'}: 「{text}」 ({time.time() - t0:.1f}s){hint}")
-            # KOTOBA1 / sentence / chunks separated by tabs (they join back to the sentence)
-            self._send(200, "KOTOBA1\n" + text + "\n" + "\t".join(chunks) + "\n")
+            if self.path.startswith("/ocr"):  # plugin versions before the 3DS read the screen itself
+                self._body()  # taken in first: an answer in the middle of the upload only looks like a lost connection
+                return self._send(404, "ERR\nthe PC no longer reads the screen: update the plugin on the 3DS\n")
+            self._send(404, "ERR\nnot found\n")
 
         def _post_shot(self):
             body = self._body()
             if body is None:
                 return self._send(400, "ERR\nbad image size\n")
             try:
-                img = reader.top_screen(body)
+                img = decode_screen(body)
             except Exception as e:
-                return self._send(400, f"ERR\nnot an image: {e}\n")
-            reader.remember(self.headers.get("X-Title-Id", "").upper(), self.headers.get("X-Shot-Name", ""), img)
+                return self._send(400, f"ERR\nthe PC couldn't read the screenshot: {e}\n")
+            shots.remember(self.headers.get("X-Title-Id", "").upper(), self.headers.get("X-Shot-Name", ""), img)
             self._send(200, "OK\n")
 
         def _post_known(self):
             import mine
             try:
-                words = mine.known_words(reader.cfg, log=lambda m: None)
+                words = mine.known_words(shots.cfg, log=lambda m: None)
             except mine.AnkiError as e:
                 return self._send(503, f"ERR\n{e}\n")
             log(f"[{time.strftime('%H:%M:%S')}] sent the words of your Anki cards: {len(words)}")
@@ -500,13 +338,13 @@ def make_handler(reader, log, maker=None):
             if maker.has(row):  # sent again before its card was made
                 return self._send(200, "OK\nqueued\n")
             try:  # "OK" lets the 3DS take the word off Saved words: not when no card can be made
-                mine.check_anki(reader.cfg)
+                mine.check_anki(shots.cfg)
             except mine.AnkiError as e:
                 log(f"{row['expression']}: no card: {e}")
                 return self._send(503, f"ERR\n{e}\n")
             img = None
             if row["screenshot"]:
-                img = reader.screenshot(row["title_id"], row["screenshot"])
+                img = shots.screenshot(row["title_id"], row["screenshot"])
                 if img is None:
                     return self._send(200, "NEED_SHOT\n")
             try:
@@ -558,12 +396,9 @@ def local_ips():
     return sorted(ip for ip in ips if not ip.startswith("127."))
 
 
-def serve(cfg, port=PORT, engine="manga-ocr", preload=False, log=print, ready=None, stop=None, model=None,
-          config_path=None, cards=True):
-    reader = Reader(cfg, engine, model, config_path)
-    maker = CardMaker(reader, log) if cards else None
-    if preload:
-        reader.load()
+def serve(cfg, port=PORT, log=print, ready=None, stop=None, cards=True):
+    shots = Shots(cfg)
+    maker = CardMaker(shots, log) if cards else None
     stop = stop or threading.Event()
     threading.Thread(target=discovery_responder, args=(port, log, stop), daemon=True).start()
     class Server(ThreadingHTTPServer):
@@ -574,13 +409,15 @@ def serve(cfg, port=PORT, engine="manga-ocr", preload=False, log=print, ready=No
             else:
                 super().handle_error(request, client_address)
 
-    httpd = Server(("0.0.0.0", port), make_handler(reader, log, maker))
+    httpd = Server(("0.0.0.0", port), make_handler(shots, log, maker))
     httpd.timeout = 0.5
     ips = local_ips()
     log(f"Kotoba3DS OCR server ready on port {port}.")
     log("Address for the plugin: " + (", ".join(f"{ip}:{port}" for ip in ips) or f"<this PC's IP>:{port}"))
     log("(If Windows asks, allow Python on private networks.)  Ctrl+C to stop.")
     if maker:
+        import mine
+        mine.pillow_note(log)
         log("On the 3DS: Select > Make Anki cards sends your saved words here (keep Anki open);")
         log("Select > Known words gets the words of your Anki cards (green in lookups).")
     if ready:
@@ -600,11 +437,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--config", default=os.path.join(HERE, "config.json"))
     ap.add_argument("--port", type=int, default=PORT)
-    ap.add_argument("--no-cards", action="store_true", help="only do OCR; make cards later with mine.py")
+    ap.add_argument("--no-cards", action="store_true", help="make no cards here (later, with mine.py): only send the words of your Anki cards")
     a = ap.parse_args()
     cfg = mine.load_config(a.config) or json.loads(json.dumps(mine.DEFAULT_CONFIG))
     try:
-        serve(cfg, a.port, config_path=a.config, cards=not a.no_cards)
+        serve(cfg, a.port, cards=not a.no_cards)
     except KeyboardInterrupt:
         print("stopped")
 

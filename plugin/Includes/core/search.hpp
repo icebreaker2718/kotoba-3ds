@@ -1,4 +1,4 @@
-// search.hpp - turns what the player typed into a ranked result list.
+// search.hpp - the words at a place in a text read off the screen, and what is saved of them.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -12,17 +12,13 @@ struct Result {
     uint32_t entryId = 0;
     std::string matchedKey;   // normalized key that matched (dictionary form)
     std::string reasons;      // "passive > negative > past", empty for exact hits
-    bool prefixOnly = false;  // only matched as "words starting with…"
-    std::string surface;      // text as it appeared (scanAt only), e.g. 食べられなかった
+    std::string surface;      // text as it appeared, e.g. 食べられなかった
 };
 
 struct SearchOutput {
-    std::string query;        // normalized query that was searched (hiragana/kanji)
+    std::string query;        // the longest text matched, as written
     std::vector<Result> results;
 };
-
-// `raw` may mix romaji, kana and kanji. maxResults caps the list (the UI shows them all).
-SearchOutput search(Dictionary &dict, const std::string &raw, uint32_t maxResults = 60);
 
 // Yomitan-style scan: words that start at byte offset `start` of `text` (e.g. an OCR'd line),
 // longest match first, conjugated forms included. Stops at punctuation.
@@ -59,18 +55,12 @@ std::string cardExpressionFor(const Entry &e, const std::string &matchedKey);
 // kana (katakana when written in katakana): たべた -> たべる, 食べた -> 食べる, ケーキ -> ケーキ.
 std::string writtenExpressionFor(const Entry &e, const Result &r);
 
-// One line for the results list: "食べる【たべる】 to eat; to live on…"
-std::string summaryLine(const Entry &e, const Result &r, size_t maxBytes = 110);
-
-// Full text for the details box.
-std::string detailText(const Entry &e, const Result &r);
-
 // Definition for the Anki card: senses joined with <br>.
 std::string ankiDefinition(const Entry &e);
 
 // One TSV line for mined.tsv (no trailing newline). Tabs/newlines in fields are stripped.
 // Columns: time, titleId, expression, reading, definition, screenshot, query, reasons, entryId,
-//          sentence (OCR'd line, empty for manual lookups). The expression: the word's kanji form
+//          sentence (OCR'd line). The expression: the word's kanji form
 //          (cardExpressionFor), or with kanjiForm false as it was written (writtenExpressionFor).
 std::string mineLogLine(const std::string &timestamp, const std::string &titleId,
                         const Entry &e, const Result &r, const std::string &screenshot,

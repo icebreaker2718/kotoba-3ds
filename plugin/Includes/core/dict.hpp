@@ -112,14 +112,6 @@ struct Entry {
     uint32_t freqRank = 0;    // rank in the frequency list dict.bin was built with (JPDB), 0 = none
 };
 
-struct Radical {
-    std::string glyph;   // as written in RADKFILE (may be a stand-in kanji)
-    std::string label;   // e.g. "water 氵" for stand-ins, else empty
-    uint16_t strokes = 0;
-    uint16_t count = 0;
-    uint32_t listOff = 0;
-};
-
 class Dictionary {
 public:
     Dictionary() = default;
@@ -135,10 +127,6 @@ public:
     void exact(const std::string &key, std::vector<uint32_t> &entryIds);
     // Whether some key starts with `prefix` (normalized). Remembered, like exact().
     bool hasPrefix(const std::string &prefix);
-    // Keys that start with `prefix` (normalized); returns (entryId, key) pairs, at most `limit`
-    // keys scanned.
-    void prefix(const std::string &prefix, uint32_t limit,
-                std::vector<std::pair<uint32_t, std::string>> &out);
 
     uint32_t posMask(uint32_t entryId);
     // withSenses: the plain sense lines too (for saving the word; from a version 3 file they're worked out from
@@ -153,10 +141,6 @@ public:
     uint32_t tagCount() const { return (uint32_t)tags_.size(); }
     const Tag *tag(uint32_t id) const { return id < tags_.size() ? &tags_[id] : nullptr; }
 
-    const std::vector<Radical> &radicals();
-    // Kanji containing every radical in `radicalIdx`, most common first.
-    void kanjiWithRadicals(const std::vector<int> &radicalIdx, uint32_t limit,
-                           std::vector<std::string> &out, uint32_t &total);
 
 private:
     bool readAt(uint32_t off, void *dst, uint32_t len);
@@ -210,9 +194,6 @@ private:
     Reader *reader_ = nullptr;
     uint32_t size_ = 0;
     uint32_t entryCount_ = 0, entryIdxOff_ = 0, keyCount_ = 0, keyIdxOff_ = 0;
-    uint32_t radCount_ = 0, radOff_ = 0, kanjiCount_ = 0, kanjiOff_ = 0;
-    std::vector<Radical> radicals_;
-    bool radicalsLoaded_ = false;
     // version 3: the tag table (read whole at open, ~10 KB) and the dictionary's name
     std::string tagPool_, title_;
     std::vector<Tag> tags_;

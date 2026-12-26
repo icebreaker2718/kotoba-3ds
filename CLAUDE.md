@@ -166,7 +166,9 @@ history (measurements, console results, options chosen or declined) is in `docs/
   Jitendex's markup, other dictionaries' structured content with their stylesheet, tags), `ocr_server.py` (the PC
   side of Make Anki cards and "Get them from my PC"; it says "OK" to a word, which the 3DS may then forget, only once
   the word is on disk in `tools/waiting_cards/`, where it stays until it has its card: owner's choice, 2026-12-17), `mine.py` (the same over ftpd / SD; `setup`, `known`),
-  `enrich.py`.
+  `enrich.py`, `picture.py` (screenshots without Pillow, which is optional since 2026-12-26: the cards' pictures are PNG
+  then instead of WebP). The PC no longer reads screens (2026-12-26: `pick_crop.py`, `ocrprep.py`, `/ocr` and the
+  manga-ocr option taken out).
 - Formats: `.ktd` = dict.bin v2's layout + a tag table and title; each entry is the machine line (forms, POS mask,
   rank) + display runs. `.ktm` = sorted "expression TAB reading" → value records in 4 KB blocks, readings in
   hiragana (the plugin also asks with the entry's own spelling, for older files). The plugin opens the first `.ktd` in
@@ -182,8 +184,10 @@ history (measurements, console results, options chosen or declined) is in `docs/
   The release / alpha-dev assets serve as inputs (`curl -L .../releases/download/alpha-dev/jitendex.ktd`).
 - `tests/build_memhooks_arm.sh`: the memory-hook stand-ins under qemu-arm (`apt-get install gcc-arm-linux-gnueabihf
   g++-arm-linux-gnueabihf qemu-user` works here).
-- Python: `tests/test_display_runs.py` (converter), `tests/test_mine.py` (needs `pyftpdlib`), `tests/test_ocr.py`,
-  `tests/test_make_dicts.py` (made-up zips), `tests/test_card_queue.py` (ocr_server.py killed with words waiting).
+- Python: `tests/test_display_runs.py` (converter), `tests/test_mine.py` (needs `pyftpdlib`), `tests/test_server.py` (the plugin's network code
+  against ocr_server.py),
+  `tests/test_make_dicts.py` (made-up zips), `tests/test_card_queue.py` (ocr_server.py killed with words waiting; with and
+  without Pillow), `tests/test_picture.py` (picture.py against Pillow).
 - Converter changes: rebuild Jitendex and JMnedict with the old and new `tools/` (sources: the URLs in build.yml) and
   compare; changes to Jitendex's output are reported entry by entry.
 - `tests/build_kernels_arm.sh` (`test_vocr_kernels.c`): every ARM11 assembly routine in `vocr/` against plain C on random
@@ -198,13 +202,15 @@ history (measurements, console results, options chosen or declined) is in `docs/
   625 files on 2026-12-22, mostly Mario & Luigi: Dream Team), old vs new CLI, diff the `PARAGRAPH` / `FAILED` lines. The
   quickest way to get them here is one zip the owner makes of `shots/` on the card.
 
-## Current state (2026-12-22)
+## Current state (2026-12-26)
 
-- `test` was brought up to `alpha` on 2026-12-22 (the owner's OK): the swap version for the Old 3DS's extended-memory games
+- `test` was brought up to `alpha` on 2026-12-26 (the owner's OK): Pillow optional, the PC's screen reading gone, and the dead code taken out (kanji parts, typed search,
+  known.txt in memory, speed-test hooks; `docs/dev-history.md`). Its plugin (adb7881) is on the New 3DS card since 2026-12-26,
+  not started yet; the Old 3DS card still has 9def7a8's. The laptop's `kotoba-3ds-main/tools` is in step with `alpha`.
+- The move before it, 2026-12-22 (the owner's OK): the swap version for the Old 3DS's extended-memory games
   (`core/swap_version`), the speed pass of 2026-12-22 and the second Gemini review's fixes (`docs/dev-history.md`). The plugin's
-  code is 9def7a8's, on both cards since 2026-12-22, run in Ultra Moon on the Old 3DS XL, not started yet on the New 3DS. The
-  laptop's `kotoba-3ds-main/tools` is in step with it. CHANGELOG.md for this move is the owner's to write, on `test`
-  (`alpha`'s "Test fix 2" entry is only a draft).
+  code is 9def7a8's, on both cards on 2026-12-22, run in Ultra Moon on the Old 3DS XL and in several games on the New 3DS
+  (2026-12-26: reads, a saved word, Make Anki cards). CHANGELOG.md is the owner's to write, on `test`.
 - `main` = **1.2.0**. `test` = **1.3.0** (moved 2026-12-16, then alpha 31c968e as a1805b1 on 2026-12-17, the
   owner's OK both times; then the owner's own CHANGELOG.md edits, up to 3a13336): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
   accent and frequency files (`.ktm`), stylesheet-aware conversion, the box search in the recognizer's memory, and two
@@ -240,6 +246,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Still to do
 
+- Pillow optional in the PC tools (on `test` since 2026-12-26): a card made without Pillow with the real 3DS and Anki.
 - Old 3DS: Bowser's Inside Story DX starts and reads (Old 3DS XL, 2026-12-16: one screen 1.4-2.1 s, both 3.1-3.3 s;
   the spotter 613 / 811 ms of it); Ocarina of Time 3D and Mario & Luigi RPG 3 DX one after the other, known words from
   the PC, a saved word and its Anki card (2026-12-17, 20689dc). Not seen yet: reads after HOME and back into the same
@@ -300,8 +307,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
   CHANGELOG.md from `test`).
 - Known, not fixed: game audio is sometimes silent for a few seconds after a lookup closes (likely the game's sound
   engine after CTRPF's pause; the screenshot write is a smaller suspect). One screen of a both-screens read can fail
-  without a message when the other one read (rare since the grey copies are kept). The OCR speed-test hooks
-  (`ocrProfile`, `kt_vocr_prof`) are unused but kept for speed work.
+  without a message when the other one read (rare since the grey copies are kept).
 
 ## Owner decisions pending
 
@@ -312,5 +318,4 @@ One release tag per version (all releases use
 `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's combined terms such as
 「聞く，聴く」 (~60 more common words with pitch); every core on each line; an easier dictionary builder or prebuilt
 dictionaries in releases (the simple builder is done: `make_dicts.py`); a workflow diagram in the README; from the 2026-12-14 speed pass: drawing the entry
-before its pitch / frequency lines (the first frame sooner by the .ktm reads). Leftover branches the owner may delete:
-bootlog, freq, heap, mem-fix, release-1.1.0, speed2, symbolize, ui-overhaul, ui-speed.
+before its pitch / frequency lines (the first frame sooner by the .ktm reads).

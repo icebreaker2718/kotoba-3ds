@@ -389,7 +389,7 @@ const std::vector<size_t> &LookupView::stops(size_t b) const {
             if (kanjiNumberAt(blocks_[b], at, numBytes, numKanji)) {
                 size_t longest = 0;
                 for (const Result &r : scanWordAt(dict_, blocks_[b], at).results)
-                    if (!r.prefixOnly) longest = std::max(longest, r.surface.size());
+                    longest = std::max(longest, r.surface.size());
                 size_t end = wordLen, k = c;
                 while (end < longest && k + 1 < chunks.size()) end += chunks[++k].size();
                 if (end == longest && k > c) {
@@ -449,19 +449,14 @@ bool LookupView::selectAt(int block, size_t byte) {
 }
 
 // L/R pages through what is worth seeing: every match of the longest word here (homographs),
-// then at most two of each shorter length; no "words starting with…" guesses or one-kana matches
-// when a real word is there.
+// then at most two of each shorter length; no one-kana matches when a longer word is there.
 void LookupView::trimResults(SearchOutput &so) {
     size_t longest = 0;
-    bool anyFull = false;
-    for (const Result &r : so.results)
-        if (!r.prefixOnly) { anyFull = true; longest = std::max(longest, r.surface.size()); }
-    if (!anyFull) return;
+    for (const Result &r : so.results) longest = std::max(longest, r.surface.size());
     std::vector<Result> kept;
     size_t lastLen = 0;
     unsigned ofLen = 0;
     for (const Result &r : so.results) {
-        if (r.prefixOnly) continue;
         size_t len = r.surface.size();
         if (len < longest) {
             size_t i = 0;
@@ -504,7 +499,7 @@ void LookupView::buildEntry() {
         return;
     }
     const Result &r = so_.results[resultIdx_];
-    if (!r.prefixOnly && !r.surface.empty()) selLen_ = r.surface.size();
+    if (!r.surface.empty()) selLen_ = r.surface.size();
     Entry e;
     if (!dict_.entry(r.entryId, e, false)) {
         small("Could not read this entry.", EntryLayout::C_DIM);
@@ -542,7 +537,6 @@ void LookupView::buildEntry() {
         layout_.endRow();
     }
     addPitchAndFrequency(e, expr);
-    if (r.prefixOnly) small("(a longer word starting here)", EntryLayout::C_DIM);
     if (!r.reasons.empty()) {
         std::string conj = r.reasons;
         for (size_t p; (p = conj.find(" > ")) != std::string::npos;) conj.replace(p, 3, " → ");
@@ -741,10 +735,10 @@ void LookupView::formsOf(const SearchOutput &so, std::vector<std::string> &forms
     len = 0;
     const Result *r = nullptr;
     if (pick) {
-        if (!pick->prefixOnly) r = pick;
+        r = pick;
     } else {
         for (const Result &x : so.results)
-            if (!x.prefixOnly && (word ? x.surface.size() == word && !r : !r || x.surface.size() > r->surface.size())) r = &x;
+            if (word ? x.surface.size() == word && !r : !r || x.surface.size() > r->surface.size()) r = &x;
     }
     if (kanjiSurface) *kanjiSurface = false;
     if (!r) return;

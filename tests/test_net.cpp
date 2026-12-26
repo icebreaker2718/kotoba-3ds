@@ -1,5 +1,5 @@
-// Native test of the plugin's network client against tools/ocr_server.py (see test_ocr.py).
-//   test_net <port> <screenshot.bmp> <dict.bin>
+// Native test of the plugin's network client against tools/ocr_server.py (see test_server.py).
+//   test_net <port> <screenshot.bmp> <a line of mined.tsv>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -12,9 +12,7 @@
 #include <unistd.h>
 
 #include "core/bmp.hpp"
-#include "core/dict.hpp"
 #include "core/net.hpp"
-#include "core/search.hpp"
 
 using namespace kt;
 
@@ -78,39 +76,17 @@ int main(int argc, char **argv) {
     FileReader shotFile(argv[2]);
     std::string compact;
     CHECK(screenshotRGB565(shotFile, compact, err), "compact screenshot: %zu bytes from a %u-byte BMP", compact.size(), shotFile.size());
-    MemReader shot(compact);
-    std::string body;
-    clock_t t0 = clock();
-    bool ok = netPost(host, port, "/ocr", {"X-Title-Id: 0004000000123400"}, shot, 2000, 10000, body, err);
-    CHECK(ok, "upload %u bytes + OCR (%s) %.0f ms", shot.size(), err.c_str(), 1000.0 * (clock() - t0) / CLOCKS_PER_SEC);
-    std::string sentence; std::vector<std::string> chunks;
-    CHECK(parseOcrReply(body, sentence, chunks, err), "parse reply: 「%s」", sentence.c_str());
-    std::string joined; for (auto &c : chunks) joined += c + "|";
-    printf("     chunks: %s\n", joined.c_str());
-    CHECK(sentence == "もう何も食べられなかった。", "sentence text");
-
-    FileReader fr(argv[3]);
-    Dictionary d;
-    CHECK(d.open(&fr, err), "dict");
-    size_t off = 0; bool foundTaberu = false;
-    for (auto &c : chunks) {
-        SearchOutput so = scanAt(d, sentence, off);
-        Entry e;
-        if (!so.results.empty() && d.entry(so.results[0].entryId, e)) {
-            printf("     tap %-10s -> %s【%s】 (%s)\n", c.c_str(), expressionFor(e, so.results[0].matchedKey).c_str(),
-                   e.reading.c_str(), so.results[0].reasons.c_str());
-            if (expressionFor(e, so.results[0].matchedKey) == "食べる") foundTaberu = true;
-        } else {
-            printf("     tap %-10s -> (nothing)\n", c.c_str());
-        }
-        off += c.size();
+    {
+        MemReader shot(compact);
+        std::string body;
+        CHECK(!netPost(host, port, "/ocr", {"X-Title-Id: 0004000000123400"}, shot, 2000, 10000, body, err) &&
+                  err.find("update the plugin") != std::string::npos,
+              "an old plugin's request to read the screen: told to update (%s)", err.c_str());
     }
-    CHECK(foundTaberu, "tapping the verb chunk finds 食べる");
 
     // failure paths must come back quickly with a message (so the plugin can fall back)
-    t0 = clock();
     time_t w0 = time(nullptr);
-    ok = netPing("127.0.0.1", port + 1, 1500, err);
+    bool ok = netPing("127.0.0.1", port + 1, 1500, err);
     CHECK(!ok && time(nullptr) - w0 <= 2, "closed port fails fast: %s", err.c_str());
     w0 = time(nullptr);
     ok = netPing("10.255.255.1", port, 1200, err);
@@ -121,10 +97,9 @@ int main(int argc, char **argv) {
     CHECK(parseHostPort("192.168.1.20:7331", hh, pp) && hh == "192.168.1.20" && pp == 7331, "parse host:port");
     CHECK(parseHostPort("192.168.1.20", hh, pp) && pp == 7331, "default port");
     CHECK(!parseHostPort("hello", hh, pp), "reject garbage address");
-    CHECK(!parseOcrReply("KOTOBA1\n\n\n", sentence, chunks, err), "empty OCR -> error: %s", err.c_str());
     // in-game card creation, same sequence as SendCardToPc() in main.cpp
-    if (argc > 4) {
-        std::string line = argv[4];
+    if (argc > 3) {
+        std::string line = argv[3];
         std::vector<std::string> hdr = {"X-Title-Id: 0004000000123400", "X-Shot-Name: shot - 007.bmp"};
         std::string reply;
         MemReader b1(line + "\n");
@@ -137,19 +112,13 @@ int main(int argc, char **argv) {
         bool ok2 = netPost(host, port, "/mine", hdr, b2, 1500, 6000, reply, err);
         CHECK(ok2 && reply.compare(0, 2, "OK") == 0, "word accepted: %s", reply.c_str());
 
-        // Read screen first, then save: the server must reuse the screenshot it OCR'd
-        std::vector<std::string> hdr2 = {"X-Title-Id: 0004000000123400", "X-Shot-Name: shot - 008.bmp"};
-        MemReader shot3(compact);
-        std::string ocrReply;
-        CHECK(netPost(host, port, "/ocr", hdr2, shot3, 1500, 10000, ocrReply, err), "OCR of shot - 008.bmp");
+        // another word of the same screenshot: the server has it already
         std::string line2 = line;
-        size_t p = line2.find("shot - 007.bmp");
-        if (p != std::string::npos) line2.replace(p, 14, "shot - 008.bmp");
-        p = line2.find("\t宝箱\t");
+        size_t p = line2.find("\t宝箱\t");
         if (p != std::string::npos) line2.replace(p, strlen("\t宝箱\t"), "\t宝箱x\t");  // a different word
         MemReader b3(line2 + "\n");
-        bool ok3 = netPost(host, port, "/mine", hdr2, b3, 1500, 6000, reply, err);
-        CHECK(ok3 && reply.compare(0, 2, "OK") == 0, "after Read screen, saving needs no upload (%s)", reply.c_str());
+        bool ok3 = netPost(host, port, "/mine", hdr, b3, 1500, 6000, reply, err);
+        CHECK(ok3 && reply.compare(0, 2, "OK") == 0, "a second word of that screenshot needs no upload (%s)", reply.c_str());
     }
     cutReply("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nOK\nqueued\n", true, "a whole answer");
     cutReply("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nOK\n", false, "an answer cut short");

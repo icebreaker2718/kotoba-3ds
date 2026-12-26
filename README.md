@@ -267,7 +267,8 @@ somewhere you'll find again, like your Documents folder. You get a folder called
 - Mac: right-click the folder in Finder → **Services → New Terminal at Folder**.
 - Linux: right-click in the folder → **Open in Terminal**.
 
-**4. Install Pillow** (it makes the screenshot for each card):
+**4. Install Pillow (optional).** It makes the screenshots on your cards smaller, so your Anki
+collection takes less space. Cards work without it too:
 
 ```
 python -m pip install pillow
@@ -549,8 +550,7 @@ Keep the project's path free of spaces.
   [bee-san/vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr) (GPL-3.0-or-later; the model
   weights are for non-commercial use only, see the attribution files that come with them), the
   OCR of [Rubi](https://github.com/bee-san/Rubi_for_vita).
-- [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) and
-  [RADKFILE](https://www.edrdg.org/krad/kradinf.html) are property of the Electronic Dictionary
+- [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) is the property of the Electronic Dictionary
   Research and Development Group, used under CC BY-SA 4.0.
 - [Jitendex](https://jitendex.org) by Stephen Kraus, CC BY-SA 4.0 (includes Tatoeba examples,
   CC BY 2.0 FR). Card layout by [Lapis](https://github.com/donkuri/lapis).

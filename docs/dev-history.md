@@ -1025,3 +1025,29 @@ were milder than said.
 - **The speed pass on the New 3DS** (02ee926, 2026-12-22, 3 games, 5 reads, all with text): spotter 101-102 -> 62-63 ms top, 79 -> 49-50
   touchscreen; heap free after a read 258-262 KB at the lowest (304-305 before the speed pass); nothing failed, "exit:" at
   each close but the last session's (its log ends after a lookup). The card has 9def7a8 since.
+
+## 2026-12-26: Pillow is optional
+
+- A tester's OCR server answered "not an image: No module named 'PIL'" with Pillow installed (in another Python, most likely).
+  The owner's choice: the tools work without it, it isn't removed (a card's WebP picture is smaller than a PNG).
+- `tools/picture.py`: QOI, BMP, RGB565 and PNG in, PNG out, standard library only. Used only when `import PIL` fails; with
+  Pillow nothing changed. The server and mine.py say so once at start, with the pip command for the Python that runs them. The
+  error for an unreadable screenshot is "the PC couldn't read the screenshot: ..." now.
+- Checked: the same pixels as Pillow from every kind of file (random QOI streams too), damaged files refused, the card-queue
+  test with a server that has no Pillow.
+- The PC's own screen reading taken out (owner, same day): `pick_crop.py`, `ocrprep.py`, `/ocr` (an old plugin is told to
+  update), manga-ocr for words without a sentence (they get their card, the sentence empty), `mine.py --no-ocr`, and
+  `parseOcrReply` in net.cpp, which nothing called. An old "ocr" section in config.json is ignored. The RGB565 upload stays:
+  the plugin sends old BMP screenshots that way. `tests/test_ocr.py` is `tests/test_server.py` now.
+- Dead code taken out (owner, same day), nothing read or shown differently:
+  - the search by kanji parts, which never got a screen: `radicals()` / `kanjiWithRadicals()` in dict.cpp, RADKFILE in
+    build_dict.py, make_dicts.py's note about `jamdict`. Header bytes 24-39 are 0 in new files; older files open as before, and older
+    plugins open new ones. Jitendex and JMnedict built with the old and the new converter: every entry, key and fence the same.
+  - in core/: `ocrProfile` and `kt_vocr_prof` (the speed-test hooks), `findLines`, `setOptions`, `setSpeedSections`,
+    `modelInfo` and its text, `headGate()` / `twoLevel()`, `memoryLent`, `utf8PopBack`; `definition_html` in mine.py; `decode_runs` and `file_title`
+    moved into the tests that use them.
+  - kept: the fallbacks (box reader, VOCR5, dict.bin, BMP screenshots); then, also the owner's OK:
+  - the typed search (`kt::search`, `Dictionary::prefix`, `romajiToKana`, `summaryLine`, `detailText`, `Result::prefixOnly`, which
+    only that search set) and known.txt held whole in memory (`KnownWords::load` / `adopt`): only tests called them. The tests
+    look their words up with `scanAt` and give known.txt through `openFile`, as the plugin does.
+  - old branches the owner is deleting on GitHub (a session here may not), with their last commits: bootlog 4452e7ca25, freq b421a843d4, heap cf964ba72f, mem-fix 6a71c1f437, release-1.1.0 1ae03f6045, speed2 314686e13d, symbolize 4db9b2938b, ui-overhaul 00b22c1177, ui-speed 2783604cdd.

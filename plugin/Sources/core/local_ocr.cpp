@@ -14,35 +14,7 @@
 #include "vocr_lines.h"
 #include "vocr_lines_refine.h"
 
-// VOCR's phase marks (vocr.c is built with -DVOCR_PROF=kt_vocr_prof): free unless profiling.
-static bool g_prof = false;
-static uint64_t (*g_profClock)() = nullptr;
-static uint64_t g_profTicks[64], g_profT = 0;
-static unsigned g_profLast = 63;
-extern "C" void kt_vocr_prof(unsigned id) {
-    if (!g_prof) return;
-    uint64_t t = g_profClock();
-    g_profTicks[g_profLast] += t - g_profT;
-    g_profT = t;
-    g_profLast = id < 62 ? id : (id == 101 ? 62 : 63);
-}
-
 namespace kt {
-
-void ocrProfile(bool on, uint64_t (*clock)()) {
-    if (on) {
-        memset(g_profTicks, 0, sizeof(g_profTicks));
-        g_profClock = clock;
-        g_profT = clock();
-        g_profLast = kProfOther;
-    } else if (g_prof) {
-        kt_vocr_prof(100);  // close the last phase
-    }
-    g_prof = on && clock;
-}
-
-const uint64_t *ocrProfileTicks() { return g_profTicks; }
-
 
 void *LocalOcr::alignedAlloc(size_t bytes) {  // 16-byte aligned; freed by the destructor (the plugin never runs it)
     void *raw = malloc(bytes + 16);
@@ -62,7 +34,6 @@ void LocalOcr::unload() {
     arenas_.clear();
     blobCap_ = arenaBytes_ = 0;
     topk_.clear();
-    info_.clear();
 }
 
 LocalOcr::~LocalOcr() { unload(); }
@@ -146,10 +117,8 @@ bool LocalOcr::setUp(uint32_t n, std::string &error) {
     vocr_opts o;
     memset(&o, 0, sizeof(o));
     o.mode = m->int8 ? VOCR_MODE_W8I : VOCR_MODE_F32;
-    o.tile_frames = tileFrames_;
-    o.head_frames = headFrames_;
-    gate_ = speed_ && vocr_has_gate(m);
-    twoLevel_ = speed_ && o.mode == VOCR_MODE_W8I && vocr_has_two_level(m);
+    gate_ = vocr_has_gate(m);
+    twoLevel_ = o.mode == VOCR_MODE_W8I && vocr_has_two_level(m);
     o.head_gate = gate_ ? VOCR_HEAD_GATE_ON : VOCR_HEAD_GATE_OFF;
     o.two_level = twoLevel_ ? 1 : 0;
     const size_t need = vocr_arena_bytes(m, &o);
@@ -178,10 +147,6 @@ bool LocalOcr::setUp(uint32_t n, std::string &error) {
             break;
         }
     mode_ = o.mode;
-    char b[96];
-    snprintf(b, sizeof(b), "%u characters, %u KB%s%s", m->n_classes, (unsigned)(n / 1024), gate_ ? ", head gate" : "",
-             twoLevel_ ? ", two-level head" : "");
-    info_ = b;
     return true;
 }
 
@@ -198,8 +163,6 @@ void LocalOcr::ensureWorkers(unsigned n) {
         vocr_opts o;
         memset(&o, 0, sizeof(o));
         o.mode = mode_;
-        o.tile_frames = tileFrames_;
-        o.head_frames = headFrames_;
         o.head_gate = gate_ ? VOCR_HEAD_GATE_ON : VOCR_HEAD_GATE_OFF;
         o.two_level = twoLevel_ ? 1 : 0;
         if (!c2 || !a2 || vocr_init(c2, m, &o, a2, arenaBytes_) != VOCR_OK) break;  // fewer workers then
@@ -432,36 +395,6 @@ bool LocalOcr::readRegions(const uint8_t *grey, unsigned w, unsigned h, const st
         lines[r].push_back(l);
     }
     for (size_t q = 0; q < R; q++) ok[q] = found[q] && !lines[q].empty();
-    return true;
-}
-
-bool LocalOcr::findLines(const uint8_t *grey, unsigned w, unsigned h, unsigned rx, unsigned ry, unsigned rw,
-                         unsigned rh, std::vector<LineBox> &out) {
-    out.clear();
-    if (!grey || !rw || !rh || rx + rw > w || ry + rh > h) return false;
-    VocrLinesImage im;
-    im.pixels = grey + (size_t)ry * w + rx;
-    im.width = rw;
-    im.height = rh;
-    im.stride = w;
-    im.bpp = VOCR_LINES_GREY;
-    size_t la = vocr_lines_arena_bytes(rw, rh);
-    void *larena = malloc(la);
-    if (!larena) return false;
-    VocrLineSet set;
-    int r = vocr_find_lines(&im, VOCR_LINES_GRAD, larena, la, &set);
-    if (r == VOCR_LINES_OK) vocr_refine_lines(&im, VOCR_REFINE_DEFAULT, larena, la, &set, nullptr);
-    free(larena);
-    if (r != VOCR_LINES_OK) return false;
-    for (unsigned i = 0; i < set.count; i++) {
-        LineBox b;
-        b.x = set.lines[i].x + rx;
-        b.y = set.lines[i].y + ry;
-        b.w = set.lines[i].w;
-        b.h = set.lines[i].h;
-        b.dark = set.lines[i].dark != 0;
-        out.push_back(b);
-    }
     return true;
 }
 

@@ -30,7 +30,7 @@ unsigned wordCover(Dictionary &dict, const std::string &text, size_t byte, size_
     for (size_t s : starts) {
         SearchOutput so = scanAt(dict, text, s, 10, 8);
         for (const Result &r : so.results) {
-            if (r.prefixOnly || r.surface.empty()) continue;
+            if (r.surface.empty()) continue;
             if (s + r.surface.size() < byte + len) continue;  // ends before the character
             unsigned chars = (unsigned)utf8Length(r.surface);
             if (chars > best) best = chars;

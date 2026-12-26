@@ -7,10 +7,6 @@ Sources (pick one):
   --jamdict-db jamdict.db[.xz] the SQLite DB shipped in the `jamdict-data` pip package
   (no source flag)             auto-detect an installed `jamdict-data` package
 
-Radicals (for the "search by kanji components" screen):
-  --radkfile radkfile[.gz]     EDRDG RADKFILE (EUC-JP). Auto-detected from an installed
-                               `jamdict` package when omitted.
-
 Output: dict.bin  ->  copy to SD:/3ds/kotoba3ds/dict.bin
 
 Dictionary files for the dicts/ folder (--dicts-out; plugin 1.3+): version 3, below, one file per dictionary.
@@ -26,16 +22,11 @@ File format (little endian), version 2 (the plugin also reads version 1: 8-byte 
    16  u32 keyCount
    20  u32 keyIndexOff     keyCount x {u32 strOff, u32 entryId, u32 posMask of that entry},
                            sorted by (key bytes, rank)
-   24  u32 radCount
-   28  u32 radTableOff     radCount x {char utf8[8], u16 strokes, u16 count, u32 listOff,
-                                       char label[16]}  (32 bytes)
-   32  u32 kanjiCount
-   36  u32 kanjiTableOff   kanjiCount x u32 codepoint, most common kanji first
+   24..39 0 (up to 1.3.0's test builds: a table of kanji by their parts, which the plugin never used)
    40  u32 fenceStep       a fence every fenceStep keys (keys 0, step, 2 step, ...)
    44  u32 fenceCount
    48  u32 fenceOff        fenceCount x {u16 len, key bytes}
    52..63 reserved
-  radical lists: u16 kanji ids, ascending (== most common first)
   key strings: NUL-terminated UTF-8
   entry blobs (UTF-8, see ENTRY BLOB below)
 
@@ -780,74 +771,13 @@ def entry_record(e: Entry, tags) -> bytes:
     return machine.encode() + b"\n" + encode_runs(paras, tags)
 
 
-def decode_runs(data, tags):
-    """For the tests: display runs -> [(kind, indent, text with chips as [label] and ruby as base(reading))]."""
-    out, i, n = [], 0, len(data)
-    while i < n:
-        c = data[i]
-        if c == 1:
-            out.append([data[i + 1], data[i + 2] - 1, ""])
-            i += 3
-        elif c == 2:
-            i += 2
-        elif c == 3:
-            t = (data[i + 1] - 1) * 255 + data[i + 2] - 1
-            out[-1][2] += f"[{tags[t][2]}]"
-            i += 3
-        elif c == 4:
-            i += 1
-        elif c == 5:
-            j = data.index(6, i)
-            k = data.index(7, j)
-            out[-1][2] += data[i + 1:j].decode() + "(" + data[j + 1:k].decode() + ")"
-            i = k + 1
-        else:
-            j = i
-            while j < n and data[j] >= 0x20:
-                j += 1
-            out[-1][2] += data[i:j].decode()
-            i = j
-    return [tuple(p) for p in out]
-
-
-# ----------------------------------------------------------------------------
-# Radicals
-# ----------------------------------------------------------------------------
-# radkfile uses ordinary kanji as stand-ins for some radical shapes; label them.
-RAD_LABELS = {
-    "化": "person 亻", "个": "hat 𠆢", "并": "horns 丷", "刈": "knife 刂", "込": "road 辶",
-    "尚": "small ⺌", "忙": "heart 忄", "扎": "hand 扌", "汁": "water 氵", "犯": "dog 犭",
-    "艾": "grass 艹", "邦": "village R 阝", "阡": "mound L 阝", "老": "old 耂", "杰": "fire 灬",
-    "礼": "altar 礻", "疔": "sick 疒", "禹": "track 禸", "初": "cloth 衤", "買": "net 罒",
-    "乞": "𠂉", "滴": "啇", "也": "也", "亡": "lid 亠", "冂": "box 冂",
-}
-
-
-def load_radkfile(path):
-    opener = gzip.open if path.endswith(".gz") else open
-    with opener(path, "rb") as f:
-        text = f.read().decode("euc_jp", errors="replace")
-    rads = []  # (radical, strokes, [kanji...])
-    cur = None
-    for line in text.splitlines():
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("$"):
-            parts = line.split()
-            cur = (parts[1], int(parts[2]), [])
-            rads.append(cur)
-        elif cur is not None:
-            cur[2].extend(ch for ch in line.strip() if ord(ch) >= 0x3400 and ch != "�")
-    return rads
-
-
 # ----------------------------------------------------------------------------
 # Writer
 # ----------------------------------------------------------------------------
 FENCE_STEP = 128  # keys per stretch between two fences (see build)
 
 
-def build(entries, rads, out_path, freq=None, version=2, title=""):
+def build(entries, out_path, freq=None, version=2, title=""):
     """Writes dict.bin (version 2) or a dicts/ file (version 3: display runs, tag table, title)."""
     entries = list(entries)
     tags = TagTable()
@@ -866,29 +796,16 @@ def build(entries, rads, out_path, freq=None, version=2, title=""):
 
     # keys
     keys = {}  # (keybytes, entryId) -> form score
-    kanji_freq = defaultdict(int)
     for eid, e in enumerate(entries):
         for text, info, pri in e.kanji:
             k = normalize_key(text).encode()
             sc = pri_score(pri)
             keys[(k, eid)] = min(keys.get((k, eid), 999), sc)
-            w = 20 if sc <= 50 else 6 if sc <= 70 else 1
-            for ch in text:
-                if 0x3400 <= ord(ch) <= 0x9FFF:
-                    kanji_freq[ch] += w
         for text, info, pri, nok in e.kana:
             k = normalize_key(text).encode()
             keys[(k, eid)] = min(keys.get((k, eid), 999), pri_score(pri))
     key_list = sorted(keys.items(), key=lambda kv: (kv[0][0], kv[1], kv[0][1]))
     print(f"{len(key_list)} keys", file=sys.stderr)
-
-    # radicals / kanji ids
-    all_kanji = set()
-    for _, _, ks in rads:
-        all_kanji.update(ks)
-    kanji_order = sorted(all_kanji, key=lambda c: (-kanji_freq.get(c, 0), ord(c)))
-    kid = {c: i for i, c in enumerate(kanji_order)}
-    assert len(kanji_order) < 65536
 
     blob = bytearray(b"\0" * 64)
 
@@ -896,26 +813,6 @@ def build(entries, rads, out_path, freq=None, version=2, title=""):
         while len(blob) % n:
             blob.append(0)
 
-    # kanji table
-    align()
-    kanji_off = len(blob)
-    for c in kanji_order:
-        blob += struct.pack("<I", ord(c))
-    # radical lists
-    rad_records = []
-    for r, strokes, ks in rads:
-        ids = sorted({kid[c] for c in ks})
-        align()
-        off = len(blob)
-        blob += struct.pack(f"<{len(ids)}H", *ids)
-        rad_records.append((r, strokes, len(ids), off))
-    align()
-    rad_off = len(blob)
-    for r, strokes, cnt, off in rad_records:
-        rb = r.encode()[:8].ljust(8, b"\0")
-        lab = RAD_LABELS.get(r, "").encode()[:15]
-        lab = lab.decode("utf-8", "ignore").encode().ljust(16, b"\0")
-        blob += rb + struct.pack("<HHI", strokes, min(cnt, 65535), off) + lab
     # key strings
     str_offs = {}
     for (k, _), _ in key_list:
@@ -965,13 +862,13 @@ def build(entries, rads, out_path, freq=None, version=2, title=""):
         blob += title.encode() + b"\0"
         extra = [tag_off, len(tag_rows), title_off]
     header = struct.pack(f"<4s{12 + len(extra)}I", b"KTB1", version, len(entries), entry_idx_off, len(key_list),
-                         key_idx_off, len(rad_records), rad_off, len(kanji_order), kanji_off, FENCE_STEP, len(fences),
+                         key_idx_off, 0, 0, 0, 0, FENCE_STEP, len(fences),
                          fence_off, *extra)
     blob[:len(header)] = header
     with open(out_path, "wb") as f:
         f.write(blob)
-    print(f"wrote {out_path} (version {version}): {len(blob) / 1e6:.1f} MB, {len(rad_records)} radicals, "
-          f"{len(kanji_order)} kanji" + (f", {len(tags.rows)} tags" if version >= 3 else ""), file=sys.stderr)
+    print(f"wrote {out_path} (version {version}): {len(blob) / 1e6:.1f} MB"
+          + (f", {len(tags.rows)} tags" if version >= 3 else ""), file=sys.stderr)
     return tags
 
 
@@ -996,7 +893,6 @@ def main():
     ap.add_argument("--yomitan", action="append", metavar="ZIP",
                     help="Yomitan dictionary zip, e.g. jitendex-yomitan.zip (repeat to combine several)")
     ap.add_argument("--freq", metavar="ZIP", help="Yomitan frequency dictionary zip (e.g. JPDB) for ranking")
-    ap.add_argument("--radkfile", help="radkfile or radkfilex (.gz ok)")
     ap.add_argument("-o", "--out", help="dict.bin to write (version 2, every plugin version); the default when "
                     "--dicts-out isn't given")
     ap.add_argument("--dicts-out", metavar="FILE",
@@ -1039,24 +935,18 @@ def main():
             or find_installed("jamdict_data", "jamdict.db.xz")
         if not db:
             sys.exit("No dictionary source. Pass --yomitan jitendex-yomitan.zip or --jmdict JMdict_e.gz, or run:\n"
-                     "  pip install jamdict jamdict-data")
+                     "  pip install jamdict-data")
         entries = load_jamdict_db(db)
         title = "JMdict"
 
-    rk = a.radkfile or find_installed("jamdict", "data/radkfile.gz")
-    if not rk:
-        print("warning: no radkfile found; kanji component search will be empty", file=sys.stderr)
-        rads = []
-    else:
-        rads = load_radkfile(rk)
     if a.out and a.dicts_out:
         entries = list(entries)
     if a.out:
-        build(entries, rads, a.out, freq)
+        build(entries, a.out, freq)
     if a.dicts_out:
         if os.path.dirname(a.dicts_out):
             os.makedirs(os.path.dirname(a.dicts_out), exist_ok=True)
-        build(entries, rads, a.dicts_out, freq, version=3, title=title)
+        build(entries, a.dicts_out, freq, version=3, title=title)
 
 
 if __name__ == "__main__":

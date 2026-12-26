@@ -86,7 +86,6 @@ int main(void) {
 #ifndef VOCR_VFP_ASM
 #error "built without the assembly"
 #endif
-void kt_vocr_prof(unsigned id) { (void)id; }
 
 static float real(int sign) {  // an activation's size: 0 often, else 1e-4 .. 1e2
     float v = (float)(1 + below(1 << 20)) / 10000.0f;

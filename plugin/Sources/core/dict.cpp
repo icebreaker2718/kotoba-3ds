@@ -12,8 +12,7 @@ namespace kt {
 
 static const uint32_t kMaxEntryRead = 64 * 1024, kMachineLineRead = 1024;
 static size_t wholeRuns(const char *runs, size_t n);
-static const uint32_t kMaxFences = 32768, kMaxFenceText = 256 * 1024, kMaxTags = 4096, kMaxTagText = 64 * 1024,
-                      kMaxRadicals = 1024;
+static const uint32_t kMaxFences = 32768, kMaxFenceText = 256 * 1024, kMaxTags = 4096, kMaxTagText = 64 * 1024;
 
 static uint32_t le32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
@@ -70,8 +69,6 @@ bool Dictionary::open(Reader *r, std::string &error) {
     // emptied, their memory kept: opening another dictionary file (Select on the lookup screen) reuses it
     fencePool_.clear();
     fenceAt_.clear();
-    radicals_.clear();
-    radicalsLoaded_ = false;
     if (!exactArena_.base) {  // the caches' blocks, once, while the heap is still in one piece
         exactArena_.base = (char *)malloc(kExactArenaBytes);
         exactArena_.cap = exactArena_.base ? kExactArenaBytes : 0;
@@ -97,10 +94,6 @@ bool Dictionary::open(Reader *r, std::string &error) {
     entryIdxOff_ = le32(h + 12);
     keyCount_ = le32(h + 16);
     keyIdxOff_ = le32(h + 20);
-    radCount_ = le32(h + 24);
-    radOff_ = le32(h + 28);
-    kanjiCount_ = le32(h + 32);
-    kanjiOff_ = le32(h + 36);
     dropExact();
     if ((uint64_t)keyIdxOff_ + (uint64_t)keyCount_ * keyRec_ > size_ ||
         (uint64_t)entryIdxOff_ + ((uint64_t)entryCount_ + 1) * 8 > size_) {
@@ -364,18 +357,6 @@ bool Dictionary::hasPrefix(const std::string &pre) {
     if (prefixMemo_.size() >= kPrefixMemoMax) dropPrefix();
     prefixMemo_.emplace(memoKey(prefixArena_, pre), yes);
     return yes;
-}
-
-void Dictionary::prefix(const std::string &pre, uint32_t limit,
-                        std::vector<std::pair<uint32_t, std::string>> &out) {
-    if (!reader_ || pre.empty()) return;
-    uint32_t i = lowerBound(pre);
-    for (uint32_t n = 0; i < keyCount_ && n < limit; i++, n++) {
-        uint32_t eid;
-        std::string k = keyAt(i, &eid);
-        if (k.compare(0, pre.size(), pre) != 0) break;
-        out.push_back(std::make_pair(eid, k));
-    }
 }
 
 uint32_t Dictionary::posMask(uint32_t id) {
@@ -688,57 +669,6 @@ void sensesFromRuns(const Dictionary &d, const char *runs, size_t n, std::vector
     // build_dict.py's plain_lines keeps for dict.bin
     sensesFromRunsAs(d, runs, n, senses, true);
     if (senses.size() > kPlainSenseLines) senses.resize(kPlainSenseLines);
-}
-
-const std::vector<Radical> &Dictionary::radicals() {
-    if (!radicalsLoaded_ && reader_) {
-        radicalsLoaded_ = true;
-        // 253 in every file so far: a damaged header must not ask for more memory than there is
-        if (radCount_ > kMaxRadicals || (uint64_t)radOff_ + radCount_ * 32ull > size_) return radicals_;
-        radicals_.reserve(radCount_);
-        for (uint32_t i = 0; i < radCount_; i++) {
-            uint8_t rec[32];
-            if (!readAt(radOff_ + i * 32, rec, 32)) break;
-            Radical r;
-            r.glyph.assign((const char *)rec, strnlen((const char *)rec, 8));
-            r.strokes = le16(rec + 8);
-            r.count = le16(rec + 10);
-            r.listOff = le32(rec + 12);
-            r.label.assign((const char *)rec + 16, strnlen((const char *)rec + 16, 16));
-            radicals_.push_back(r);
-        }
-    }
-    return radicals_;
-}
-
-void Dictionary::kanjiWithRadicals(const std::vector<int> &idx, uint32_t limit,
-                                   std::vector<std::string> &out, uint32_t &total) {
-    out.clear();
-    total = 0;
-    const std::vector<Radical> &rads = radicals();
-    if (idx.empty()) return;
-    std::vector<uint16_t> acc;
-    bool first = true;
-    for (int ri : idx) {
-        if (ri < 0 || ri >= (int)rads.size()) continue;
-        const Radical &r = rads[ri];
-        std::vector<uint16_t> ids(r.count);
-        if (r.count && !readAt(r.listOff, ids.data(), r.count * 2)) return;
-        for (uint16_t &v : ids) v = le16((const uint8_t *)&v);
-        if (first) { acc.swap(ids); first = false; }
-        else {
-            std::vector<uint16_t> tmp;
-            std::set_intersection(acc.begin(), acc.end(), ids.begin(), ids.end(), std::back_inserter(tmp));
-            acc.swap(tmp);
-        }
-    }
-    total = acc.size();
-    for (uint32_t i = 0; i < acc.size() && i < limit; i++) {
-        uint32_t cp = u32At(kanjiOff_ + acc[i] * 4);
-        std::string s;
-        utf8Append(s, cp);
-        out.push_back(s);
-    }
 }
 
 }  // namespace kt
