@@ -192,11 +192,12 @@ try:
     check(send(0, "犬") == "OK\nalready a card\n", "a word that has its card: says so")
 
     # Anki closed while words wait: kept, and made once it is open again, without a restart
-    slow[0] = 0.5
+    slow[0] = 3  # long enough that a stalled machine can't have both cards before Anki closes
     check(send(5, "牛").startswith("OK") and send(6, "羊").startswith("OK"), "two more taken")
     time.sleep(0.1)
     anki_close()
-    check(wait(lambda: "waiting for their cards" in log()), "Anki closed: the server says the words wait")
+    said = wait(lambda: "waiting for their cards" in log())
+    check(said, "Anki closed: the server says the words wait" + ("" if said else f" (made {made()}, on disk {files()})\n{log()}"))
     check(send(6, "羊").startswith("OK") or "羊" in made(), "a waiting word sent again: taken, not refused")
     check(send(7, "豚").startswith("ERR"), "a new word is refused: the 3DS keeps it")
     anki_open()
