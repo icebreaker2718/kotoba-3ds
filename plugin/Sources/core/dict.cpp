@@ -359,18 +359,6 @@ bool Dictionary::hasPrefix(const std::string &pre) {
     return yes;
 }
 
-void Dictionary::prefix(const std::string &pre, uint32_t limit,
-                        std::vector<std::pair<uint32_t, std::string>> &out) {
-    if (!reader_ || pre.empty()) return;
-    uint32_t i = lowerBound(pre);
-    for (uint32_t n = 0; i < keyCount_ && n < limit; i++, n++) {
-        uint32_t eid;
-        std::string k = keyAt(i, &eid);
-        if (k.compare(0, pre.size(), pre) != 0) break;
-        out.push_back(std::make_pair(eid, k));
-    }
-}
-
 uint32_t Dictionary::posMask(uint32_t id) {
     if (!reader_ || id >= entryCount_) return 0;
     auto m = maskMemo_.find(id);  // read with the key that found the entry (version 2)

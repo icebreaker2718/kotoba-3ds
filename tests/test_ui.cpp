@@ -520,8 +520,8 @@ int main(int argc, char **argv) {
     }
     {   // known words: green wherever they are
         KnownWords kw;
-        const char list[] = "# words with cards\n天気\r\n食べる\n  \n天気\n";
-        check(kw.load(list, sizeof(list) - 1) && kw.size() == 2 && kw.has("天気") && !kw.has("今日"), "the known words list");
+        MemReader list("# words with cards\n天気\n天気\r\n  \n食べる\n");
+        check(kw.openFile(&list) && kw.size() == 2 && kw.has("天気") && !kw.has("今日"), "the known words list");
         LookupView v(dict, tr);
         v.setKnown(&kw);
         v.setText({"今日はいい天気だから\nケーキを食べた"});
@@ -532,8 +532,8 @@ int main(int argc, char **argv) {
         check(v.takeRedraw() && !v.takeRedraw(), "the screens are redrawn once for it");
         {   // only what is written: a kanji word known doesn't make kana that share its reading green
             KnownWords k2;
-            const char l2[] = "外\n弟子\nいらっしゃる\n幅\n";
-            k2.load(l2, sizeof(l2) - 1);
+            MemReader l2("外\n弟子\nいらっしゃる\n幅\n");
+            k2.openFile(&l2);
             LookupView f(dict, tr);
             f.setKnown(&k2);
             f.setText({"デシーズを倒した挑戦者がいらっしゃいましたのよ"});
@@ -669,8 +669,8 @@ int main(int argc, char **argv) {
     }
     {   // "Known words in green" off: nothing looked for, nothing green
         KnownWords kw;
-        const char list[] = "天気\n";
-        kw.load(list, sizeof(list) - 1);
+        MemReader list("天気\n");
+        kw.openFile(&list);
         LookupView v(dict, tr);
         v.setKnown(&kw);
         v.setShowKnown(false);
@@ -685,8 +685,8 @@ int main(int argc, char **argv) {
     }
     {   // another dictionary open (Select): known words wait for the first one to come back
         KnownWords kw;
-        const char list[] = "天気\n";
-        kw.load(list, sizeof(list) - 1);
+        MemReader list("天気\n");
+        kw.openFile(&list);
         LookupView v(dict, tr);
         v.setKnown(&kw);
         v.setText({"今日はいい天気だから\nケーキを食べた"});

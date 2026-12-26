@@ -127,10 +127,6 @@ public:
     void exact(const std::string &key, std::vector<uint32_t> &entryIds);
     // Whether some key starts with `prefix` (normalized). Remembered, like exact().
     bool hasPrefix(const std::string &prefix);
-    // Keys that start with `prefix` (normalized); returns (entryId, key) pairs, at most `limit`
-    // keys scanned.
-    void prefix(const std::string &prefix, uint32_t limit,
-                std::vector<std::pair<uint32_t, std::string>> &out);
 
     uint32_t posMask(uint32_t entryId);
     // withSenses: the plain sense lines too (for saving the word; from a version 3 file they're worked out from

@@ -1046,6 +1046,8 @@ were milder than said.
   - in core/: `ocrProfile` and `kt_vocr_prof` (the speed-test hooks), `findLines`, `setOptions`, `setSpeedSections`,
     `modelInfo` and its text, `headGate()` / `twoLevel()`, `memoryLent`, `utf8PopBack`; `definition_html` in mine.py; `decode_runs` and `file_title`
     moved into the tests that use them.
-  - kept: the fallbacks (box reader, VOCR5, dict.bin, BMP screenshots); found, not decided: the typed search (`kt::search`,
-    `Dictionary::prefix`, `romajiToKana`) and known.txt held whole in memory (`KnownWords::load` / `adopt`), only tests call them.
+  - kept: the fallbacks (box reader, VOCR5, dict.bin, BMP screenshots); then, also the owner's OK:
+  - the typed search (`kt::search`, `Dictionary::prefix`, `romajiToKana`, `summaryLine`, `detailText`, `Result::prefixOnly`, which
+    only that search set) and known.txt held whole in memory (`KnownWords::load` / `adopt`): only tests called them. The tests
+    look their words up with `scanAt` and give known.txt through `openFile`, as the plugin does.
   - old branches the owner is deleting on GitHub (a session here may not), with their last commits: bootlog 4452e7ca25, freq b421a843d4, heap cf964ba72f, mem-fix 6a71c1f437, release-1.1.0 1ae03f6045, speed2 314686e13d, symbolize 4db9b2938b, ui-overhaul 00b22c1177, ui-speed 2783604cdd.

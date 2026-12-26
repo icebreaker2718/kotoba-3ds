@@ -16,77 +16,6 @@ static bool hasResult(const std::vector<Result> &v, uint32_t id) {
     return false;
 }
 
-SearchOutput search(Dictionary &dict, const std::string &raw, uint32_t maxResults) {
-    SearchOutput so;
-    // trim spaces
-    std::string trimmed;
-    for (char c : raw) if (c != ' ' && c != '\t') trimmed += c;
-    so.query = normalizeKey(romajiToKana(trimmed, true));
-    if (so.query.empty() || !dict.isOpen()) return so;
-
-    // 1) exact + deinflected matches
-    std::vector<Result> exactHits, deinflHits;
-    std::vector<Candidate> cands = deinflect(so.query);
-    for (const Candidate &c : cands) {
-        std::vector<uint32_t> ids;
-        dict.exact(c.text, ids);
-        for (uint32_t id : ids) {
-            if (c.type != 0 && (dict.posMask(id) & c.type) == 0) continue;
-            Result r;
-            r.entryId = id;
-            r.matchedKey = c.text;
-            r.reasons = describeReasons(c.reasons);
-            std::vector<Result> &dst = c.type == 0 ? exactHits : deinflHits;
-            if (!hasResult(exactHits, id) && !hasResult(deinflHits, id)) dst.push_back(r);
-        }
-        // する-verbs: 勉強した -> 勉強する -> 勉強 (noun that takes する)
-        if ((c.type & POS_VSI) && endsWith(c.text, "する") && c.text.size() > 6) {
-            std::string noun = c.text.substr(0, c.text.size() - 6);
-            std::vector<uint32_t> nids;
-            dict.exact(noun, nids);
-            for (uint32_t id : nids) {
-                if ((dict.posMask(id) & POS_VSN) == 0) continue;
-                if (hasResult(exactHits, id) || hasResult(deinflHits, id)) continue;
-                Result r;
-                r.entryId = id;
-                r.matchedKey = noun;
-                r.reasons = std::string("suru verb") +
-                            (c.reasons.empty() ? "" : " > " + describeReasons(c.reasons));
-                deinflHits.push_back(r);
-            }
-        }
-    }
-    // entry ids are already in "most common first" order; keep deinflection order stable
-    std::stable_sort(exactHits.begin(), exactHits.end(),
-                     [](const Result &a, const Result &b) { return a.entryId < b.entryId; });
-    std::stable_sort(deinflHits.begin(), deinflHits.end(),
-                     [](const Result &a, const Result &b) { return a.entryId < b.entryId; });
-    so.results = exactHits;
-    so.results.insert(so.results.end(), deinflHits.begin(), deinflHits.end());
-
-    // 2) words starting with the query
-    if (so.results.size() < maxResults) {
-        std::vector<std::pair<uint32_t, std::string>> pre;
-        dict.prefix(so.query, 400, pre);
-        std::stable_sort(pre.begin(), pre.end(),
-                         [](const std::pair<uint32_t, std::string> &a, const std::pair<uint32_t, std::string> &b) {
-                             if (a.second.size() != b.second.size()) return a.second.size() < b.second.size();
-                             return a.first < b.first;
-                         });
-        for (auto &p : pre) {
-            if (so.results.size() >= maxResults) break;
-            if (hasResult(so.results, p.first)) continue;
-            Result r;
-            r.entryId = p.first;
-            r.matchedKey = p.second;
-            r.prefixOnly = true;
-            so.results.push_back(r);
-        }
-    }
-    if (so.results.size() > maxResults) so.results.resize(maxResults);
-    return so;
-}
-
 static bool isStopChar(uint32_t cp) {
     // punctuation, brackets, spaces: a word never continues across these
     if (cp < 0x80) return !((cp >= '0' && cp <= '9') || (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z'));
@@ -278,7 +207,7 @@ static size_t longestWordAt(Dictionary &dict, const std::string &text, size_t i,
     SearchOutput so = scanAt(dict, text, i, maxChars, 1);
     size_t len = 0;
     for (const Result &r : so.results)
-        if (!r.prefixOnly && r.surface.size() > len) len = r.surface.size();
+        if (r.surface.size() > len) len = r.surface.size();
     return i + len <= text.size() ? len : 0;
 }
 
@@ -341,43 +270,6 @@ std::string writtenExpressionFor(const Entry &e, const Result &r) {
         utf8Append(out, cp >= 0x3041 && cp <= 0x3096 ? cp + 0x60 : cp);
     }
     return out;
-}
-
-static std::string truncateUtf8(const std::string &s, size_t maxBytes) {
-    if (s.size() <= maxBytes) return s;
-    size_t cut = maxBytes;
-    while (cut > 0 && ((unsigned char)s[cut] & 0xC0) == 0x80) cut--;
-    return s.substr(0, cut) + "…";
-}
-
-static std::string stripSenseNumber(const std::string &s) {
-    // "1. (v1,vt) to eat" -> "to eat"
-    size_t p = s.find(". ");
-    std::string t = p != std::string::npos && p < 4 ? s.substr(p + 2) : s;
-    if (!t.empty() && t[0] == '(') {
-        size_t q = t.find(") ");
-        if (q != std::string::npos) t = t.substr(q + 2);
-    }
-    return t;
-}
-
-std::string summaryLine(const Entry &e, const Result &r, size_t maxBytes) {
-    std::string expr = expressionFor(e, r.matchedKey);
-    std::string s = expr;
-    if (e.reading != expr) s += "【" + e.reading + "】";
-    s += " ";
-    for (size_t i = 0; i < e.senses.size() && i < 3; i++) {
-        if (i) s += "; ";
-        s += stripSenseNumber(e.senses[i]);
-    }
-    return truncateUtf8(s, maxBytes);
-}
-
-std::string detailText(const Entry &e, const Result &r) {
-    std::string s = e.headline + "\n";
-    if (!r.reasons.empty()) s += "(" + r.reasons + ")\n";
-    for (const std::string &l : e.senses) s += l + "\n";
-    return s;
 }
 
 std::string ankiDefinition(const Entry &e) {
