@@ -40,7 +40,7 @@ for what, data in (("QOI 65536x65536", b"qoif" + struct.pack(">II", 65536, 65536
                    ("QOI cut in its header", b"qoif\0\0"), ("RGB565 20000x20000", b"K3RGB565 20000 20000\n"),
                    ("RGB565 0x0", b"K3RGB565 0 0\n")):
     try: ocr_server.decode_screen(data); ok = False; why = "accepted"
-    except ValueError as e: ok = "not a 3DS screenshot's size" in str(e); why = str(e)
+    except ValueError as e: ok = ("damaged" if "cut" in what else "not a 3DS screenshot's size") in str(e); why = str(e)
     print(("ok   " if ok else "FAIL ") + f"the PC refuses {what}: {why}"); fails += not ok
 # the QOI screenshots the plugin writes now: lossless, read by Pillow and by mine.py's own decoder
 import random, mine
