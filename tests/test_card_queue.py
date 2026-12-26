@@ -1,6 +1,7 @@
 """Make Anki cards: a word the PC said "OK" to is never lost. Runs tools/ocr_server.py as its own process against a
 stand-in AnkiConnect, kills it with words still waiting, closes Anki partway, and checks every word gets one card.
-    python3 tests/test_card_queue.py"""
+    python3 tests/test_card_queue.py
+Then once more with a server that has no Pillow."""
 import base64, io, json, os, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.error, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from PIL import Image
@@ -10,6 +11,7 @@ TOOLS = os.path.join(HERE, "..", "tools")
 sys.path.insert(0, TOOLS)
 import mine  # noqa: E402
 
+NO_PILLOW = os.environ.get("NO_PILLOW") == "1"  # the server's side only
 fails = 0
 
 
@@ -81,6 +83,8 @@ with open(os.path.join(work, "config.json"), "w", encoding="utf-8") as f:
 waiting = os.path.join(work, "waiting_cards")
 port, server, logs = free_port(), None, []
 RUN = """import sys, os, json
+if os.environ.get("NO_PILLOW") == "1":
+    sys.modules["PIL"] = None  # import PIL: ImportError
 sys.path.insert(0, sys.argv[1])
 import mine, ocr_server
 w = sys.argv[2]
@@ -134,8 +138,13 @@ def send(i, word):
     r = post("/mine", line, shot)
     if r.startswith("NEED_SHOT"):
         b = io.BytesIO()
-        Image.new("RGB", (400, 240), (i * 20, 40, 200)).save(b, "PNG")
-        post("/shot", b.getvalue(), shot)
+        if NO_PILLOW:  # as the plugin sends it: one pixel, then runs of it
+            n = 400 * 240 - 1
+            b.write(b"qoif" + (400).to_bytes(4, "big") + (240).to_bytes(4, "big") + b"\x03\x00" +
+                    bytes((0xFE, i * 20, 40, 200)) + b"\xfd" * (n // 62) + bytes([0xC0 + n % 62 - 1]) + bytes(7) + b"\x01")
+        else:
+            Image.new("RGB", (400, 240), (i * 20, 40, 200)).save(b, "PNG")
+        check(post("/shot", b.getvalue(), shot).startswith("OK"), f"screenshot {i} taken")
         r = post("/mine", line, shot)
     return r
 
@@ -176,6 +185,8 @@ try:
     pics = [media.get(n["fields"]["Picture"].split('"')[1]) for n in notes]
     colours = [Image.open(io.BytesIO(p)).convert("RGB").getpixel((5, 5)) if p else None for p in pics]
     check(all(c and abs(c[0] - i * 20) < 12 for i, c in enumerate(colours)), f"each with its own screenshot {colours}")
+    ends = {n["fields"]["Picture"].split('"')[1].rsplit(".")[-1] for n in notes}
+    check(ends == {"png" if NO_PILLOW else "webp"} and ("Pillow isn't installed" in log()) == NO_PILLOW, f"pictures are {ends}")
     check("couldn't read" in log() and "from last time have no card yet" in log(), "a damaged file is named and skipped")
     os.remove(os.path.join(waiting, "00000000000000_bad.json"))
     check(send(0, "犬") == "OK\nalready a card\n", "a word that has its card: says so")
@@ -218,5 +229,8 @@ finally:
     for f in logs:
         f.close()
     shutil.rmtree(work, ignore_errors=True)
+if not NO_PILLOW:
+    print("--- the same without Pillow", flush=True)
+    fails += subprocess.run([sys.executable, os.path.abspath(__file__)], env=dict(os.environ, NO_PILLOW="1")).returncode
 print(f"{fails} FAILED" if fails else "ALL PASSED")
 sys.exit(1 if fails else 0)

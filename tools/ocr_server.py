@@ -12,7 +12,7 @@ The plugin finds it automatically on your home network (or type the address show
 /ocr request, for plugin versions that sent screenshots to read, still works when manga-ocr
 is installed: it is loaded then, at the first such request.)
 
-Uses the same config.json as mine.py. Needs: pip install pillow
+Uses the same config.json as mine.py. Better with: pip install pillow (smaller screenshots on the cards)
 """
 import argparse
 import io
@@ -120,12 +120,15 @@ LAST_DIR = os.path.join(HERE, "cache", "last_screens")
 def decode_screen(data):
     """A screenshot as an RGB image (the top screen, the touchscreen, or both, as the plugin saved
     it), from the plugin's compact RGB565 upload or any image file."""
-    from PIL import Image
     import mine
+    import picture
     if data.startswith(b"K3RGB565 "):
         nl = data.index(b"\n")
         w, h = (int(v) for v in data[9:nl].split())
-        mine.check_size(w, h)
+        picture.check_size(w, h)
+        if picture.pillow_missing():
+            return picture.rgb565(w, h, data[nl + 1:])
+        from PIL import Image
         return Image.frombytes("RGB", (w, h), data[nl + 1:nl + 1 + w * h * 2], "raw", "BGR;16")
     return mine.open_screenshot(data)
 
@@ -187,6 +190,9 @@ class Reader:
         return decode_screen(image_bytes)
 
     def read(self, image_bytes, title_id, crop=None, shot_name=""):
+        import picture
+        if picture.pillow_missing():
+            raise RuntimeError("reading the screen on the PC needs Pillow (python -m pip install pillow)")
         import ocrprep
         self._reload_config()
         img = self.top_screen(image_bytes)
@@ -241,7 +247,6 @@ class CardMaker:
         if not os.path.isdir(WAITING_DIR):
             return
         import mine
-        from PIL import Image
         for n in sorted(os.listdir(WAITING_DIR)):
             if not n.endswith(".json"):
                 continue
@@ -256,8 +261,8 @@ class CardMaker:
             img = None
             if os.path.exists(path[:-5] + ".png"):
                 try:
-                    with Image.open(path[:-5] + ".png") as im:
-                        img = im.convert("RGB")
+                    with open(path[:-5] + ".png", "rb") as f:
+                        img = mine.open_screenshot(f.read())
                 except Exception as e:
                     self.log(f"WARNING: {row['expression']}: its screenshot can't be read, the card gets none ({e})")
             self.waiting[mine.row_key(row)] = n[:-5]
@@ -466,7 +471,7 @@ def make_handler(reader, log, maker=None):
             try:
                 img = reader.top_screen(body)
             except Exception as e:
-                return self._send(400, f"ERR\nnot an image: {e}\n")
+                return self._send(400, f"ERR\nthe PC couldn't read the screenshot: {e}\n")
             reader.remember(self.headers.get("X-Title-Id", "").upper(), self.headers.get("X-Shot-Name", ""), img)
             self._send(200, "OK\n")
 
@@ -581,6 +586,8 @@ def serve(cfg, port=PORT, engine="manga-ocr", preload=False, log=print, ready=No
     log("Address for the plugin: " + (", ".join(f"{ip}:{port}" for ip in ips) or f"<this PC's IP>:{port}"))
     log("(If Windows asks, allow Python on private networks.)  Ctrl+C to stop.")
     if maker:
+        import mine
+        mine.pillow_note(log)
         log("On the 3DS: Select > Make Anki cards sends your saved words here (keep Anki open);")
         log("Select > Known words gets the words of your Anki cards (green in lookups).")
     if ready:

@@ -12,7 +12,8 @@ note per word through AnkiConnect.
   python mine.py --clear          after importing, remove imported words from the 3DS log
   python mine.py known            put the words of your Anki cards on the 3DS (green there)
 
-Needs: Anki with the AnkiConnect add-on (2055492159), `pip install pillow`.
+Needs: Anki with the AnkiConnect add-on (2055492159).
+Better with: `pip install pillow` (smaller screenshots on the cards).
 Optional: `pip install manga-ocr`, only for words saved by old plugin versions, which didn't
 keep the sentence (it is then read off the screenshot).
 """
@@ -32,6 +33,7 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import enrich  # noqa: E402
+import picture  # noqa: E402
 import yomitan  # noqa: E402
 DEFAULT_CONFIG = {
     "source": {
@@ -549,55 +551,34 @@ def pos_codes_of(definition):
 # ---------------------------------------------------------------------------
 # screenshots + OCR
 # ---------------------------------------------------------------------------
-MAX_SIDE = 1024  # the plugin's screenshots are 400x480 at most
+NO_PILLOW = ("Pillow isn't installed: cards still get their screenshot, as a bigger PNG file instead of WebP.\n"
+             "  For smaller ones: {python} -m pip install pillow  (then start this again)")
 
 
-def check_size(w, h):
-    """Anything on the network can send ocr_server.py an image: no memory is taken for a size no screenshot has."""
-    if not (0 < w <= MAX_SIDE and 0 < h <= MAX_SIDE):
-        raise ValueError(f"{w}x{h} is not a 3DS screenshot's size")
+def pillow_note(log=print):
+    """Says once, at start, what is different without Pillow."""
+    if picture.pillow_missing():
+        python = f'"{sys.executable}"' if " " in sys.executable else sys.executable or "python"
+        log(NO_PILLOW.format(python=python))
 
 
 def _decode_qoi(data):
     """A QOI image (the plugin's screenshots) -> RGB image, for Pillow versions that can't read QOI."""
     from PIL import Image
-    w, h = int.from_bytes(data[4:8], "big"), int.from_bytes(data[8:12], "big")
-    check_size(w, h)
-    out = bytearray(w * h * 3)
-    index = [(0, 0, 0, 0)] * 64
-    r, g, b, a = 0, 0, 0, 255
-    p, o, n = 14, 0, w * h * 3
-    while o < n:
-        op = data[p]; p += 1
-        if op == 0xFE:
-            r, g, b = data[p], data[p + 1], data[p + 2]; p += 3
-        elif op == 0xFF:
-            r, g, b, a = data[p], data[p + 1], data[p + 2], data[p + 3]; p += 4
-        elif op >> 6 == 0:
-            r, g, b, a = index[op]
-        elif op >> 6 == 1:
-            r = (r + ((op >> 4) & 3) - 2) & 255; g = (g + ((op >> 2) & 3) - 2) & 255; b = (b + (op & 3) - 2) & 255
-        elif op >> 6 == 2:
-            dg = (op & 63) - 32; x = data[p]; p += 1
-            r = (r + dg + (x >> 4) - 8) & 255; g = (g + dg) & 255; b = (b + dg + (x & 15) - 8) & 255
-        else:
-            for _ in range((op & 63) + 1):
-                if o >= n:
-                    break
-                out[o:o + 3] = bytes((r, g, b)); o += 3
-            continue
-        index[(r * 3 + g * 5 + b * 7 + a * 11) % 64] = (r, g, b, a)
-        out[o:o + 3] = bytes((r, g, b)); o += 3
-    return Image.frombytes("RGB", (w, h), bytes(out))
+    pic = picture.read(data)
+    return Image.frombytes("RGB", pic.size, pic.rgb)
 
 
 def open_screenshot(data):
     """A screenshot the plugin saved (QOI, or BMP from older versions) as an RGB image: the
-    screen(s) it read: top 400x240, touchscreen 320x240, or both 400x480."""
+    screen(s) it read: top 400x240, touchscreen 320x240, or both 400x480. A Pillow image, or a
+    picture.Picture when Pillow isn't installed."""
+    if picture.pillow_missing():
+        return picture.read(data)
     from PIL import Image
     try:
         img = Image.open(io.BytesIO(data))  # only its header is read here
-        check_size(*img.size)
+        picture.check_size(*img.size)
         return img.convert("RGB")
     except Exception:
         if data[:4] == b"qoif":
@@ -610,9 +591,11 @@ def top_screen(bmp_bytes):
 
 
 def encode_picture(img, cfg):
-    from PIL import Image
     pc = cfg["picture"]
     scale = max(1, int(pc.get("scale", 1)))
+    if isinstance(img, picture.Picture):  # no Pillow: PNG, whatever the format asked for
+        return img.png(scale, small=True), "png"
+    from PIL import Image
     if scale > 1:
         img = img.resize((img.width * scale, img.height * scale), Image.NEAREST)
     fmt = pc.get("format", "webp").lower()
@@ -807,7 +790,7 @@ def enrich_row(enricher, row, log=print):
 
 
 def make_card(cfg, enricher, row, img=None, dry_run=False, log=print):
-    """Builds and adds one note. img: top-screen PIL image or None.
+    """Builds and adds one note. img: open_screenshot()'s image or None.
     -> "added" | "duplicate" | "failed" | "unreachable" | "dry"."""
     label = f"{row['expression']}【{row['reading']}】"
     sentence, picture_html, media = "", "", None
@@ -952,6 +935,8 @@ def main():
         cfg = load_config(args.config)
     if args.no_ocr:
         cfg["ocr"]["engine"] = "none"
+    if args.command != "known":
+        pillow_note()
     try:
         if args.command == "setup":
             setup_anki(cfg, args.config)

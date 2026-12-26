@@ -266,7 +266,8 @@ somewhere you'll find again, like your Documents folder. You get a folder called
 - Mac: right-click the folder in Finder → **Services → New Terminal at Folder**.
 - Linux: right-click in the folder → **Open in Terminal**.
 
-**4. Install Pillow** (it makes the screenshot for each card):
+**4. Install Pillow (optional).** It makes the screenshots on your cards smaller, so your Anki
+collection takes less space. Cards work without it too:
 
 ```
 python -m pip install pillow

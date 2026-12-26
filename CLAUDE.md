@@ -166,7 +166,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
   Jitendex's markup, other dictionaries' structured content with their stylesheet, tags), `ocr_server.py` (the PC
   side of Make Anki cards and "Get them from my PC"; it says "OK" to a word, which the 3DS may then forget, only once
   the word is on disk in `tools/waiting_cards/`, where it stays until it has its card: owner's choice, 2026-12-17), `mine.py` (the same over ftpd / SD; `setup`, `known`),
-  `enrich.py`.
+  `enrich.py`, `picture.py` (screenshots without Pillow, which is optional since 2026-12-26: the cards' pictures are PNG
+  then instead of WebP; `pick_crop.py` and the old `/ocr` request still need it).
 - Formats: `.ktd` = dict.bin v2's layout + a tag table and title; each entry is the machine line (forms, POS mask,
   rank) + display runs. `.ktm` = sorted "expression TAB reading" → value records in 4 KB blocks, readings in
   hiragana (the plugin also asks with the entry's own spelling, for older files). The plugin opens the first `.ktd` in
@@ -183,7 +184,8 @@ history (measurements, console results, options chosen or declined) is in `docs/
 - `tests/build_memhooks_arm.sh`: the memory-hook stand-ins under qemu-arm (`apt-get install gcc-arm-linux-gnueabihf
   g++-arm-linux-gnueabihf qemu-user` works here).
 - Python: `tests/test_display_runs.py` (converter), `tests/test_mine.py` (needs `pyftpdlib`), `tests/test_ocr.py`,
-  `tests/test_make_dicts.py` (made-up zips), `tests/test_card_queue.py` (ocr_server.py killed with words waiting).
+  `tests/test_make_dicts.py` (made-up zips), `tests/test_card_queue.py` (ocr_server.py killed with words waiting; with and
+  without Pillow), `tests/test_picture.py` (picture.py against Pillow).
 - Converter changes: rebuild Jitendex and JMnedict with the old and new `tools/` (sources: the URLs in build.yml) and
   compare; changes to Jitendex's output are reported entry by entry.
 - `tests/build_kernels_arm.sh` (`test_vocr_kernels.c`): every ARM11 assembly routine in `vocr/` against plain C on random
@@ -240,6 +242,7 @@ history (measurements, console results, options chosen or declined) is in `docs/
 
 ## Still to do
 
+- Pillow optional in the PC tools (alpha, 2026-12-26; not on `test`): a card made without Pillow with the real 3DS and Anki.
 - Old 3DS: Bowser's Inside Story DX starts and reads (Old 3DS XL, 2026-12-16: one screen 1.4-2.1 s, both 3.1-3.3 s;
   the spotter 613 / 811 ms of it); Ocarina of Time 3D and Mario & Luigi RPG 3 DX one after the other, known words from
   the PC, a saved word and its Anki card (2026-12-17, 20689dc). Not seen yet: reads after HOME and back into the same

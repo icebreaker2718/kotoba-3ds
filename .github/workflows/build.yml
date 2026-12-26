@@ -291,6 +291,9 @@ jobs:
       - name: Test that no word is lost when the card server is closed
         run: python tests/test_card_queue.py
 
+      - name: Test the screenshots without Pillow
+        run: python tests/test_picture.py
+
       - name: Test the audio fallbacks
         run: python tests/test_audio.py
 

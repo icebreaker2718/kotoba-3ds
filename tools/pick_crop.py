@@ -20,7 +20,10 @@ from tkinter import messagebox, ttk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from PIL import Image, ImageTk  # noqa: E402
+try:
+    from PIL import Image, ImageTk  # noqa: E402
+except ImportError as e:
+    sys.exit(f"This needs Pillow ({e}). Install it with:\n  {sys.executable} -m pip install pillow")
 
 import ocrprep  # noqa: E402
 

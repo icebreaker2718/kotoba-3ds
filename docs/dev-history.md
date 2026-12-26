@@ -1025,3 +1025,13 @@ were milder than said.
 - **The speed pass on the New 3DS** (02ee926, 2026-12-22, 3 games, 5 reads, all with text): spotter 101-102 -> 62-63 ms top, 79 -> 49-50
   touchscreen; heap free after a read 258-262 KB at the lowest (304-305 before the speed pass); nothing failed, "exit:" at
   each close but the last session's (its log ends after a lookup). The card has 9def7a8 since.
+
+## 2026-12-26: Pillow is optional
+
+- A tester's OCR server answered "not an image: No module named 'PIL'" with Pillow installed (in another Python, most likely).
+  The owner's choice: the tools work without it, it isn't removed (a card's WebP picture is smaller than a PNG).
+- `tools/picture.py`: QOI, BMP, RGB565 and PNG in, PNG out, standard library only. Used only when `import PIL` fails; with
+  Pillow nothing changed. The server and mine.py say so once at start, with the pip command for the Python that runs them. The
+  error for an unreadable screenshot is "the PC couldn't read the screenshot: ..." now.
+- Checked: the same pixels as Pillow from every kind of file (random QOI streams too), damaged files refused, the card-queue
+  test with a server that has no Pillow.
