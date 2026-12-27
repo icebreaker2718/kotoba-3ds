@@ -6,7 +6,7 @@ No PC or internet connection is needed while playing.
 
 > **Updating from an older version?** Check [UPDATING.md](UPDATING.md). See [CHANGELOG.md](CHANGELOG.md) for what's new.
 
-Huge thanks to bee-san for [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr)—this project wouldn't exist without her OCR model.
+Massive thanks to bee-san for creating the OCR model this project uses [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr). The plugin would not be possible without her work!
 
 ## Features
 
