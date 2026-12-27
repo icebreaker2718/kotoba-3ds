@@ -1202,7 +1202,7 @@ Checked, old code and files against new:
 - 800 made-up screens (half of them blurred, scaled, JPEG or low contrast) on the ARM build under qemu: 3,578 boxes, 3,557 lines, 5,343 second
   guesses, every confidence's bits and every paragraph the same. The same screens natively in all three reading modes: the same text.
 - The owner's 585 screenshots (615 screens), the same two ways: nothing changed (1,940 boxes, 1,546 lines, 2,594 second guesses). Dictionary
-  reads per screen there 2.0 -> 0.7 on average, at most 43 -> 17.
+  reads per screen there 2.0 -> 0.7 on average, at most 43 -> 17. The Old 3DS XL card's 45 more: nothing changed either.
 - 319 lookups moved through word by word (4,515 moves): everything shown and every pixel the same; 2,233 more with random presses in the middle of
   the idle work: the same selections and entries.
 - Every key of dict.bin (594,424), 2.7 million starts of keys and 1.1 million near misses in the new file (in `test_display` now); every entry, tag and

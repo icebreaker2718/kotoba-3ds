@@ -157,9 +157,9 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 ## Current state (2026-12-27)
 
 - `main` = **1.2.0**. `test` = **1.3.0**'s test build (ba2d165). `alpha` is ahead of it by the speed pass of 2026-12-27 (3d5f156, not run on a
-  console yet) and `.ktd` version 4. Backtested on the owner's 585 screenshots: nothing read differently. To `test` when the owner says so.
-- New 3DS card: 3d5f156 with alpha-dev's version 4 `jitendex.ktd` and `jmnedict.ktd`. The laptop's `tools/build_dict.py` is in step with it.
-- Old 3DS XL card: 9def7a8 and version 3 files. Put the plugin on before (or with) the new .ktd files: older builds refuse them.
+  console yet) and `.ktd` version 4. Backtested on the owner's 630 screenshots: nothing read differently. To `test` when the owner says so.
+- Both cards: 3d5f156 with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it. Ultra Moon's own copy of the
+  plugin is still 9def7a8: it updates itself at the game's first start and refuses the new `jitendex.ktd` until the second.
 - 1.3.0 to `main`: after the owner confirms it on hardware and says to merge.
 
 ## Open
