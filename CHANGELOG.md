@@ -1,5 +1,7 @@
 # Changelog
 
+## 1.3.0
+
 **Support for the Old 3ds**: Installation and usage is the same as with the New 3ds. Note: certain games which require more memory will need to restart one time to setup.
 
 **Support for yomitan dictionaries**: Includes definitions, frequency, and pitch accent dictionaries. The plugin ships with the latest Jitendex. The ds doesn't support them natively, so there is a tool if you would like to convert your own dictionaries.
