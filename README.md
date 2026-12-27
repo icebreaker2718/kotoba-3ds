@@ -2,6 +2,8 @@
 
 An on-device Japanese OCR and dictionary plugin for modded 3DS and 2DS consoles running Luma3DS. Press a hotkey mid-game to pause, read the text on screen, tap words for full dictionary lookups, and save them with their sentence and screenshot. Later, sync your saved words to a PC to generate Anki cards automatically.
 
+[Demo Video](https://www.youtube.com/watch?v=9XYxbCiFU0c)
+
 No PC or internet connection is needed while playing.
 
 > **Updating from an older version?** Check [UPDATING.md](UPDATING.md). See [CHANGELOG.md](CHANGELOG.md) for what's new.
