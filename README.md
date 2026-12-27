@@ -305,7 +305,7 @@ make -C plugin            # outputs plugin/Kotoba3DS.3gx
 
 ## AI use disclosure:
 
-I have used AI extensively in creating this project. Most of the code has been written by Opus 5.5/5.6. With code review done by Gemini Neon. All main releases of the plugin have been extensively tested on my own devices before release, and should be free of issues.
+I have used AI extensively in creating this project. Most of the code has been written by Opus 5.5/5.6. With code review done by Gemini Neon. All main releases of the plugin have been extensively tested on my own devices before release, and should be free of issues, though I can make no guarantee that there are not bugs. If you find a bug let me know on discord @icebreaker420 and I will look into it.
 
 ## Credits & License
 
