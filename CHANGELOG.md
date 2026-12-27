@@ -2,13 +2,12 @@
 
 **Support for the Old 3ds**: Installation and usage is the same as with the New 3ds. Note: certain games which require more memory will need to restart one time to setup.
 
-**Support for yomitan dictionaries** Includes definitions, frequency, and pitch accent dictionaries. The plugin ships with the latest Jitendex. The ds doesn't support them natively, so there is a tool if you would like to convert your own dictionaries.
+**Support for yomitan dictionaries**: Includes definitions, frequency, and pitch accent dictionaries. The plugin ships with the latest Jitendex. The ds doesn't support them natively, so there is a tool if you would like to convert your own dictionaries.
 
-**Minor bug fixes/changes** 
-fixed a few edge cases that could result in a crash.
-lookups that start with a number now lookup as if its a kanji form (10 -> 十、3つ->三つ, etc). 
-Improved performance on lookups.
-
+**Minor bug fixes/changes**: 
+- fixed a few edge cases that could result in a crash.
+- lookups that start with a number now lookup as if its a kanji form (10 -> 十、3つ->三つ, etc). 
+- Improved performance. Should now be slightly faster on new 3ds devices.
 
 ## 1.2.0
 
