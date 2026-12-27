@@ -27,7 +27,7 @@ def check(ok, what):
 
 
 def file_title(path):
-    """The dictionary's name inside a .ktd (version 3) or .ktm file, or None."""
+    """The dictionary's name inside a .ktd (version 3 on) or .ktm file, or None."""
     try:
         with open(path, "rb") as f:
             head = f.read(64)

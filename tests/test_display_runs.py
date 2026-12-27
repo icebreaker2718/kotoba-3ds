@@ -195,10 +195,10 @@ with tempfile.TemporaryDirectory() as tmp:
     out2, out3 = os.path.join(tmp, "dict.bin"), os.path.join(tmp, "dicts", "test.ktd")
     os.makedirs(os.path.dirname(out3))
     b.build(entries, out2)
-    b.build(entries, out3, version=3, title="Test Dict")
+    b.build(entries, out3, version=4, title="Test Dict")
     d = open(out3, "rb").read()
     h = struct.unpack("<4s15I", d[:64])
-    check(h[0] == b"KTB1" and h[1] == 3 and h[2] == 2, "version 3 header, 2 entries")
+    check(h[0] == b"KTB1" and h[1] == 4 and h[2] == 2, "version 4 header, 2 entries")
     tag_off, tag_n, title_off = h[13], h[14], h[15]
     check(d[title_off:d.index(b"\0", title_off)] == b"Test Dict", "the title")
     offs = struct.unpack(f"<{tag_n}I", d[tag_off:tag_off + 4 * tag_n])
@@ -212,6 +212,53 @@ with tempfile.TemporaryDirectory() as tmp:
     check(decode_runs(r, rows)[1][2] == "1. to eat", "the record's runs")
     d2 = open(out2, "rb").read()
     check(d2[4:8] == struct.pack("<I", 2) and len(d2) > 64, "dict.bin from the same entries is still version 2")
+
+    # the key blocks: dict.bin's keys, in the same order, with the same entries and masks
+    def index_keys(d):
+        n, at = struct.unpack_from("<2I", d, 16)
+        recs = [struct.unpack_from("<3I", d, at + 12 * i) for i in range(n)]
+        return [(d[s:d.index(b"\0", s)], eid, mask) for s, eid, mask in recs]
+
+    def block_keys(d):
+        """Every record of a version 4 file, and its fences checked: each after every key before its block, not after
+        the block's first key."""
+        at, (size, count, fence) = struct.unpack_from("<I", d, 20)[0], struct.unpack_from("<3I", d, 40)
+        keys, ok = [], size == 4096 and at % 4096 == 0
+        for i in range(count):
+            block, p, key, before = d[at + i * size:at + (i + 1) * size], 0, b"", keys[-1][0] if keys else b""
+            while p + 2 <= size and (block[p] or block[p + 1]):
+                shared, rest = block[p], block[p + 1]
+                ok = ok and shared <= len(key) and p + 7 + rest <= size
+                key = key[:shared] + block[p + 2:p + 2 + rest]
+                eid, mask = struct.unpack_from("<IB", block, p + 2 + rest)
+                keys.append((key, eid, mask))
+                if p == 0:
+                    n = struct.unpack_from("<H", d, fence)[0]
+                    f, fence = d[fence + 2:fence + 2 + n], fence + 2 + n
+                    ok = ok and f <= key and (f > before or f == key == before)
+                p += 7 + rest
+            ok = ok and p > 0
+        return keys, ok
+
+    keys, ok = block_keys(d)
+    check(ok and keys == index_keys(d2) and h[4] == len(keys) and len(keys) >= 4, f"its key blocks hold dict.bin's {len(keys)} keys")
+    # enough words for several blocks: homographs that go on into the next block, keys that start one another, and a
+    # headword too long to be looked up, which stays out of the blocks
+    many = []
+    for i in range(3000):
+        w = b.Entry(i)
+        w.kanji = [("山" * (i % 5 + 1) + chr(0x4e00 + i), [], [])] + ([("猫" * 100, [], [])] if i == 7 else [])
+        w.kana = [("し" if i % 2 else "か" * (i % 60 + 1), [], [], False)]
+        w.senses = [(["v1"] if i % 3 else ["n"], [], [f"gloss {i}"])]
+        many.append(w)
+    b.build(many, out2)
+    b.build(many, out3, version=4, title="Many")
+    d, d2 = open(out3, "rb").read(), open(out2, "rb").read()
+    keys, ok = block_keys(d)
+    old = [k for k in index_keys(d2) if len(k[0]) <= 255]
+    blocks = struct.unpack_from("<I", d, 44)[0]
+    check(ok and keys == old and blocks > 3 and len(old) == len(index_keys(d2)) - 1,
+          f"{blocks} key blocks: the {len(keys)} keys dict.bin has, but the one too long to look up")
     # another dictionary's rows of one word: every row's rules count for deinflection, not only the longest's
     z2 = os.path.join(tmp, "rows.zip")
     with zipfile.ZipFile(z2, "w") as zf:

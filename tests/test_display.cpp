@@ -1,6 +1,7 @@
-// Version 3 dictionary files (dicts/) against dict.bin built from the same sources: the same entries, keys and
+// Dictionary files (dicts/, version 4) against dict.bin built from the same sources: the same entries, keys and
 // search answers, the same senses (worked out from the display runs), and display runs for every entry of both.
 //   test_display dict.bin jitendex.ktd
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -114,11 +115,59 @@ int main(int argc, char **argv) {
     Dictionary d2, d3;
     std::string err;
     check(d2.open(&r2, err) && d2.version() == 2, "dict.bin opens (version 2) " + err);
-    check(d3.open(&r3, err) && d3.version() == 3, "dicts/ file opens (version 3) " + err);
+    check(d3.open(&r3, err) && d3.version() == 4, "dicts/ file opens (version 4) " + err);
     if (fails) return 1;
     printf("     %s: %u entries, %u keys, %u tags\n", d3.title().c_str(), d3.entryCount(), d3.keyCount(), d3.tagCount());
     check(!d3.title().empty() && d3.tagCount() > 0, "title and tags read");
     check(d2.entryCount() == d3.entryCount() && d2.keyCount() == d3.keyCount(), "same entries and keys");
+
+    {   // every key of dict.bin's index, found in the dicts/ file's key blocks: the same entries in the same order
+        // with the same masks; and starts of keys, and near misses, against the sorted list itself
+        std::string all(r2.size(), '\0');
+        check(r2.read(0, &all[0], r2.size()), "dict.bin read whole");
+        auto u32 = [&](size_t at) { uint32_t v; memcpy(&v, all.data() + at, 4); return v; };
+        const uint32_t n = u32(16), idx = u32(20);
+        std::vector<const char *> keys(n);
+        for (uint32_t i = 0; i < n; i++) keys[i] = all.data() + u32(idx + i * 12);
+        auto someKeyStarts = [&](const std::string &p) {
+            auto it = std::lower_bound(keys.begin(), keys.end(), p, [](const char *a, const std::string &b) { return strcmp(a, b.c_str()) < 0; });
+            return it != keys.end() && !strncmp(*it, p.c_str(), p.size());
+        };
+        size_t wrong = 0, wrongMask = 0, wrongStart = 0, wrongMiss = 0, starts = 0, misses = 0, found = 0;
+        std::vector<uint32_t> want, got;
+        for (uint32_t i = 0; i < n;) {
+            const std::string key = keys[i];
+            want.clear();
+            for (; i < n && key == keys[i]; i++) want.push_back(u32(idx + i * 12 + 4));
+            if (key.empty() || key.size() > 255) {  // not in key blocks (build_dict.py, MAX_KEY)
+                found += want.size();
+                continue;
+            }
+            got.clear();
+            d3.exact(key, got);
+            wrong += got != want;
+            found += got.size();
+            wrongMask += d3.posMask(want[0]) != u32(idx + (i - 1) * 12 + 8) && want.size() == 1;
+            for (size_t k = 0; k < key.size(); starts++) {
+                utf8Next(key, k);
+                wrongStart += !d3.hasPrefix(key.substr(0, k));
+            }
+            for (int d : {-1, 1}) {  // its last byte one less, one more; and a longer one
+                std::string miss = key + (d > 0 ? "\xE3" : "");
+                miss.back() = (char)(miss.back() + d);
+                got.clear();
+                d3.exact(miss, got);
+                const bool there = std::binary_search(keys.begin(), keys.end(), miss.c_str(), [](const char *a, const char *b) { return strcmp(a, b) < 0; });
+                wrongMiss += got.empty() == there;
+                wrongMiss += d3.hasPrefix(miss) != someKeyStarts(miss);
+                misses++;
+            }
+        }
+        check(wrong == 0 && wrongMask == 0 && found == n, "every key finds its entries, in order, with their masks (" +
+              std::to_string(wrong) + " wrong, " + std::to_string(wrongMask) + " masks)");
+        check(wrongStart == 0, std::to_string(starts) + " starts of keys (" + std::to_string(wrongStart) + " not found)");
+        check(wrongMiss == 0, std::to_string(misses) + " near misses (" + std::to_string(wrongMiss) + " answered differently)");
+    }
 
     // every entry: the machine fields, part-of-speech masks, senses, and display runs
     static char buf[16384];
