@@ -156,8 +156,8 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 
 ## Current state (2026-12-27)
 
-- `main` = **1.2.0**. `test` = **1.3.0**'s test build (ba2d165). `alpha` is ahead of it by the speed pass of 2026-12-27 (3d5f156, run on
-  both consoles: fine) and `.ktd` version 4. Backtested on the owner's 630 screenshots: nothing read differently. To `test` when the owner says so.
+- `main` = **1.2.0**. `test` = **1.3.0**'s test build, up to date with `alpha` (the plugin's code is 3d5f156's: the speed pass of 2026-12-27 and
+  `.ktd` version 4; run on both consoles, nothing read differently on the owner's 630 screenshots).
 - Both cards: 3d5f156 with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
 - 1.3.0 to `main`: after the owner confirms it on hardware and says to merge.
 
