@@ -13,7 +13,7 @@ Massive thanks to bee-san for creating the OCR model this project uses [vita-vn-
 - **Fast on-device OCR:** Reads dialogue boxes, speech bubbles, menus, and subtitles in ~0.25s on a New 3DS (~2s on an Old 3DS/2DS). Strips furigana and "next" arrows, and uses the dictionary to fix uncertain kanji (`造跡 → 遺跡`).
 - **Full dictionary lookups:** Ships with [Jitendex](https://jitendex.org) and [JPDB](https://jpdb.io) frequency ranks, with automatic deinflection (`食べられなかった → 食べる`). Add your own Yomitan dictionaries (definitions, pitch accent, frequency) and cycle through them with **Select**.
 - **One-button mining:** Press **A** to save a word along with its sentence and screenshot directly to the SD card. Press **Y** to mark words as known.
-- **Known-word highlighting:** Saved words, marked words, and your existing Anki vocabulary appear in green during lookups.
+- **Known-word highlighting (optional):** Saved words, marked words, and your existing Anki vocabulary appear in green during lookups.
 - **Anki integration (optional):** Send saved words over Wi-Fi (or via ftpd / SD card) to turn them into [Lapis](https://github.com/donkuri/lapis) Anki cards with screenshots, sentences, definitions, pitch accent, frequency, and audio.
 
 ## Install
