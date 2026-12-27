@@ -157,10 +157,9 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 ## Current state (2026-12-27)
 
 - `main` = **1.2.0**. `test` = **1.3.0**'s test build (ba2d165). `alpha` is ahead of it by the speed pass of 2026-12-27 (3d5f156, not run on a
-  console yet) and `.ktd` version 4. **Before it goes to `test`:** the backtest on the real screenshots (made-up ones only so far).
-- New 3DS card: adb7881 (the same plugin code as `test`), not started yet. Old 3DS XL card: 9def7a8, the last build run on both consoles.
-  Neither has 3d5f156 yet: it goes on with alpha-dev's new `jitendex.ktd` (it works with the old one too, with more card reads). Not the new
-  .ktd without the plugin: older builds refuse it. The laptop's `tools/build_dict.py` is the old one until then.
+  console yet) and `.ktd` version 4. Backtested on the owner's 585 screenshots: nothing read differently. To `test` when the owner says so.
+- New 3DS card: 3d5f156 with alpha-dev's version 4 `jitendex.ktd` and `jmnedict.ktd`. The laptop's `tools/build_dict.py` is in step with it.
+- Old 3DS XL card: 9def7a8 and version 3 files. Put the plugin on before (or with) the new .ktd files: older builds refuse them.
 - 1.3.0 to `main`: after the owner confirms it on hardware and says to merge.
 
 ## Open
