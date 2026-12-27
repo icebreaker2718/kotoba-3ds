@@ -4,7 +4,7 @@
 
 **Support for yomitan dictionaries** There is a tool for building them for the 3ds. The plugin now ships with the latest Jitendex already converted to the 3ds format. example sentences are there and the layout follows what you would see in the browser extension quite closely. If you would like you can continue to use the dict.bin the plugin originally shipped with.
 
-**Support for multiple dictionaries ** If there are multiple dictionaries, press Select during a read to switch dictionaries. If you have multiple frequency dictionaries they will be shown simultaneously.
+**Support for multiple dictionaries** If there are multiple dictionaries, press Select during a read to switch dictionaries. If you have multiple frequency dictionaries they will be shown simultaneously.
 
 **Support for Pitch accent** If you want this for some reason. If you have multiple pitch accent dictionaries they will also be shown simultaneously. If multiple dictionaries agree it will only show once.
 
