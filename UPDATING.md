@@ -4,7 +4,7 @@ This guide is for existing installs. If you're setting up Kotoba3DS for the firs
 
 ## How to update
 
-Download **Kotoba3DS-SD.zip** from the [latest release](https://github.com/icebreaker2718/kotoba-3ds/releases/latest) and extract it to the **root** of your SD card, overwriting existing files.
+Download **Kotoba3DS-SD.zip** from the [test build](https://github.com/icebreaker2718/kotoba-3ds/releases/tag/test-build) and extract it to the **root** of your SD card, overwriting existing files.
 
 You can do this either with an SD card reader on your PC, or directly on the 3DS with 3dsDL (see [Install over Wi-Fi](README.md#option-a-over-wi-fi-with-3dsdl-recommended) and choose **Overwrite** when prompted).
 

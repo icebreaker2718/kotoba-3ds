@@ -4,6 +4,8 @@ An on-device Japanese OCR and dictionary plugin for modded 3DS and 2DS consoles 
 
 No PC or internet connection is needed while playing.
 
+> **This is the test version of 1.3.0,** which isn't fully released yet. The links below download the test build.
+
 > **Updating from an older version?** Check [UPDATING.md](UPDATING.md). See [CHANGELOG.md](CHANGELOG.md) for what's new.
 
 Massive thanks to bee-san for creating the OCR model this project uses [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr). The plugin would not be possible without her work!
@@ -18,7 +20,7 @@ Massive thanks to bee-san for creating the OCR model this project uses [vita-vn-
 
 ## Install
 
-Requires any modded 3DS or 2DS with [Luma3DS](https://github.com/LumaTeam/Luma3DS) (v13.2+ for Wi-Fi Anki sync) and ~70 MB of free SD card space.
+Requires any modded 3DS or 2DS with [Luma3DS](https://github.com/LumaTeam/Luma3DS) v13.0+ (v13.2+ for Wi-Fi Anki sync) and ~85 MB of free SD card space (~60 MB once installed).
 
 ### Option A: Over Wi-Fi with 3dsDL (recommended)
 
@@ -26,16 +28,16 @@ If you don't have [3dsDL](https://ankush.one/3dsDL/), install it first via FBI (
 
 1. Open 3dsDL and scan the QR code below (or enter the URL) with the download folder left at `sdmc:/`:
 
-   <img src="docs/qr-sd-zip.png" alt="QR code for Kotoba3DS-SD.zip" width="180">
+   <img src="docs/qr-sd-zip-test.png" alt="QR code for the test build's Kotoba3DS-SD.zip" width="180">
 
-   `https://github.com/icebreaker2718/kotoba-3ds/releases/latest/download/Kotoba3DS-SD.zip`
+   `https://github.com/icebreaker2718/kotoba-3ds/releases/download/test-build/Kotoba3DS-SD.zip`
 
 2. Go to **Files → Kotoba3DS-SD.zip → Extract → Here** (choose **Overwrite** if prompted—your saved words, screenshots, and settings won't be touched, though any existing `default.3gx` plugin will be replaced).
 3. Select **Delete Archive** to reclaim the space.
 
 ### Option B: With an SD card reader
 
-Download **Kotoba3DS-SD.zip** from the [latest release](../../releases/latest) and extract it to the root of your SD card.
+Download **Kotoba3DS-SD.zip** from the [test build](../../releases/tag/test-build) and extract it to the root of your SD card.
 
 <details>
 <summary>Manual file-by-file install</summary>
@@ -120,7 +122,7 @@ Large titles like *Dragon Quest XI* and *Pokémon Ultra Moon* run in extended me
 
 ## Adding custom dictionaries
 
-You can add any Yomitan dictionary (monolingual, names, grammar, pitch accent, frequency). Requires [Python 3.9+](https://www.python.org/downloads/) on a PC (on Windows, check **"Add python.exe to PATH"** during install).
+You can add Yomitan dictionaries of most kinds (monolingual, names, grammar, pitch accent, frequency), but not single-kanji dictionaries. Requires [Python 3.9+](https://www.python.org/downloads/) on a PC (on Windows, check **"Add python.exe to PATH"** during install).
 
 1. Download this repo (**Code → Download ZIP**) and extract it.
 2. Create `tools/dictionaries/` and drop your Yomitan `.zip` files inside (leave them zipped).
@@ -137,14 +139,14 @@ Saved words live in `SD:/3ds/kotoba3ds/mined.tsv` until you're ready to export t
 
 ### Prerequisites
 
-- Windows, macOS, or Linux PC on the same 2.4 GHz Wi-Fi network as the 3DS
+- Windows, macOS, or Linux PC on the same network as the 3DS (the 3DS itself only supports 2.4 GHz Wi-Fi)
 - [Anki](https://apps.ankiweb.net) desktop + [Python 3.9+](https://www.python.org/downloads/)
 - Internet access on the PC (for word audio)
 
 ### One-time setup
 
 1. Download this repo (**Code → Download ZIP**) and extract it somewhere permanent.
-2. Open a terminal in the extracted folder (`kotoba-3ds-main`).
+2. Open a terminal in the extracted folder (`kotoba-3ds-test`).
    - *(Optional)* Install Pillow for smaller card screenshots: `python -m pip install pillow` (use `py` on Windows or `python3` on macOS/Linux if `python` isn't found).
 3. In Anki:
    - Install **AnkiConnect** (**Tools → Add-ons → Get Add-ons**, code `2055492159`) and restart Anki.
@@ -182,8 +184,8 @@ python tools/mine.py --sd E:/
 # ftpd running on the 3DS
 python tools/mine.py --ftp 192.168.1.50:5000
 
-# Sync Anki known words back to the 3DS
-python tools/mine.py known
+# Sync Anki known words back to the 3DS (--ftp works here too)
+python tools/mine.py known --sd E:/
 ```
 
 Useful flags: `--dry-run` (preview without creating cards) and `--clear` (remove imported words from the 3DS). You can save `source.sd_root` or `source.ftp_host` in `tools/config.json` to run `python tools/mine.py` with no arguments. `tools/imported.json` tracks already-imported entries to prevent duplicates.
@@ -252,8 +254,8 @@ When reporting a bug, please attach `SD:/3ds/kotoba3ds/ocr_log.txt`—and for ba
 **On the 3DS**
 - **ZL + ZR does nothing on Old 3DS/2DS:** Those consoles lack ZL/ZR. Open **Select → Read the top screen** to set a hotkey.
 - **Select menu won't open:** Verify Luma's plugin loader is enabled, the plugin is at `SD:/luma/plugins/default.3gx` (or the game's Title ID folder), and wait ~5 seconds after launching the game.
-- **Game crashes on boot / "Not enough memory":** Update to the latest release. If it persists, disable the plugin loader in Rosalina to play and open an issue with the game name and `ocr_log.txt`.
-- **Error pressing HOME (Old 3DS/2DS):** Update to the latest release. If swap setup failed, free up SD card space and relaunch the game.
+- **Game crashes on boot / "Not enough memory":** Update to the newest test build. If it persists, disable the plugin loader in Rosalina to play and open an issue with the game name and `ocr_log.txt`.
+- **Error pressing HOME (Old 3DS/2DS):** Update to the newest test build. If swap setup failed, free up SD card space and relaunch the game.
 - **Missing dictionary / OCR model / corrupt format:** Re-download and re-extract `Kotoba3DS-SD.zip` to the SD root (`jitendex.ktd` belongs in `SD:/3ds/kotoba3ds/dicts/`).
 - **Japanese text renders as boxes:** Kotoba3DS uses the system font; please report this along with your console's region.
 
@@ -275,7 +277,7 @@ When reporting a bug, please attach `SD:/3ds/kotoba3ds/ocr_log.txt`—and for ba
 3. Download the **Kotoba3DS-plugin**, **Kotoba3DS-dicts**, and **Kotoba3DS-ocr-model** artifacts.
 
 ### Local build
-Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with 3DS tools, add the CTRPluginFramework repo, and build (keep the repo path free of spaces):
+Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with 3DS tools, add the CTRPluginFramework repo for `3gxtool`, and build (keep the repo path free of spaces):
 
 ```sh
 # Windows: run in C:/devkitPro/msys2/msys2_shell.bat using pacman
@@ -283,15 +285,28 @@ Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with 3DS tools, 
 cat >> /opt/devkitpro/pacman/etc/pacman.conf <<'EOF'
 
 [thepixellizeross-lib]
-Server = [https://thepixellizeross.gitlab.io/packages/any](https://thepixellizeross.gitlab.io/packages/any)
+Server = https://thepixellizeross.gitlab.io/packages/any
 SigLevel = Optional
 
 [thepixellizeross-linux]
-Server = [https://thepixellizeross.gitlab.io/packages/x86_64/linux](https://thepixellizeross.gitlab.io/packages/x86_64/linux)
+Server = https://thepixellizeross.gitlab.io/packages/x86_64/linux
 SigLevel = Optional
 EOF
 # On Windows, use [thepixellizeross-win] and .../packages/x86_64/win
-dkp-pacman -Sy libctrpf 3gxtool
+dkp-pacman -Sy 3gxtool
+```
+
+Then build CTRPluginFramework itself from the version the releases use. The packaged `libctrpf` may be a different version, and the plugin may not work with it:
+
+```sh
+git clone https://gitlab.com/thepixellizeross/ctrpluginframework.git ../ctrpf
+git -C ../ctrpf checkout 96fd3d940be85f014fad21dc16c4fd305fa798ce
+git -C ../ctrpf submodule update --init --recursive
+# Newer compilers warn about CTRPF's code: don't let that stop the build
+find ../ctrpf/Library -name Makefile -exec sed -i.bak 's/-Werror[^ ]*//g' {} +
+# Shrink its startup heap from 1 MB to 128 KB, which leaves the rest for OCR
+sed -i.bak '/Mostly used for Search/s/0x100000/0x20000/' $(grep -rl "Mostly used for Search" ../ctrpf/Library/source)
+make -C ../ctrpf/Library install
 make -C plugin            # outputs plugin/Kotoba3DS.3gx
 ```
 
@@ -311,6 +326,6 @@ I have used AI extensively in creating this project. Most of the code has been w
 
 - **OCR:** VOCR runtime, VOCR6/VOCR5 models, and textspot8 line detector from [bee-san/vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr) (GPL-3.0-or-later; model weights are **non-commercial use only**—see bundled attribution files). Lookup layout inspired by [Rubi](https://github.com/bee-san/Rubi_for_vita).
 - **Dictionaries & Cards:** [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) (EDRDG, CC BY-SA 4.0), [Jitendex](https://jitendex.org) by Stephen Kraus (CC BY-SA 4.0, includes Tatoeba examples under CC BY 2.0 FR), and [Lapis](https://github.com/donkuri/lapis).
-- **3DS & Parsing:** [CTRPluginFramework](https://gitlab.com/thepixellizeross/ctrpluginframework) (The Pixellizer Group license), [Luma3DS](https://github.com/LumaTeam/Luma3DS), and deinflection logic adapted from [Yomitan](https://github.com/yomidevs/yomitan).
+- **3DS & Parsing:** [CTRPluginFramework](https://gitlab.com/thepixellizeross/ctrpluginframework) (The Pixellizer Group license), [Luma3DS](https://github.com/LumaTeam/Luma3DS), and deinflection that follows the approach of [Yomitan](https://github.com/yomidevs/yomitan).
 
 Kotoba3DS is licensed under the **GNU General Public License v3.0 or later** ([LICENSE](LICENSE)). Bundled dictionaries, OCR models, and third-party components retain their respective licenses.

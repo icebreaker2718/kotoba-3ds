@@ -23,7 +23,7 @@ see [UPDATING.md](UPDATING.md).
 Each release now has **Kotoba3DS-SD.zip**: the plugin, the dictionary and the OCR models,
 already in their SD card folders. With [3dsDL](https://ankush.one/3dsDL/), scan its QR code,
 then extract the zip at the root of the card, and everything is in place. No SD card reader
-needed. The steps are in the [README](README.md#install-over-wi-fi-with-3dsdl).
+needed. The steps are in the [README](README.md#option-a-over-wi-fi-with-3dsdl-recommended).
 
 ### Faster reading
 
