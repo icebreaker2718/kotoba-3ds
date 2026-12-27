@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
+#include <new>
 
 namespace kt {
 
@@ -41,7 +43,11 @@ bool KnownWords::openFile(Reader *r, size_t blockBytes) {
     clear();
     if (!r) return false;
     const uint32_t size = r->size();
-    std::vector<char> chunk(4096);
+    // big pieces: each read from the SD card costs milliseconds, however small. Short of memory, small ones
+    size_t chunkBytes = 32 * 1024;
+    std::unique_ptr<char[]> chunk;
+    while (!(chunk = std::unique_ptr<char[]>(new (std::nothrow) char[chunkBytes])) && chunkBytes > 1024) chunkBytes /= 2;
+    if (!chunk) return false;
     std::string carry, prev;  // a line cut by the chunk's end; the last word in order
     bool havePrev = false;
     uint32_t lineStart = 0, maxBlock = 0;
@@ -76,22 +82,22 @@ bool KnownWords::openFile(Reader *r, size_t blockBytes) {
         if (blockStart_.empty() || at - blockStart_.back() >= blockBytes) startBlock(at, w, wn, false);
     };
     for (uint32_t off = 0; off < size;) {
-        const uint32_t n = std::min<uint32_t>((uint32_t)chunk.size(), size - off);
-        if (!r->read(off, chunk.data(), n)) { clear(); return false; }
+        const uint32_t n = std::min<uint32_t>((uint32_t)chunkBytes, size - off);
+        if (!r->read(off, chunk.get(), n)) { clear(); return false; }
         size_t s = 0;
         for (size_t i = 0; i < n; i++) {
             if (chunk[i] != '\n') continue;
             if (!carry.empty()) {
-                carry.append(chunk.data() + s, i - s);
+                carry.append(chunk.get() + s, i - s);
                 line(carry.data(), carry.size(), lineStart);
                 carry.clear();
             } else {
-                line(chunk.data() + s, i - s, lineStart);
+                line(chunk.get() + s, i - s, lineStart);
             }
             s = i + 1;
             lineStart = off + (uint32_t)s;
         }
-        carry.append(chunk.data() + s, n - s);
+        carry.append(chunk.get() + s, n - s);
         // a line longer than any block may be means it isn't a word list: refused before it fills the memory
         if (carry.size() > kMaxBlockBytes) { clear(); return false; }
         off += n;
@@ -146,8 +152,16 @@ bool KnownWords::hasInFile(const char *w) const {
 }
 
 void KnownWords::add(const std::string &word) {
-    if (word.empty() || has(word)) return;
-    extra_.insert(std::lower_bound(extra_.begin(), extra_.end(), word), word);
+    if (word.empty()) return;
+    auto at = std::lower_bound(extra_.begin(), extra_.end(), word);
+    if (at == extra_.end() || *at != word) extra_.insert(at, word);
+}
+
+void KnownWords::add(const std::vector<std::string> &words) {
+    for (const std::string &w : words)
+        if (!w.empty()) extra_.push_back(w);
+    std::sort(extra_.begin(), extra_.end());
+    extra_.erase(std::unique(extra_.begin(), extra_.end()), extra_.end());
 }
 
 void KnownWords::remove(const std::string &word) {

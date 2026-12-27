@@ -30,10 +30,12 @@ public:
     size_t spillDropped() const { return spillDropped_; }
     size_t fileWords() const { return fileCount_; }
     size_t fileBlocks() const { return blockStart_.size(); }
-    // One more word (a word saved just now). reserve(): room for that many without allocating.
+    // One more word (a word saved just now). It is kept in memory whether the list in the file has it or not: asking
+    // the file would be a read from the SD card for each word. reserve(): room for that many without allocating.
     void add(const std::string &word);
+    void add(const std::vector<std::string> &words);
     void reserve(size_t n) { extra_.reserve(n); }
-    // Takes back a word add()ed (not one of the list's).
+    // Takes back a word add()ed (one the list in the file has too stays known).
     void remove(const std::string &word);
     bool has(const std::string &word) const;
     size_t size() const { return fileCount_ + spill_.size() + extra_.size(); }

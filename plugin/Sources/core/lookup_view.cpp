@@ -195,10 +195,11 @@ void LookupView::setText(const std::vector<std::string> &blocks) {
     layout_.clear(kTopMargin, entryW() - 2 * kTopMargin);
     cache_.clear();
     layout();
-    // where words start is worked out later (stops(), from prefetch() while the player reads):
+    // where words start is worked out later (splitWord(), from prefetch() while the player reads):
     // splitting all the text takes ~100 dictionary reads, and only the first word is needed now
     stops_.assign(blocks_.size(), {});
     stopsReady_.assign(blocks_.size(), 0);
+    split_.assign(blocks_.size(), {});
     // start on the first word that has a dictionary entry (looking a few characters in)
     int first = -1, tries = 0;
     for (size_t i = 0; i < cells_.size() && tries < 6; i++) {
@@ -373,51 +374,59 @@ void LookupView::setOnHomeDictionary(bool home) {
     onHomeDict_ = home;
 }
 
-// Where words start in block b (greedy longest dictionary match, as chunkText splits it).
-const std::vector<size_t> &LookupView::stops(size_t b) const {
-    if (!stopsReady_[b]) {
-        stopsReady_[b] = 1;
-        size_t at = 0;
-        std::vector<size_t> lens;
-        const std::vector<std::string> chunks = chunkText(dict_, blocks_[b]);
-        for (size_t c = 0; c < chunks.size(); c++) {
-            const std::string &w = chunks[c];
-            size_t i = 0, wordLen = w.size(), numBytes;
-            std::string numKanji;
-            // a number with the word it starts read as kanji (2人 as 二人): one word, not a stop at each piece, when
-            // the longest match there ends where a piece ends
-            if (kanjiNumberAt(blocks_[b], at, numBytes, numKanji)) {
-                size_t longest = 0;
-                for (const Result &r : scanWordAt(dict_, blocks_[b], at).results)
-                    longest = std::max(longest, r.surface.size());
-                size_t end = wordLen, k = c;
-                while (end < longest && k + 1 < chunks.size()) end += chunks[++k].size();
-                if (end == longest && k > c) {
-                    wordLen = end;
-                    c = k;
-                }
+// Where words start in block b (the longest dictionary match from each word's end, chunkEnd): one more word of it.
+void LookupView::splitWord(size_t b) const {
+    if (stopsReady_[b]) return;
+    const std::string &t = blocks_[b];
+    Split &sp = split_[b];
+    if (sp.at < t.size()) {
+        const size_t at = sp.at;
+        auto pieceEnd = [&](size_t k) {  // where the k-th match from here on ends
+            while (sp.ahead.size() <= k) sp.ahead.push_back(chunkEnd(dict_, t, sp.ahead.empty() ? at : sp.ahead.back()));
+            return sp.ahead[k];
+        };
+        size_t end = pieceEnd(0), pieces = 1, numBytes;
+        std::string numKanji;
+        // a number with the word it starts read as kanji (2人 as 二人): one word, not a stop at each piece, when
+        // the longest match there ends where a piece ends
+        if (kanjiNumberAt(t, at, numBytes, numKanji)) {
+            size_t longest = 0;
+            for (const Result &r : scanWordAt(dict_, t, at).results) longest = std::max(longest, r.surface.size());
+            size_t e = end, k = 0;
+            while (e - at < longest && e < t.size()) e = pieceEnd(++k);
+            if (e - at == longest && k > 0) {
+                end = e;
+                pieces = k + 1;
             }
-            if (isWordChar(utf8Next(w, i))) {
-                stops_[b].push_back(at);
-                lens.push_back(wordLen);
-            }
-            at += wordLen;
         }
-        // known words are looked for at every character, not only where the split starts words:
-        // 天気 in いい天気, the second ケーキ in ケーキとケーキ
-        const std::string &t = blocks_[b];
-        size_t k = 0;
-        for (size_t i = 0; i < t.size();) {
-            Mark m;
-            m.byte = i;
-            bool word = isWordChar(utf8Next(t, i));
-            while (k < stops_[b].size() && stops_[b][k] < m.byte) k++;
-            m.stop = k < stops_[b].size() && stops_[b][k] == m.byte;
-            if (m.stop) m.word = lens[k];
-            m.first = i - m.byte;
-            if (word) marks_[b].push_back(m);
+        size_t i = at;
+        if (isWordChar(utf8Next(t, i))) {
+            stops_[b].push_back(at);
+            sp.lens.push_back(end - at);
         }
+        sp.at = end;
+        sp.ahead.erase(sp.ahead.begin(), sp.ahead.begin() + pieces);
+        if (end < t.size()) return;
     }
+    // known words are looked for at every character, not only where the split starts words:
+    // 天気 in いい天気, the second ケーキ in ケーキとケーキ
+    size_t k = 0;
+    for (size_t i = 0; i < t.size();) {
+        Mark m;
+        m.byte = i;
+        bool word = isWordChar(utf8Next(t, i));
+        while (k < stops_[b].size() && stops_[b][k] < m.byte) k++;
+        m.stop = k < stops_[b].size() && stops_[b][k] == m.byte;
+        if (m.stop) m.word = sp.lens[k];
+        m.first = i - m.byte;
+        if (word) marks_[b].push_back(m);
+    }
+    stopsReady_[b] = 1;
+    sp = Split();
+}
+
+const std::vector<size_t> &LookupView::stops(size_t b) const {
+    while (!stopsReady_[b]) splitWord(b);
     return stops_[b];
 }
 
@@ -627,17 +636,28 @@ bool LookupView::isCached(int block, size_t byte) const {
     return false;
 }
 
-bool LookupView::wordTarget(int dir, int &block, size_t &byte) const {
+bool LookupView::wordTarget(int dir, int &block, size_t &byte, bool *more) const {
     if (selBlock_ < 0) return false;
     if (dir > 0) {
-        size_t from = selByte_ + std::max<size_t>(selLen_, 1);
+        const size_t from = selByte_ + std::max<size_t>(selLen_, 1);
         for (size_t b = selBlock_; b < blocks_.size(); b++)
-            for (size_t s : stops(b))
-                if (b > (size_t)selBlock_ || s >= from) { block = (int)b; byte = s; return true; }
+            for (size_t k = 0;; k++) {  // the text is split only as far as the answer
+                while (k >= stops_[b].size() && !stopsReady_[b]) {
+                    splitWord(b);
+                    if (more) { *more = true; return false; }
+                }
+                if (k >= stops_[b].size()) break;
+                if (b > (size_t)selBlock_ || stops_[b][k] >= from) { block = (int)b; byte = stops_[b][k]; return true; }
+            }
     } else {
-        for (int b = selBlock_; b >= 0; b--)
-            for (size_t k = stops(b).size(); k-- > 0;)
+        for (int b = selBlock_; b >= 0; b--) {
+            while (!stopsReady_[b] && (b < selBlock_ || split_[b].at < selByte_)) {
+                splitWord(b);
+                if (more) { *more = true; return false; }
+            }
+            for (size_t k = stops_[b].size(); k-- > 0;)
                 if (b < selBlock_ || stops_[b][k] < selByte_) { block = b; byte = stops_[b][k]; return true; }
+        }
     }
     return false;
 }
@@ -675,25 +695,34 @@ bool LookupView::moveRow(int dir) {
     return selectAt(b, at);
 }
 
+// One step: a word split off, a place looked up or a word's files asked, then back to the buttons.
 bool LookupView::prefetch() {
     if (selBlock_ < 0) return false;
-    if (!stopsReady_[selBlock_]) { stops(selBlock_); return true; }  // split this text into words
     int b;
     size_t at;
+    bool more = false;
     // where the next press goes: the next and previous words, the rows below and above
+    auto target = [&](int step) {
+        return step == 0 ? wordTarget(1, b, at, &more) : step == 1 ? wordTarget(-1, b, at, &more) : rowTarget(step == 2 ? 1 : -1, b, at);
+    };
     for (int step = 0; step < 4; step++) {
-        bool ok = step == 0 ? wordTarget(1, b, at) : step == 1 ? wordTarget(-1, b, at) : rowTarget(step == 2 ? 1 : -1, b, at);
+        const bool ok = target(step);
+        if (more) return true;
         if (ok && !isCached(b, at)) { lookup(b, at); return true; }
     }
     // and their pitch accent / frequency answers (a step per word, every file)
-    for (int step = 0; step < 4; step++) {
-        bool ok = step == 0 ? wordTarget(1, b, at) : step == 1 ? wordTarget(-1, b, at) : rowTarget(step == 2 ? 1 : -1, b, at);
-        if (ok && warmMeta(b, at)) return true;
-    }
+    for (int step = 0; step < 4; step++)
+        if (target(step) && warmMeta(b, at)) return true;
     // then a few words further on
     int ahead = 0;
     for (size_t bl = selBlock_; bl < blocks_.size() && ahead <= 6; bl++)
-        for (size_t st : stops(bl)) {
+        for (size_t k = 0;; k++) {
+            if (k >= stops_[bl].size()) {
+                if (stopsReady_[bl]) break;
+                splitWord(bl);
+                return true;
+            }
+            const size_t st = stops_[bl][k];
             if (bl == (size_t)selBlock_ && st <= selByte_) continue;
             if (++ahead > 6) break;
             if (!isCached((int)bl, st)) { lookup((int)bl, st); return true; }
@@ -772,7 +801,7 @@ bool LookupView::checkKnown() {
     // only in the first dictionary: another one (Select) would split the text and spell the words its own way
     if (!known_ || !onHomeDict_ || !showKnown_) return false;
     for (size_t b = 0; b < blocks_.size(); b++) {
-        if (!stopsReady_[b]) { stops(b); return true; }
+        if (!stopsReady_[b]) { splitWord(b); return true; }
         for (Mark &m : marks_[b]) {
             if (m.state) continue;
             SearchOutput so;

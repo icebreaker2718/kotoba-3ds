@@ -1173,6 +1173,39 @@ static VOCR_NOINLINE void k_dw(const vocr_op *op, const float *win, float *out, 
     const unsigned C = op->cout, kw = op->kw, Ho = op->h_out, Hi = op->h_in;
     const int relu = (op->flags & F_RELU) != 0;
     unsigned t, y, c0, c, dy, dx;
+#ifdef VOCR_VFP_ASM
+    /* Kotoba3DS (2026-12-27): 32 channels at a time over all the outputs, so that their weights stay in the ARM11's
+     * 16 KB L1 cache (a layer's whole set doesn't fit, and without an L2 cache came from main memory again for every
+     * output). The same taps in the same order for each output, each from the input alone. */
+    if (relu && op->bias && C >= 8u && !(C & 7u)) {
+        const unsigned blocks = C / 8u, some = 4u;
+        unsigned b0, every = 1; /* every output has a row of taps inside the input */
+        for (y = 0; y < Ho; y++) {
+            const int r0 = (int)(y * op->sh) - (int)op->ph;
+            every = every && umin(op->kh, (unsigned)((int)Hi - r0)) > (r0 < 0 ? (unsigned)-r0 : 0u);
+        }
+        for (b0 = 0; every && b0 < blocks; b0 += some)
+            for (t = t0; t < t1; t++)
+                for (y = 0; y < Ho; y++) {
+                    const int r0 = (int)(y * op->sh) - (int)op->ph;
+                    const unsigned dy0 = r0 < 0 ? (unsigned)-r0 : 0u, dy1 = umin(op->kh, (unsigned)((int)Hi - r0));
+                    vocr_taps tp;
+                    tp.x = win + ((size_t)(t * op->sw) * Hi + (unsigned)(r0 + (int)dy0)) * C + b0 * 8u;
+                    tp.w = op->w + (size_t)(dy0 * kw) * C + b0 * 8u;
+                    tp.xs = Hi * C * 4u;
+                    tp.ws = C * 4u;
+                    tp.kw = kw;
+                    tp.ndy = dy1 - dy0;
+                    tp.xr = C * 4u;
+                    tp.wr = kw * C * 4u;
+                    tp.bias = op->bias + b0 * 8u;
+                    tp.out = out + ((size_t)(t - t0) * Ho + y) * C + b0 * 8u;
+                    tp.blocks = umin(some, blocks - b0);
+                    vocr__dw_relu(&tp);
+                }
+        if (every) return;
+    }
+#endif
     for (t = t0; t < t1; t++)
         for (y = 0; y < Ho; y++) {
             const int r0 = (int)(y * op->sh) - (int)op->ph;
@@ -1730,77 +1763,87 @@ static void quant16(const float *x, size_t xs, unsigned K, unsigned P, int16_t *
  * w(k, j) * x(k) over npairs pairs of k for two positions p, p + 1, from packed weights w (16
  * bytes per pair of k, as vocr_pack_simd32 leaves them) and a pair-interleaved input x: for each
  * pair of k, one word (x_p(k), x_p(k + 1)) then one word (x_p+1(k), x_p+1(k + 1)). Each weight is
- * sign-extended once for both positions: 16 instructions per 16 multiply-accumulates where one
- * position at a time takes 23. The ARM version keeps both positions' sums for 4 outputs in r4-r11
- * and runs the 8 outputs as two halves. Its loop is software-pipelined: the order of the instructions
- * was searched for with the ARM11's latencies (4 cycles from a load to a multiply or an SXTB16, 2 from
- * SXTB16 to a multiply), 17 cycles a pair of k where the straightforward order stalled for 5 more
- * (2026-12-22), and the 17th holds a PLD: without an L2 cache (Old 3DS) a layer's weights come from
- * main memory every tile. It reads (and ignores) up to 12 bytes past the weights (the second half's last load); the
- * model's block has 32 spare bytes after it. */
+ * sign-extended once for both positions, where one position at a time takes 23 instructions for 16
+ * multiply-accumulates. The ARM version runs the 8 outputs as two halves, 15 instructions (and cycles) a pair of k,
+ * none waiting for another's result (a load's 4 cycles before a multiply or an SXTB16, SXTB16's 2 before a multiply):
+ * both positions' words and both weight words come in one LDRD each, one cycle for two registers
+ * (17 with single loads until 2026-12-27). For that, x is walked with the stack pointer (nothing uses the stack
+ * meanwhile: the system keeps its own), so that a fifth register is free for the halves of the weights. The PLD is for
+ * an Old 3DS, which has no L2 cache: a layer's weights come from main memory every tile.
+ * w and x are 8-byte aligned (word aligned would do, slower). It reads, and ignores, up to 16 bytes past the weights
+ * and 8 past x: the model's block has 32 spare bytes after it, the scales follow the recognizer's input and the
+ * spotter's has 2 words to spare. */
 #if defined(__ARM_FEATURE_SIMD32) && defined(__arm__) && !defined(__thumb__) && !defined(VOCR_SIMD32_EMULATE)
 void vocr__k2x8(const void *w, const void *x, unsigned npairs, int32_t *out);
-/* r0 w, r1 x, r2 xa, r3 xb, r12 and lr the weight words and their sign-extended halves; r4-r7 position p's
- * sums for the half's 4 outputs, r8-r11 position p + 1's; [sp] out, w, x, x end, bytes of the loop's first
- * round to skip (it does 8 pairs of k a round) */
+/* r0 w, sp x, r2 r3 the positions' words, r4 r5 two weight words, r1 a weight word's other half; r6-r9 position p's sums
+ * for the half's 4 outputs, r10-r12 and lr position p + 1's; s0 the stack pointer, s1 the weights' end. On the
+ * stack: out, w, x, bytes of the loop's first round to skip (it does 8 pairs of k a round), the weights' end. */
 __asm__(".pushsection .text.vocr__k2x8,\"ax\",%progbits\n"
         ".syntax unified\n"
         ".arm\n"
-        ".macro VOCR_K2X8_PAIR last\n"
-        "    ldr     r2, [r1], #4\n"
-        "    ldr     r3, [r1], #4\n"
-        "    sxtb16  r12, lr, ror #8\n"
-        "    sxtb16  lr, lr\n"
-        "    smlad   r5, r12, r2, r5\n"
-        "    smlad   r9, r12, r3, r9\n"
-        "    ldr     r12, [r0, #4]\n"
-        "    pld     [r0, #80]\n"
-        "    smlad   r8, lr, r3, r8\n"
-        "    smlad   r4, lr, r2, r4\n"
-        "    sxtb16  lr, r12, ror #8\n"
-        "    sxtb16  r12, r12\n"
-        "    smlad   r7, lr, r2, r7\n"
-        "    smlad   r10, r12, r3, r10\n"
-        "    smlad   r11, lr, r3, r11\n"
-        ".if \\last\n"
-        "    ldr     r3, [sp, #12]\n"
+        ".fpu vfp\n"
+        ".macro K2_PAIR n\n"
+        "    sxtb16  r1, r4, ror #8\n"
+        "    sxtb16  r4, r4\n"
+        "    smlad   r7, r1, r2, r7\n"
+        "    smlad   r11, r1, r3, r11\n"
+        "    sxtb16  r1, r5, ror #8\n"
+        "    smlad   r6, r4, r2, r6\n"
+        "    smlad   r10, r4, r3, r10\n"
+        "    sxtb16  r5, r5\n"
+        "    smlad   r9, r1, r2, r9\n"
+        "    smlad   r8, r5, r2, r8\n"
+        "    smlad   r12, r5, r3, r12\n"
+        "    ldrd    r4, r5, [r0], #16\n"
+        "    smlad   lr, r1, r3, lr\n"
+        "    ldrd    r2, r3, [sp], #8\n"
+        ".if \\n == 7\n"
+        "    vmov    r1, s1\n"
+        ".else\n"
+        "    pld     [r0, #72]\n"
         ".endif\n"
-        "    ldr     lr, [r0, #16]!\n"
-        "    smlad   r6, r12, r2, r6\n"
         ".endm\n"
-        ".macro VOCR_K2X8_HALF off\n"
-        "    ldr     r0, [sp, #4]\n"
-        "    ldr     r1, [sp, #8]\n"
-        "    ldr     r2, [sp, #16]\n"
-        "    mov     r4, #0\n"
+        ".macro K2_HALF off\n"
+        "    ldmia   sp, {r1-r3, r12}\n"          /* out, w, x, bytes to skip */
+        "    vmov    s0, sp\n"
         ".if \\off\n"
-        "    add     r0, r0, #(\\off / 2)\n"
+        "    add     r0, r2, #(\\off / 2)\n"
+        ".else\n"
+        "    mov     r0, r2\n"
         ".endif\n"
-        "    mov     r5, #0\n"
-        "    ldr     lr, [r0]\n"
+        "    ldr     r1, [sp, #16]\n"            /* the weights' end for this half */
+        "    mov     sp, r3\n"
+        "    ldrd    r4, r5, [r0], #16\n"
+        ".if \\off\n"
+        "    add     r1, r1, #(\\off / 2)\n"
+        ".endif\n"
+        "    ldrd    r2, r3, [sp], #8\n"
+        "    vmov    s1, r1\n"
         "    mov     r6, #0\n"
         "    mov     r7, #0\n"
         "    mov     r8, #0\n"
         "    mov     r9, #0\n"
+        "    mov     r1, r12\n"
         "    mov     r10, #0\n"
-        "    cmp     r2, #0\n"
         "    mov     r11, #0\n"
-        "    addne   pc, pc, r2\n"
+        "    mov     r12, #0\n"
+        "    cmp     r1, #0\n"
+        "    mov     lr, #0\n"
+        "    addne   pc, pc, r1\n"
         "    nop\n"
         "1:\n"
-        ".rept 7\n"
-        "    VOCR_K2X8_PAIR 0\n"
-        ".endr\n"
-        "    VOCR_K2X8_PAIR 1\n"
-        "    cmp     r1, r3\n"
+        "    K2_PAIR 0\n    K2_PAIR 1\n    K2_PAIR 2\n    K2_PAIR 3\n    K2_PAIR 4\n    K2_PAIR 5\n    K2_PAIR 6\n    K2_PAIR 7\n"
+        "    cmp     r0, r1\n"
         "    bne     1b\n"
-        "    ldr     lr, [sp, #0]\n"
+        "    vmov    r1, s0\n"
+        "    mov     sp, r1\n"
+        "    ldr     r2, [r1]\n"
         ".if \\off\n"
-        "    add     lr, lr, #\\off\n"
+        "    add     r2, r2, #\\off\n"
         ".endif\n"
-        "    stmia   lr, {r4-r7}\n"
-        "    add     lr, lr, #32\n"
-        "    stmia   lr, {r8-r11}\n"
+        "    stmia   r2, {r6-r9}\n"
+        "    add     r2, r2, #32\n"
+        "    stmia   r2, {r10-r12, lr}\n"
         ".endm\n"
         ".align 5\n"
         ".global vocr__k2x8\n"
@@ -1808,22 +1851,23 @@ __asm__(".pushsection .text.vocr__k2x8,\"ax\",%progbits\n"
         "vocr__k2x8:\n"
         "    push    {r4-r11, lr}\n"
         "    sub     sp, sp, #20\n"
-        "    add     r12, r1, r2, lsl #3\n"
+        "    add     r12, r0, r2, lsl #4\n"
+        "    add     r12, r12, #16\n"
         "    str     r3, [sp, #0]\n"
         "    str     r0, [sp, #4]\n"
         "    str     r1, [sp, #8]\n"
-        "    str     r12, [sp, #12]\n"
         "    rsb     r2, r2, #0\n"
-        "    and     r2, r2, #7\n"             /* pairs of k to leave out of the first round */
-        "    add     r2, r2, r2, lsl #4\n"     /* 17 instructions each */
+        "    and     r2, r2, #7\n"
+        "    rsb     r2, r2, r2, lsl #4\n"       /* 15 instructions a pair */
         "    mov     r2, r2, lsl #2\n"
-        "    str     r2, [sp, #16]\n"
-        "    VOCR_K2X8_HALF 0\n"
-        "    VOCR_K2X8_HALF 16\n"
+        "    str     r2, [sp, #12]\n"
+        "    str     r12, [sp, #16]\n"
+        "    K2_HALF 0\n"
+        "    K2_HALF 16\n"
         "    add     sp, sp, #20\n"
         "    pop     {r4-r11, pc}\n"
-        ".purgem VOCR_K2X8_PAIR\n"
-        ".purgem VOCR_K2X8_HALF\n"
+        ".purgem K2_PAIR\n"
+        ".purgem K2_HALF\n"
         ".size vocr__k2x8, .-vocr__k2x8\n"
         ".popsection\n");
 #else

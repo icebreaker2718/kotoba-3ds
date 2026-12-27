@@ -38,6 +38,17 @@ static void threadRunner(unsigned n, void (*job)(void *), void *arg) {
     for (auto &x : t) x.join();
 }
 
+// A text split into words, as the lookup screen does it a word at a time.
+static std::vector<std::string> chunkText(Dictionary &d, const std::string &text) {
+    std::vector<std::string> out;
+    for (size_t i = 0; i < text.size();) {
+        const size_t end = chunkEnd(d, text, i);
+        out.push_back(text.substr(i, end - i));
+        i = end;
+    }
+    return out;
+}
+
 int main(int argc, char **argv) {
     if (argc >= 4 && !strcmp(argv[1], "--local")) {  // --local model.vocr shot.bmp: on-device OCR
         FileReader mf(argv[2]), bmp(argv[3]);

@@ -1051,3 +1051,182 @@ were milder than said.
     only that search set) and known.txt held whole in memory (`KnownWords::load` / `adopt`): only tests called them. The tests
     look their words up with `scanAt` and give known.txt through `openFile`, as the plugin does.
   - old branches the owner is deleting on GitHub (a session here may not), with their last commits: bootlog 4452e7ca25, freq b421a843d4, heap cf964ba72f, mem-fix 6a71c1f437, release-1.1.0 1ae03f6045, speed2 314686e13d, symbolize 4db9b2938b, ui-overhaul 00b22c1177, ui-speed 2783604cdd.
+
+## 2026-12-26: CLAUDE.md cut to half
+
+The owner asked what in it is needed for the work: about half; the rest was a diary, some of it out of date. What was cut from the other
+sections (file inventories, function lists, background of the constraints) is in the version before this one, in git at 9503879.
+Its two status sections, as they stood, are below; what is still open is in CLAUDE.md. Out of date in them:
+- "this build on a New 3DS (nothing of it should run there)": seen 2026-12-26 (ocr_log.txt, 9def7a8): an extended-memory game
+  (00040000001CA900) starts there with "memory left as it is", nothing of the swap version runs, reads and Make Anki cards work.
+- "On a New 3DS: the exit wait ... for the first time with this build": it has run there since 2026-12-17 ("exit:" lines).
+
+### Current state (2026-12-26)
+
+- `test` was brought up to `alpha` on 2026-12-26 (the owner's OK): Pillow optional, the PC's screen reading gone, and the dead code taken out (kanji parts, typed search,
+  known.txt in memory, speed-test hooks; `docs/dev-history.md`). Its plugin (adb7881) is on the New 3DS card since 2026-12-26,
+  not started yet; the Old 3DS card still has 9def7a8's. The laptop's `kotoba-3ds-main/tools` is in step with `alpha`.
+- The move before it, 2026-12-22 (the owner's OK): the swap version for the Old 3DS's extended-memory games
+  (`core/swap_version`), the speed pass of 2026-12-22 and the second Gemini review's fixes (`docs/dev-history.md`). The plugin's
+  code is 9def7a8's, on both cards on 2026-12-22, run in Ultra Moon on the Old 3DS XL and in several games on the New 3DS
+  (2026-12-26: reads, a saved word, Make Anki cards). CHANGELOG.md is the owner's to write, on `test`.
+- `main` = **1.2.0**. `test` = **1.3.0** (moved 2026-12-16, then alpha 31c968e as a1805b1 on 2026-12-17, the
+  owner's OK both times; then the owner's own CHANGELOG.md edits, up to 3a13336): 1.2.0 + full dictionary entries (`.ktd`), several dictionaries (Select), pitch
+  accent and frequency files (`.ktm`), stylesheet-aware conversion, the box search in the recognizer's memory, and two
+  rounds of review fixes (outside audits checked claim by claim). On the console up to 85a4ed7 (2026-12-05 to 12-12,
+  Bowser's Inside Story DX only): no errors, free before a read ~294 KB, flat; Select switches 11-113 ms.
+- Since then (these builds have run on both consoles, see Still to do for what hasn't been seen): saves tracked per match and dictionary; Saved words / Make Anki cards
+  never hold mined.tsv whole (the menu lists the newest 64 KB of words); screenshots written as `.part` then renamed;
+  a word whose screenshot is gone becomes a card without it; 8 s exit wait (also for a screenshot put off by a lid
+  close); limits on header-driven sizes in `.ktd` / `.ktm` / known.txt; long entries cut instead of refused; the
+  `ocr_log.txt` rotation; converter fallbacks (Jitendex adds 19 explanation-only words such as 々 and こじらせ女子;
+  every other Jitendex and all JMnedict entries unchanged); `mine.py setup` saves the Kotoba3DS note type's fields;
+  the *Known words in green* setting (`known_green`, on by default; off skips the known-word checks and the green,
+  saves still go to known.txt); *Text boxes only* removed (an old `fast=` in settings.txt is ignored; the box reader
+  is left only for when the spotter can't load); the Select menu's help texts and How to use cut down.
+- Speed pass (2026-12-14, nothing shown or read differently; `docs/dev-history.md`): pitch / frequency answers of
+  the next words fetched while the player reads and remembered per lookup, repeated .ktm reads skipped; the first
+  entry laid out once instead of three times; one font lookup per character measured instead of two; the kept
+  picture painted through per-channel tables, 16-bit fills a halfword at a time; the spotter's grey copy straight
+  from the screen. Then (owner's choices): no second "Reading the screen..." box when every core reads the lines;
+  a lookup that starts with a number also looks it up with the number in kanji (`scanWordAt` / `kanjiNumberAt` in
+  search.cpp: 2人 as 二人, 20歳 as 二十歳, 1,000円 as 千円; those matches first, then the plain ones; the
+  surface stays as written, so the highlight, the sentence and mined.tsv's query show 2人; the word stops follow it,
+  so 2人 is one word; the OCR's own dictionary checks and chunkText are unchanged).
+- Speed pass for the Old 3DS (2026-12-22, nothing read or shown differently; `docs/dev-history.md`): the OCR runtime's
+  loops rewritten for the ARM11's pipeline (the owner: the model files are off limits, the engine's code isn't), text
+  drawing (font metrics remembered, glyphs scaled twice as fast), painting, deinflection by last character, line checks that stop
+  once settled, "line k of n" at most twice a second. Measured on the Old 3DS XL: the same screens read 30-35% quicker, the spotter 39%.
+  Five further speed-ups that would change how the plugin works were offered and **all declined** (owner, 2026-12-22; listed
+  at the end of that day's notes): don't build them.
+- `tools/make_dicts.py` (2026-12-16, option 1 of four the owner was offered: a folder + one command / a .bat; not
+  chosen: part of mine.py, a window app / packaged .exe, a web page): on the real Jitendex + JPDB zips its
+  jitendex.ktd is byte-identical to CI's alpha-dev file (~100 s for Jitendex, JMnedict and JPDB here).
+
+### Still to do
+
+- Pillow optional in the PC tools (on `test` since 2026-12-26): a card made without Pillow with the real 3DS and Anki.
+- Old 3DS: Bowser's Inside Story DX starts and reads (Old 3DS XL, 2026-12-16: one screen 1.4-2.1 s, both 3.1-3.3 s;
+  the spotter 613 / 811 ms of it); Ocarina of Time 3D and Mario & Luigi RPG 3 DX one after the other, known words from
+  the PC, a saved word and its Anki card (2026-12-17, 20689dc). Not seen yet: reads after HOME and back into the same
+  game. No default hotkey there (no ZL / ZR; owner's choice, 2026-12-16): the README says to set one.
+- The speed pass of 2026-12-22 (02ee926) on the Old 3DS XL (10 reads with text, 2 games, `docs/dev-history.md`): reads 30-35% quicker,
+  nothing failed. Still to see: drawing after a move (29 ms over the only 29 moves; estimated 24), a longer session, Ultra Moon
+  (its copy updated itself, used from the next start). On the New 3DS (5 reads with text, 3 games): spotter 101 -> 63 ms top, 79 -> 50
+  touchscreen, nothing failed. No speed numbers in CHANGELOG.md
+  (owner, 2026-12-22: 1.3.0 is the first version for the Old 3DS).
+- To confirm on the console: System Settings on an Old 3DS with the two fixes of 2026-12-17 in `framework_fixes.cpp`
+  (Ocarina of Time 3D starts and reads there: ocr_log.txt, 20689dc).
+- To confirm, Old 3DS: no "Couldn't map exe memory block" (0xE0A01BF5) any more after switching from one game to another
+  (the owner's steps: Ocarina of Time 3D, HOME, Mario & Luigi RPG 3 DX), and HOME and back into the same game.
+- Open (seen on the Old 3DS, 2026-12-17 and 12-18): Luma's loader stops (process `loader`, 0xD86007F3) starting a game
+  because the one before was never released. Second time (crash_dump_00000004, 8cf805a): 大逆転裁判 (000400000014AD00)
+  loaded again ~50 s after a read, with no "exit:" line: the plugin was never told the game closed. Likely Luma 13.5's
+  `ExitProcessHook`, which signals the exit only when its plugin status is RUNNING (the `svcTerminateProcess` hook also
+  takes INHOME): Rosalina then keeps its handle to the game and the plugin block. Not model-specific; a New 3DS has room
+  for the next game's code, so it would fail later or not at all. The owner's steps: close it from the HOME Menu, open it again at once;
+  it happens only sometimes (reproducible). Waiting
+  ~10 s before opening it again doesn't help (2026-12-18): the closed game is never released, until a restart. Fix
+  options (owner to choose) in `docs/dev-history.md`, 2026-12-18.
+- Tester, 大逆転裁判 (000400000014AD00) stops at every start with 1.3.0 (since 2026-12-18, ErrDisp 0xD900458B: FS hash
+  check failed): not ours; the cartridge's data doesn't read correctly. The same with the plugin loader off (starts with no
+  "boot:" line) and with the update (Ver. 1.2) downloaded again. Without the update, Luma's loader stops with
+  0xD9004587 (hash check failed) reading the game's code from the cartridge, before it gets to plugins. GodMode9's
+  verify fails on the cartridge too (Content0, the game itself), with neither Luma nor the plugin running. Nothing to do
+  here; left for the tester: clean the contacts, another console, a cartridge refresh tool (`docs/dev-history.md`, 2026-12-21).
+  The panic address is the same as the loader stop above, the error code is not: a separate problem.
+- Old 3DS, extended-memory games (the 80 MB mode): **HOME stopped the HOME Menu** there (ErrDisp 0xD8C3FBF3, out of memory;
+  Dragon Quest XI for a tester, Pokémon Ultra Moon on the owner's Old 3DS XL, 2026-12-21; not with the loader off). Fixed with
+  the swap version (core/swap_version, `SetUpSwapVersion`; the owner's choice of two, 2026-12-21; not chosen: a
+  separate plugin for every Old 3DS game). Seen in Ultra Moon on the Old 3DS XL (d4c01d6, b971ef8;
+  2026-12-21 and 12-22): the self-made copy, the message, the restart, HOME and back, a normal game next, the copy's refresh
+  after an update, *Make Anki cards* refusing there; a one-game install (1cbe102: `Kotoba3DS.3gx` in the game's folder, no
+  default.3gx, its flags changed in place by `FlagSwapVersion`), also under another file name (9def7a8, `LoadedPlugin`). Still to
+  see: Dragon Quest XI (the tester), this build on a New 3DS (nothing of it should run there). On `test` since
+  2026-12-22. Closing such a game from HOME shows
+  Luma's own "A console reboot is needed to close extended memory games" (0xD86007F3) and restarts: not ours to change.
+- Old 3DS, Ocarina of Time 3D: *Known words → Get them from my PC* failed twice with "could not open a socket (socket,
+  error -115)" (2026-12-17): newlib's 115 is ENETDOWN, so likely no Wi-Fi connection in that game; it worked in Mario &
+  Luigi RPG 3 DX a minute later. Not looked into; the message should at least say it.
+- Known, won't fix (owner, 2026-12-17): on an Old 3DS, opening the web browser over a game freezes the console (restart
+  needed). Likely the 5 MiB that stays with the plugin since `SwapNotNeeded`; not checked, nor whether it froze before.
+- On a New 3DS: the exit wait for a screenshot and the limit put back run for the first time with this build.
+- New 3DS, 1.3.0 test build (ocr_log.txt, 2026-12-17): four normal-memory games start with the memory fix (0004000000060600,
+  ...108800, ...1AE200, ...0EC200), the first three read, one word saved; no new crash dump. Then 458d236 (2026-12-17): seven games
+  started and read, every one linked to Luma's loader at the first try, known words from the PC, a saved word, free
+  memory flat at ~300 KB, nothing failed; the owner says everything works well there.
+- The Gemini review's fixes: both cards had 8cf805a (2026-12-17). Old 3DS XL: 9 game starts with it (reads, screenshots, a
+  saved word, known words from the PC, the limit put back at every exit). New 3DS: run with 8c12aa5, the same but for the
+  "exit:" line: two words saved, the game closed right after the first and its screenshot whole on the card all the same,
+  and Make Anki cards with the real Anki and the queue on disk (every word has its card, `waiting_cards/` empty). To
+  see: a screenshot after a lid close; Make Anki cards with Anki closed (done with a stand-in only).
+- On the console: Y / A after L/R; saving the same word from a second dictionary; Select
+  early in a lookup; saving from DOJG (definition in mined.tsv); Saved words and Make Anki cards on this build.
+- 1.3.0 to `main`: after the owner confirms it on hardware and says to merge (README.md and UPDATING.md from `alpha`,
+  CHANGELOG.md from `test`).
+- Known, not fixed: game audio is sometimes silent for a few seconds after a lookup closes (likely the game's sound
+  engine after CTRPF's pause; the screenshot write is a smaller suspect). One screen of a both-screens read can fail
+  without a message when the other one read (rare since the grey copies are kept).
+
+## 2026-12-27: speed pass over the whole plugin
+
+The owner asked for a list first (20 proposals, a Claude Doc), then for the recommended ones (1-11) and 12, the new dictionary layout. Not
+chosen: remembering what the last read found (13), drawing only what changed on a move (14), loading at the first read on a second
+thread (15), fewer connections for Make Anki cards (16), a stored dimmed picture (17), the screenshot writer's buffer (18), a prefetch in
+the boot scan (19), asking for the lid less often (20).
+
+What changed, and what it was before:
+- **First read of a session:** `KnownWords::add` asked the file whether it had the word, a read of known.txt for each saved and marked word
+  (200 words: 187 reads, ~0.5 s; nothing in the log showed it). The words are kept in memory whatever the file has.
+- **Frames:** CTRPF's `OSD::SwapBuffers` always waits for the next refresh of both screens (read in the build's code: `GSP::WaitBufferSwapped`).
+  "Reading the screen..." doesn't wait any more (a linker wrap, `g_showWithoutWaiting`), and later boxes of a read copy only the box. One
+  frame less at a lookup's opening (an extra swap "to let CTRPF finish") and one at its close (the game's picture was drawn twice).
+- **Log and settings:** a read's lines are written when the lookup's idle work is done, the close's lines and changed settings once the
+  game runs again. The saved-word count is kept (it was a pass over mined.tsv for every save and menu step), Saved words' list is made
+  again only after a deletion.
+- **The OCR's inner loop** (`vocr__k2x8`): LDRD for the inputs and the weights, 15 cycles a pair of k, was 17. The depthwise layers go 32
+  channels at a time, so their weights stay in the L1 cache.
+- **Kanji check** (`wordCover`): the longest match only, none that ends before the kanji, and no more places once one word of two characters
+  covers it.
+- **24-bit screens** (BGR8): filled, painted and written on in words, as the other formats were.
+- **Opening a dictionary:** the fences and the tag table in one read each: 4 reads, was 23. In one malloc'd block, so a file whose index doesn't fit
+  in memory is refused with a message (it aborted the plugin).
+- **Idle work** (`splitWord`): the text is split into words one at a time, and only as far as the next press needs. The longest step between two
+  looks at the buttons: 7-13 reads, was 99 (~0.3 s, in which a quick tap was missed). The masks' cache and the answers' cache are emptied
+  together: an answer remembered without its masks cost a read for each entry (し: 147 in one step).
+- **.ktd version 4:** the keys in sorted 4 KB blocks, each key written as what it adds to the one before (`build_dict.py`, KEY BLOCK). Jitendex:
+  1,759 blocks for 594,424 keys, 22 KB of fences read (was 73), 48.1 MB (was 56.7), 71 KB less of the heap. JMnedict 56.4 MB (was 65.7). Plain
+  blocks (no shared starts) were 2,943 and 60 KB. dict.bin unchanged, byte for byte. Plugins before this one say the file is newer than the plugin.
+
+Checked, old code and files against new:
+- 800 made-up screens (half of them blurred, scaled, JPEG or low contrast) on the ARM build under qemu: 3,578 boxes, 3,557 lines, 5,343 second
+  guesses, every confidence's bits and every paragraph the same. The same screens natively in all three reading modes: the same text.
+- The owner's 585 screenshots (615 screens), the same two ways: nothing changed (1,940 boxes, 1,546 lines, 2,594 second guesses). Dictionary
+  reads per screen there 2.0 -> 0.7 on average, at most 43 -> 17. The Old 3DS XL card's 45 more: nothing changed either.
+- 319 lookups moved through word by word (4,515 moves): everything shown and every pixel the same; 2,233 more with random presses in the middle of
+  the idle work: the same selections and entries.
+- Every key of dict.bin (594,424), 2.7 million starts of keys and 1.1 million near misses in the new file (in `test_display` now); every entry, tag and
+  key of Jitendex and JMnedict, version 3 against 4; 30,000 damaged files opened under ASan.
+- Drawing: the same pixels in all five screen formats.
+
+Estimated (an ARM11 simulator written for this, ~4% under the Old 3DS XL's log for the spotter; card reads counted): a top-screen read on an
+Old 3DS 1,329 -> 1,246 ms of CPU; dictionary reads during a read 11.2 -> 4.0 on average (90th percentile 37 -> 14); a lookup's idle work 420 ->
+304 reads, its opening 9.6 -> 7.4 (4 of them the frequency files'). The console's:
+
+New 3DS, 3d5f156, the same day (ocr_log.txt: 25 reads in 4 sessions, 3 games, no error, clean exits), against the 11 reads since the 22 December
+pass (before that the spotter took 102 ms: don't compare with those):
+- spotter 62.8 -> 60.9 ms top, 49.3 -> 47.9 touchscreen (~3%, less than the single core's estimate). The same 17-line screen, whole read:
+  520, 521, 460 -> 474, 444, 474 ms.
+- a read's time outside the reader (the box's frame): ~11 -> 2-4 ms.
+- "opened in", later reads of a session: median 88 -> 50 ms; first reads 98-129 (one 1,568) -> 72-85. Part of it is only moved: the log's write
+  counted in it before, and comes after the idle work now.
+- Select between dictionaries 101-113 -> 27-41 ms. Heap free after a read 257-262 -> 324 KB.
+- Not in the log: the saved / marked words' part of a session's first read. Not tried yet: saving a word, a changed setting.
+
+Old 3DS XL, 3d5f156, the same day (20 reads, 4 sessions, no error), against the 13 reads since the 22 December pass, the same screens:
+- the lines' reading 7-12% faster (17 lines 4,039 -> 3,511-3,653 ms; 2 lines 743 -> 657, 789 -> 725). **The spotter is no faster** (491 ms top before
+  and after, touchscreen 373 -> 372), where the simulator said 4%: its figures for the spotter's gains aren't to be trusted.
+- whole reads: 4,540 -> 4,013, 1,175 -> 1,101, 838 -> 791, 710 -> 680 ms; outside the reader 4-20 -> 2-7 ms.
+- "opened in": first reads 176-239 -> 118-135 ms, later ones' median 134 -> 76 (part of it the log's write, moved). Heap free 466 -> 533 KB.
+- Ultra Moon: its copy updated itself at the first start and ran from the second; HOME and back into the game works. 4 screens without
+  Japanese text (two blank, two English) gave "no text found", in the old code too.

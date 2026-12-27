@@ -1,4 +1,5 @@
-// framework_fixes.cpp - two faults in how CTRPF starts, put right from our side (it is pinned and not ours).
+// framework_fixes.cpp - two faults in how CTRPF starts, put right from our side (it is pinned and not ours), and a
+// choice it doesn't give.
 //
 // 1. Core 1 belongs to the game. Before the game's first instruction, CTRPF's Scheduler::Initialize() starts idle
 //    workers for its tasks: two on core 0, one on core 1 and, on a New 3DS, one on core 2. The one on core 1 is a
@@ -16,8 +17,11 @@
 //    once, ignores the failure and reads address 0 when it first looks for an event, ~5 s into the game (data abort
 //    in PLGLDR__FetchEvent: System Settings and Ocarina of Time 3D on an Old 3DS XL).
 //
+// 3. OSD::SwapBuffers() tells the system to show what was drawn, then waits until it has, at the screens' next refresh.
+//    With g_showWithoutWaiting set (main.cpp, "Reading the screen..."), it doesn't wait.
+//
 // The linker sends the calls here (--wrap in the Makefile); CI fails if CTRPF no longer has one of the functions.
-// Both causes were first found by the 3DS Link project (github.com/gionko/3DS-Link).
+// The causes of 1 and 2 were first found by the 3DS Link project (github.com/gionko/3DS-Link).
 #include <3ds.h>
 
 static bool g_frameworkStarting = false;  // set and read on CTRPF's own thread, before the game and the plugin run
@@ -64,6 +68,15 @@ Result __wrap_plgLdrInit(void) {
 s32 __real_PLGLDR__FetchEvent(void);
 s32 __wrap_PLGLDR__FetchEvent(void) {
     return g_linked ? __real_PLGLDR__FetchEvent() : 0;  // 0: no event
+}
+
+// CTRPluginFrameworkImpl::Services::GSP::WaitBufferSwapped(int). Only the plugin's own thread sets it, around its call of
+// OSD::SwapBuffers(), with the game paused.
+bool g_showWithoutWaiting = false;
+
+u32 __real__ZN22CTRPluginFrameworkImpl8Services3GSP17WaitBufferSwappedEi(int screens);
+u32 __wrap__ZN22CTRPluginFrameworkImpl8Services3GSP17WaitBufferSwappedEi(int screens) {
+    return g_showWithoutWaiting ? 0 : __real__ZN22CTRPluginFrameworkImpl8Services3GSP17WaitBufferSwappedEi(screens);
 }
 
 }  // extern "C"

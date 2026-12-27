@@ -40,7 +40,10 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
   must be capped before it is allocated.
 - CTRPF's own tasks have **4 KB stacks**: big buffers only on threads the plugin makes (the screenshot writer has 32 KB).
 - 3DS file system: **renaming onto an existing file fails** (remove first); SD writes are slow (a session's first file can take
-  1-4 s).
+  1-4 s). Even a small read costs 2.5-4 ms: read in big pieces, and count reads, not bytes. What nobody has to wait for
+  (log lines, changed settings) is written after the game goes on (`ResumeGame`).
+- **Showing a frame** waits for the screens' next refresh (`Present`, up to 17 ms). `Present(false)` doesn't: nothing may be drawn for
+  that long after it.
 - **The plugin is only built by CI** (no devkitPro here): main.cpp can't be compiled locally; everything in core/ is
   built and tested natively. CTRPF is pinned (`CTRPF_COMMIT` in install-ctrpf.sh): a build whose size jumps without a code
   change means a different toolchain.
@@ -126,7 +129,8 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
   (the converter), `ocr_server.py` (the PC side of Make Anki cards and "Get them from my PC"; it says "OK" to a word only once that word
   is on disk in `waiting_cards/`, since the 3DS may then forget it), `mine.py` (the same over ftpd / SD), `enrich.py`, `picture.py`
   (screenshots without Pillow, which is optional).
-- Formats: `.ktd` = dict.bin v2's layout + a tag table and title; each entry is a machine line (forms, POS mask, rank) + display runs.
+- Formats (`tools/build_dict.py`'s header): `.ktd` version 4 = the keys in sorted 4 KB blocks (finding a word is one read), the entries (each a
+  machine line: forms, POS mask, rank; + display runs), a tag table and title. Version 3 files (dict.bin v2's layout for the keys) still open.
   `.ktm` = sorted "expression TAB reading" → value records in 4 KB blocks, readings in hiragana. The plugin opens the first `.ktd` in
   `dicts/` by name (else dict.bin); Select opens the next for that lookup only.
 
@@ -150,10 +154,11 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 - **Backtest:** every screenshot in both cards' `shots/` (QOI decoded with `mine.py`'s `open_screenshot`; ~670 screens), old vs new CLI,
   diff the `PARAGRAPH` / `FAILED` lines. The quickest way to get them here is one zip the owner makes of `shots/` on the card.
 
-## Current state (2026-12-26)
+## Current state (2026-12-27)
 
-- `main` = **1.2.0**. `test` = **1.3.0**'s test build, up to date with `alpha` (ba2d165).
-- New 3DS card: adb7881 (the same plugin code as `test`), not started yet. Old 3DS XL card: 9def7a8, the last build run on both consoles.
+- `main` = **1.2.0**. `test` = **1.3.0**'s test build, up to date with `alpha` (the plugin's code is 3d5f156's: the speed pass of 2026-12-27 and
+  `.ktd` version 4; run on both consoles, nothing read differently on the owner's 630 screenshots).
+- Both cards: 3d5f156 with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
 - 1.3.0 to `main`: after the owner confirms it on hardware and says to merge.
 
 ## Open
@@ -163,7 +168,7 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 - "Get them from my PC" in a game without a Wi-Fi connection says "could not open a socket (error -115)": it should say so plainly.
 - Game audio is sometimes silent for a few seconds after a lookup closes (likely the game's sound engine after CTRPF's pause).
 - One screen of a both-screens read can fail without a message when the other one read (rare).
-- To see on the console: adb7881 at all (a read, a known word in green); a card made without Pillow, with the real 3DS; Make Anki cards with
+- To see on the console: with 3d5f156, saving a word and settings kept after the game is closed; a card made without Pillow, with the real 3DS; Make Anki cards with
   Anki closed; a screenshot after a lid close; Y / A after L/R; saving the same word from a second dictionary; Select early in a
   lookup; saving from DOJG. Old 3DS only: HOME and back into the same game, and from one game to another (no 0xE0A01BF5); System
   Settings; Dragon Quest XI (a tester).

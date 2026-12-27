@@ -518,6 +518,27 @@ int main(int argc, char **argv) {
         w.setText({"Press the\nbutton"});
         check(w.blocks()[0] == "Press the button", "English words broken across lines keep their space");
     }
+    {   // the text is split into words a step at a time while the player reads: a press at any moment goes to the same words
+        const std::vector<std::string> text = {"月に１万円づつ銀行に\n払い込んだ。2人は20歳です。", "この先に宝箱があるらしいぞ。３つある！"};
+        auto walk = [&](int stepsBetween) {
+            LookupView v(dict, tr);
+            v.setText(text);
+            std::string way;
+            for (int dir : {1, -1})
+                do {
+                    for (int k = 0; k < stepsBetween && v.prefetch(); k++) {}
+                    way += v.selectedText() + "|";
+                } while (v.moveWord(dir));
+            int guard = 0;
+            while (v.prefetch() && guard++ < 1000) {}
+            check(guard < 1000 && !v.prefetch(), "the idle work ends");
+            return way;
+        };
+        const std::string all = walk(1000);
+        bool same = all.size() > 100;
+        for (int steps : {0, 1, 2, 3, 7}) same = same && walk(steps) == all;
+        check(same, "word by word, the same words however far the text was split: " + all.substr(0, 90));
+    }
     {   // known words: green wherever they are
         KnownWords kw;
         MemReader list("# words with cards\n天気\n天気\r\n  \n食べる\n");
@@ -588,6 +609,26 @@ int main(int argc, char **argv) {
             while (v2.prefetch() && guard++ < 1000) {}
             check(v2.cellKnown(cellOf(v2, "天")) && v2.cellKnown(cellOf(v2, "食")) && !v2.cellKnown(cellOf(v2, "今")),
                   "known words searched on the card are green");
+            // the saved and marked words added at a session's first read: no read of the file for any of them
+            struct Counting : Reader {
+                MemReader r;
+                unsigned reads = 0;
+                explicit Counting(const std::string &t) : r(t) {}
+                bool read(uint32_t off, void *dst, uint32_t len) override { reads++; return r.read(off, dst, len); }
+                uint32_t size() override { return r.size(); }
+            } counted(text);
+            KnownWords ks;
+            check(ks.openFile(&counted, 8), "known.txt opened");
+            const unsigned opened = counted.reads;
+            ks.add(std::vector<std::string>{"猫", "天気", "", "あいつ", "犬", "猫"});
+            ks.add("鳥");
+            ks.add("天気");
+            check(counted.reads == opened, "saved words added without a read of known.txt");
+            check(ks.has("猫") && ks.has("犬") && ks.has("鳥") && ks.has("天気") && ks.has("あいつ") && !ks.has("今日"),
+                  "saved words are known, and the list's");
+            for (const char *w : {"猫", "鳥", "天気", "あいつ"}) ks.remove(w);
+            check(!ks.has("猫") && !ks.has("鳥") && ks.has("犬") && ks.has("天気") && ks.has("あいつ"),
+                  "a word taken back stays known when known.txt has it");
         }
         {   // an unsorted list (or many card words appended): blocks stay small, every word still found
             std::string text;

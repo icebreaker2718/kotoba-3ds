@@ -143,6 +143,8 @@ public:
 
 
 private:
+    struct Block;
+    const Block *block(uint32_t base);  // the file's 4 KB at base, from the block cache (nullptr: couldn't be read)
     bool readAt(uint32_t off, void *dst, uint32_t len);
     uint32_t u32At(uint32_t off);
     std::string cstrAt(uint32_t off);
@@ -175,10 +177,14 @@ private:
 public:
     ~Dictionary();
 private:
-    // version 2: every fenceStep_-th key in memory (fencePool_ from fenceAt_[i] to fenceAt_[i + 1])
+    // The fences: versions 2 and 3 every fenceStep_-th key, version 4 a bound for each key block (see build_dict.py).
+    // In one block of memory, taken once and kept: where each starts in the text (fenceCount_ + 1 numbers), the text.
     uint32_t version_ = 1, keyRec_ = 8, fenceStep_ = 0;
-    std::string fencePool_;
-    std::vector<uint32_t> fenceAt_;
+    uint32_t *fenceAt_ = nullptr;
+    uint32_t fenceCount_ = 0, fenceCap_ = 0;  // fenceCap_: bytes
+    bool readFences(uint32_t count, uint32_t off, uint32_t end, std::string &error);
+    uint32_t firstFence(const std::string &key) const;  // the first fence >= key
+    bool scanKeyBlocks(const std::string &key, std::vector<uint32_t> *ids);  // version 4
     void exactUncached(const std::string &key, std::vector<uint32_t> &ids);
     std::string memoPool_;            // the remembered keys, back to back
     std::vector<uint32_t> memoOff_;   // per tree node (heap order): offset into memoPool_ + 1, 0 = not read

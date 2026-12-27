@@ -57,6 +57,51 @@ Dictionary::~Dictionary() {
     free(exactArena_.base);
     free(prefixArena_.base);
     free(maskArena_.base);
+    free(fenceAt_);
+}
+
+// The fences ({u16 length, key bytes} each, from off to end) into memory: the section in one read from the SD card (a
+// block at a time it was ~21), then the lengths taken out where it lies.
+bool Dictionary::readFences(uint32_t count, uint32_t off, uint32_t end, std::string &error) {
+    fenceCount_ = 0;
+    // limits far above any real dictionary's (Jitendex: 1,759 fences, 18 KB; in version 3 4,644 and 64 KB): a damaged
+    // header must not ask for more memory than the plugin has
+    if (!count || count > kMaxFences || end <= off || end > size_ || end - off < count * 2ull ||
+        end - off > kMaxFenceText + count * 2) {
+        error = "dict.bin is damaged (copy it again)";
+        return false;
+    }
+    const uint32_t bytes = end - off, need = (count + 1) * 4 + bytes;
+    if (fenceCap_ < need) {
+        free(fenceAt_);
+        fenceCap_ = need + need / 8;  // with room for a somewhat bigger dictionary file opened later
+        fenceAt_ = (uint32_t *)malloc(fenceCap_);
+        if (!fenceAt_) fenceAt_ = (uint32_t *)malloc(fenceCap_ = need);
+        if (!fenceAt_) {
+            fenceCap_ = 0;
+            error = "not enough memory for its index";
+            return false;
+        }
+    }
+    char *text = (char *)(fenceAt_ + count + 1);
+    bool ok = reader_->read(off, text, bytes);
+    uint32_t p = 0, at = 0;
+    for (uint32_t i = 0; i < count && ok; i++) {
+        const uint32_t len = p + 2 <= bytes ? le16((const uint8_t *)text + p) : bytes;
+        ok = p + 2 + len <= bytes;
+        if (!ok) break;
+        fenceAt_[i] = at;
+        memmove(text + at, text + p + 2, len);
+        at += len;
+        p += 2 + len;
+    }
+    if (!ok) {
+        error = "dict.bin is damaged (copy it again)";
+        return false;
+    }
+    fenceAt_[count] = at;
+    fenceCount_ = count;
+    return true;
 }
 
 bool Dictionary::open(Reader *r, std::string &error) {
@@ -66,9 +111,7 @@ bool Dictionary::open(Reader *r, std::string &error) {
     memoPool_.clear();
     memoOff_.clear();
     memoLen_.clear();
-    // emptied, their memory kept: opening another dictionary file (Select on the lookup screen) reuses it
-    fencePool_.clear();
-    fenceAt_.clear();
+    fenceCount_ = 0;  // its memory is kept: opening another dictionary file (Select on the lookup screen) reuses it
     if (!exactArena_.base) {  // the caches' blocks, once, while the heap is still in one piece
         exactArena_.base = (char *)malloc(kExactArenaBytes);
         exactArena_.cap = exactArena_.base ? kExactArenaBytes : 0;
@@ -83,8 +126,8 @@ bool Dictionary::open(Reader *r, std::string &error) {
     if (size_ < 64 || !r->read(0, h, 64)) { error = "dict.bin is missing or too small"; reader_ = nullptr; return false; }
     if (memcmp(h, "KTB1", 4) != 0) { error = "dict.bin has the wrong format (rebuild it)"; reader_ = nullptr; return false; }
     version_ = le32(h + 4);
-    if (version_ < 1 || version_ > 3) {
-        error = version_ > 3 ? "this dictionary file is newer than the plugin (update Kotoba3DS)"
+    if (version_ < 1 || version_ > 4) {
+        error = version_ > 4 ? "this dictionary file is newer than the plugin (update Kotoba3DS)"
                              : "dict.bin version mismatch (rebuild it)";
         reader_ = nullptr;
         return false;
@@ -95,50 +138,26 @@ bool Dictionary::open(Reader *r, std::string &error) {
     keyCount_ = le32(h + 16);
     keyIdxOff_ = le32(h + 20);
     dropExact();
-    if ((uint64_t)keyIdxOff_ + (uint64_t)keyCount_ * keyRec_ > size_ ||
-        (uint64_t)entryIdxOff_ + ((uint64_t)entryCount_ + 1) * 8 > size_) {
+    const uint32_t fences = version_ >= 2 ? le32(h + 44) : 0;
+    const uint64_t keyBytes = version_ >= 4 ? (uint64_t)fences * kBlock : (uint64_t)keyCount_ * keyRec_;
+    if (keyIdxOff_ + keyBytes > size_ || (uint64_t)entryIdxOff_ + ((uint64_t)entryCount_ + 1) * 8 > size_) {
         error = "dict.bin is truncated (copy it again)";
         reader_ = nullptr;
         return false;
     }
-    if (version_ >= 2) {  // the fences, into memory in one read (~70 KB)
+    const uint32_t tagOff = version_ >= 3 ? le32(h + 52) : 0, tagCount = version_ >= 3 ? le32(h + 56) : 0,
+                   titleOff = version_ >= 3 ? le32(h + 60) : 0;
+    // where the tag table's rows start (at tagOff, where they are)
+    const uint32_t firstTag = tagCount && (uint64_t)tagOff + 4 <= size_ ? u32At(tagOff) : tagOff;
+    if (version_ >= 2) {
+        // versions 2 and 3: a fence every fenceStep_ keys; version 4: one for each block of keys. The section after them
+        // is the tag table (version 2: none, the file ends)
         fenceStep_ = le32(h + 40);
-        const uint32_t count = le32(h + 44), off = le32(h + 48);
-        const uint32_t bytes = off > keyIdxOff_ && off < size_ ? size_ - off : 0;  // the last section
-        // limits far above any real dictionary's (Jitendex: 4,644 fences, 64 KB): a damaged header must not ask for
-        // more memory than the plugin has (a failed allocation aborts it)
-        bool ok = fenceStep_ > 0 && count > 0 && count <= kMaxFences &&
-                  count == ((uint64_t)keyCount_ + fenceStep_ - 1) / fenceStep_ && bytes >= count * 2ull;
-        // read through the block cache, straight into the pool (no copy of the section in memory); first a pass for
-        // the sizes, so the pool is taken once, with room for a somewhat bigger dictionary file opened later
-        uint32_t text = 0;
-        for (uint32_t i = 0, p = off; i < count && ok; i++) {
-            uint8_t l[2];
-            ok = p + 2 <= size_ && readAt(p, l, 2);
-            const uint32_t len = le16(l);
-            ok = ok && p + 2 + len <= size_;
-            text += len;
-            p += 2 + len;
-        }
-        ok = ok && text <= kMaxFenceText;
-        if (ok) {
-            if (fenceAt_.capacity() < count + 1) fenceAt_.reserve(count + 1 + count / 4);
-            if (fencePool_.capacity() < text) fencePool_.reserve(text + text / 4);
-            fencePool_.resize(text);
-            uint32_t p = off, at = 0;
-            for (uint32_t i = 0; i < count && ok; i++) {
-                uint8_t l[2];
-                ok = readAt(p, l, 2);
-                const uint32_t len = le16(l);
-                fenceAt_.push_back(at);
-                ok = ok && (len == 0 || readAt(p + 2, &fencePool_[at], len));
-                at += len;
-                p += 2 + len;
-            }
-            fenceAt_.push_back(at);
-        }
+        bool ok = version_ >= 4 ? fenceStep_ == kBlock && keyIdxOff_ % kBlock == 0
+                                : fenceStep_ > 0 && fences == ((uint64_t)keyCount_ + fenceStep_ - 1) / fenceStep_;
+        if (!ok) error = "dict.bin is damaged (copy it again)";
+        ok = ok && readFences(fences, le32(h + 48), version_ >= 3 ? firstTag : size_, error);
         if (!ok) {
-            error = "dict.bin is damaged (copy it again)";
             reader_ = nullptr;
             return false;
         }
@@ -149,14 +168,13 @@ bool Dictionary::open(Reader *r, std::string &error) {
     tags_.clear();
     title_.clear();
     if (version_ >= 3) {  // the tag table, whole (its rows run from the first row's offset to the offset table)
-        const uint32_t tagOff = le32(h + 52), tagCount = le32(h + 56), titleOff = le32(h + 60);
-        bool ok = tagCount <= kMaxTags && (uint64_t)tagOff + tagCount * 4ull <= titleOff && titleOff < size_;
-        const uint32_t first = ok && tagCount ? u32At(tagOff) : tagOff;
-        ok = ok && first <= tagOff && tagOff - first <= kMaxTagText;
+        const uint32_t first = firstTag;
+        bool ok = tagCount <= kMaxTags && (uint64_t)tagOff + tagCount * 4ull <= titleOff && titleOff < size_ &&
+                  first <= tagOff && tagOff - first <= kMaxTagText;
         if (ok) {
             if (tagPool_.capacity() < tagOff - first + 1) tagPool_.reserve(std::max<uint32_t>(16 * 1024, tagOff - first + 1));
             tagPool_.resize(tagOff - first + 1);
-            ok = tagPool_.size() == 1 || readAt(first, &tagPool_[0], tagOff - first);
+            ok = tagPool_.size() == 1 || r->read(first, &tagPool_[0], tagOff - first);  // in one read
             tagPool_.back() = '\0';
         }
         if (ok) {
@@ -191,27 +209,32 @@ bool Dictionary::open(Reader *r, std::string &error) {
     return true;
 }
 
+const Dictionary::Block *Dictionary::block(uint32_t base) {
+    Block *hit = nullptr, *victim = &cache_[0];
+    for (Block &b : cache_) {
+        if (b.base == base) { hit = &b; break; }
+        if (b.stamp < victim->stamp) victim = &b;
+    }
+    if (!hit) {
+        const uint32_t n = std::min<uint32_t>(kBlock, size_ > base ? size_ - base : 0);
+        victim->base = 0xFFFFFFFF;  // (a failed read may have written over what it held)
+        if (n == 0 || !reader_->read(base, victim->data, n)) return nullptr;
+        victim->base = base;
+        victim->len = n;
+        hit = victim;
+    }
+    hit->stamp = ++clock_;
+    return hit;
+}
+
 bool Dictionary::readAt(uint32_t off, void *dst, uint32_t len) {
     uint8_t *out = (uint8_t *)dst;
     while (len > 0) {
-        uint32_t base = off - (off % kBlock);
-        Block *hit = nullptr, *victim = &cache_[0];
-        for (Block &b : cache_) {
-            if (b.base == base) { hit = &b; break; }
-            if (b.stamp < victim->stamp) victim = &b;
-        }
-        if (!hit) {
-            uint32_t n = std::min<uint32_t>(kBlock, size_ > base ? size_ - base : 0);
-            if (n == 0 || !reader_->read(base, victim->data, n)) return false;
-            victim->base = base;
-            victim->len = n;
-            hit = victim;
-        }
-        hit->stamp = ++clock_;
-        uint32_t inBlock = off - base;
-        if (inBlock >= hit->len) return false;
-        uint32_t take = std::min(len, hit->len - inBlock);
-        memcpy(out, hit->data + inBlock, take);
+        const uint32_t base = off - (off % kBlock), inBlock = off - base;
+        const Block *b = block(base);
+        if (!b || inBlock >= b->len) return false;
+        const uint32_t take = std::min(len, b->len - inBlock);
+        memcpy(out, b->data + inBlock, take);
         out += take;
         off += take;
         len -= take;
@@ -283,19 +306,65 @@ int Dictionary::cmpProbe(uint32_t node, uint32_t index, const std::string &key) 
     return cmpBytes(keyAt(index, nullptr), key);
 }
 
-uint32_t Dictionary::lowerBound(const std::string &key) {
-    if (!fenceAt_.empty()) {  // version 2: between which fences (in memory), then the keys there
-        const uint32_t count = (uint32_t)fenceAt_.size() - 1;
-        uint32_t lo = 0, hi = count;
-        while (lo < hi) {  // the first fence >= key
-            const uint32_t mid = lo + (hi - lo) / 2;
-            const char *p = fencePool_.data() + fenceAt_[mid];
-            const size_t len = fenceAt_[mid + 1] - fenceAt_[mid], n = std::min(len, key.size());
-            int c = memcmp(p, key.data(), n);
-            if (!c) c = len < key.size() ? -1 : (len > key.size() ? 1 : 0);
-            if (c < 0) lo = mid + 1;
-            else hi = mid;
+uint32_t Dictionary::firstFence(const std::string &key) const {
+    const char *text = (const char *)(fenceAt_ + fenceCount_ + 1);
+    uint32_t lo = 0, hi = fenceCount_;
+    while (lo < hi) {
+        const uint32_t mid = lo + (hi - lo) / 2;
+        const size_t len = fenceAt_[mid + 1] - fenceAt_[mid], n = std::min(len, key.size());
+        int c = memcmp(text + fenceAt_[mid], key.data(), n);
+        if (!c) c = len < key.size() ? -1 : (len > key.size() ? 1 : 0);
+        if (c < 0) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+// Version 4: the key blocks from the one `key` is in, or would be. With ids: every entry of that very key. Without:
+// whether some key starts with `key` (the first key >= it does, then). One read from the SD card, two when the keys go on
+// into the next block.
+// A key is written as how many of its first bytes are the key's before it, and the rest. The keys are in order, so
+// each is placed against `key` by `same`, how many first bytes the key before it (which comes before `key`) shares with `key`:
+// more of them taken over means it differs from `key` in the same place, so it comes before it too; fewer means it
+// is past `key`; as many, its own bytes decide. Nothing is put together or copied.
+bool Dictionary::scanKeyBlocks(const std::string &key, std::vector<uint32_t> *ids) {
+    const uint32_t at = firstFence(key);
+    bool found = false;
+    for (uint32_t b = at ? at - 1 : 0; b < fenceCount_; b++) {
+        const Block *bl = block(keyIdxOff_ + b * kBlock);
+        if (!bl) return found;  // SD card error: no made-up answer
+        const uint8_t *p = bl->data, *end = p + bl->len;
+        size_t same = 0;
+        while (end - p >= 2 && (p[0] || p[1])) {
+            const size_t shared = p[0], rest = p[1];
+            const uint8_t *own = p + 2;
+            if ((size_t)(end - own) < rest + 5) return found;  // damaged
+            p = own + rest + 5;
+            if (shared > same) continue;
+            if (shared < same) return found;
+            const size_t left = key.size() - same;
+            size_t k = 0;
+            while (k < rest && k < left && own[k] == (uint8_t)key[same + k]) k++;
+            if (k == left) {  // it starts with `key`
+                if (!ids) return true;
+                if (rest > left) return found;  // and is longer
+                const uint32_t id = le32(own + rest);
+                if (maskMemo_.size() >= kMaskMemoMax) dropMask();
+                maskMemo_[id] = own[rest + 4];  // the entry's part-of-speech mask comes with its key
+                if (std::find(ids->begin(), ids->end(), id) == ids->end()) ids->push_back(id);
+                found = true;
+            } else if (k < rest && own[k] > (uint8_t)key[same + k]) {
+                return found;
+            }
+            same += k;
         }
+    }
+    return found;
+}
+
+uint32_t Dictionary::lowerBound(const std::string &key) {
+    if (fenceCount_) {  // versions 2 and 3: between which fences (in memory), then the keys there
+        const uint32_t lo = firstFence(key);
         if (lo == 0) return 0;  // key <= the first key
         // fence lo - 1 < key <= fence lo (or the end): the answer is in ((lo - 1) step, lo step]
         uint32_t a = (lo - 1) * fenceStep_ + 1, b = std::min(lo * fenceStep_, keyCount_);
@@ -340,6 +409,16 @@ void Dictionary::exact(const std::string &key, std::vector<uint32_t> &ids) {
 }
 
 void Dictionary::exactUncached(const std::string &key, std::vector<uint32_t> &ids) {
+    // The masks come with the keys. Remembered answers without their entries' masks would cost a read for each entry
+    // (し has over 100), so the two are emptied together, before a key's entries rather than among them
+    if (maskMemo_.size() >= kMaskMemoMax * 3 / 4) {
+        dropMask();
+        dropExact();
+    }
+    if (version_ >= 4) {
+        scanKeyBlocks(key, &ids);
+        return;
+    }
     for (uint32_t i = lowerBound(key); i < keyCount_; i++) {
         uint32_t eid;
         if (keyAt(i, &eid) != key) break;
@@ -352,8 +431,13 @@ bool Dictionary::hasPrefix(const std::string &pre) {
     if (pre.empty()) return true;
     auto memo = prefixMemo_.find(std::string_view(pre));
     if (memo != prefixMemo_.end()) return memo->second;
-    uint32_t i = lowerBound(pre);
-    bool yes = i < keyCount_ && keyAt(i, nullptr).compare(0, pre.size(), pre) == 0;
+    bool yes;
+    if (version_ >= 4) {
+        yes = scanKeyBlocks(pre, nullptr);
+    } else {
+        const uint32_t i = lowerBound(pre);
+        yes = i < keyCount_ && keyAt(i, nullptr).compare(0, pre.size(), pre) == 0;
+    }
     if (prefixMemo_.size() >= kPrefixMemoMax) dropPrefix();
     prefixMemo_.emplace(memoKey(prefixArena_, pre), yes);
     return yes;

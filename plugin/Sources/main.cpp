@@ -146,7 +146,20 @@ static bool WriteWholeFile(const std::string &path, const std::string &data) {
     return ReplaceFile(tmp, path);
 }
 
-// Calls fn(line) for each non-empty line of a file ('\r' at the end trimmed), read 4 KB at a time: never the whole
+// Room to read a file through in pieces: 16 KB (each read from the SD card costs milliseconds, however small), less
+// when memory is short.
+struct FileBuffer {
+    u32 size = 16 * 1024;
+    char *p = nullptr;
+    FileBuffer() {
+        while (!(p = (char *)malloc(size)) && size > 1024) size /= 2;
+    }
+    ~FileBuffer() { free(p); }
+    FileBuffer(const FileBuffer &) = delete;
+    FileBuffer &operator=(const FileBuffer &) = delete;
+};
+
+// Calls fn(line) for each non-empty line of a file ('\r' at the end trimmed), read in pieces: never the whole
 // file in memory. fn returns false to stop. False when the file couldn't be opened or read, or has a line too long to
 // be one of ours (a saved word's is a few KB at most; a damaged file may have no line ends at all): it stops there.
 template <typename F>
@@ -155,17 +168,17 @@ static bool ForEachLine(const char *path, F fn) {
     File f;
     if (File::Open(f, path, File::READ) != File::SUCCESS) return false;
     const u64 size = f.GetSize();
-    std::vector<char> buf(4096);
+    FileBuffer buf;
     std::string line;
-    bool ok = true, more = true;
+    bool ok = buf.p != nullptr, more = ok;
     for (u64 off = 0; off < size && more;) {
-        const u32 n = (u32)std::min<u64>(buf.size(), size - off);
-        if (f.Read(buf.data(), n) != File::SUCCESS) { ok = false; break; }
+        const u32 n = (u32)std::min<u64>(buf.size, size - off);
+        if (f.Read(buf.p, n) != File::SUCCESS) { ok = false; break; }
         off += n;
         for (u32 i = 0; i < n && more; i++) {
-            if (buf[i] != '\n') {
+            if (buf.p[i] != '\n') {
                 if (line.size() >= kMaxLine) { ok = more = false; break; }
-                line += buf[i];
+                line += buf.p[i];
                 continue;
             }
             while (!line.empty() && line.back() == '\r') line.pop_back();
@@ -179,7 +192,12 @@ static bool ForEachLine(const char *path, F fn) {
     return ok;
 }
 
+// A setting changed in the Select menu is written once, when the menu has closed and the game goes on (ResumeGame): a
+// write takes several steps on the SD card, and each change waited for it.
+static bool g_settingsChanged = false;
+
 static void SaveSettings() {
+    g_settingsChanged = false;
     WriteWholeFile(kSettingsPath, Utils::Format("key_top=%lu\nkey_bottom=%lu\nkey_both=%lu\ntext_on_top=%d\nhide=%d\n"
                                                 "kanji_form=%d\nknown_green=%d\nserver=",
                                                 (unsigned long)g_combo[0], (unsigned long)g_combo[1],
@@ -450,10 +468,10 @@ static std::string TitleIdHex() {
     return tid;
 }
 
-// While a read runs (button to lookup), log lines wait here and are written in one go once the lookup is on
-// screen: each line written at once was its own open/write/close of the SD card, in the time you wait for the
-// lookup. A static buffer: nothing allocated among the read's buffers.
-static char g_logHeld[2048];
+// While the player waits (button to lookup, the idle work after it, the lookup's close), log lines wait here and are
+// written in one go when nothing is waited for: each line written at once was its own open/write/close of the SD card.
+// A static buffer: nothing allocated among the read's buffers.
+static char g_logHeld[3072];
 static size_t g_logHeldLen = 0;
 static bool g_logHold = false;
 
@@ -563,14 +581,20 @@ static const Screen &ScreenOf(int i) { return i == 0 ? OSD::GetTopScreen() : OSD
 static u32 ScreenW(int i) { return i == 0 ? 400 : 320; }
 static u8 *Column(const Screen &s, u32 x) { return s.GetFramebuffer(x, 239); }  // its pixel at y = 239
 
+extern "C" bool g_showWithoutWaiting;  // framework_fixes.cpp
+
 // Shows what was drawn, and copies it into the other buffers (CTRPF alternates between two per
 // screen; the right eye's too when the game's 3D is on), so one drawing serves them all.
-static void Present() {
+// wait: return only once the screens show it, at their next refresh (up to 17 ms). Until then the buffer to draw on
+// next is still the one on screen: without waiting, nothing may be drawn for that long.
+static void Present(bool wait = true) {
     const Screen &t = OSD::GetTopScreen(), &b = OSD::GetBottomScreen();
     u8 *top = (u8 *)t.LeftFramebuffer, *bottom = (u8 *)b.LeftFramebuffer;
     const u32 topBytes = 400 * t.Stride, bottomBytes = 320 * b.Stride;
     if (t.Is3DEnabled && t.RightFramebuffer && (u8 *)t.RightFramebuffer != top) kt::copyWords((u8 *)t.RightFramebuffer, top, topBytes);
+    g_showWithoutWaiting = !wait;
     OSD::SwapBuffers();
+    g_showWithoutWaiting = false;
     const Screen &t2 = OSD::GetTopScreen(), &b2 = OSD::GetBottomScreen();
     if ((u8 *)t2.LeftFramebuffer != top && t2.Stride * 400 == topBytes) kt::copyWords((u8 *)t2.LeftFramebuffer, top, topBytes);
     if (t2.Is3DEnabled && t2.RightFramebuffer && (u8 *)t2.RightFramebuffer != top) kt::copyWords((u8 *)t2.RightFramebuffer, top, topBytes);
@@ -580,16 +604,33 @@ static void Present() {
 static const kt::Rgb kPanel(15, 18, 22), kPanelEdge(70, 78, 90), kInk(237, 237, 237), kGreyInk(138, 144, 153),
     kGood(123, 216, 143), kWarn(255, 170, 90);
 
-// "Reading the screen..." in a box in the middle of the touchscreen, shown at once.
+// "Reading the screen..." in a box in the middle of the touchscreen. The read goes on without waiting for it to appear
+// (the next thing drawn comes much later than that). line2: a later box of the same read (LocalProgress), so all but the
+// box is in both of the screen's buffers already.
 static u64 g_busyShownAt = 0;
 static void ShowBusy(const std::string &line1, const std::string &line2 = "") {
-    ScreenCanvas c(OSD::GetBottomScreen());
-    c.fill(16, 84, 288, 68, kPanelEdge);
-    c.fill(17, 85, 286, 66, kPanel);
+    constexpr int kX = 16, kY = 84, kW = 288, kH = 68;
+    const Screen &b = OSD::GetBottomScreen();
+    ScreenCanvas c(b);
+    c.fill(kX, kY, kW, kH, kPanelEdge);
+    c.fill(kX + 1, kY + 1, kW - 2, kH - 2, kPanel);
     kt::TextRenderer &tr = Text();
     tr.draw(c, 30, line2.empty() ? 107 : 95, line1, 18, kInk);
-    if (!line2.empty()) tr.draw(c, 30, 121, line2, 15, kGreyInk);
-    Present();
+    if (line2.empty()) {
+        Present(false);
+    } else {
+        tr.draw(c, 30, 121, line2, 15, kGreyInk);
+        const u8 *drawn = (const u8 *)b.LeftFramebuffer;
+        g_showWithoutWaiting = true;
+        OSD::SwapBuffers();
+        g_showWithoutWaiting = false;
+        u8 *other = (u8 *)b.LeftFramebuffer;  // (b is CTRPF's own record: the next buffer to draw on now)
+        const size_t bottomRow = (size_t)(240 - kY - kH) * b.BytesPerPixel;
+        for (int x = kX; other != drawn && x < kX + kW; x++) {  // columns, bottom to top
+            const size_t at = x * b.Stride + bottomRow;
+            memcpy(other + at, drawn + at, kH * b.BytesPerPixel);
+        }
+    }
     g_busyShownAt = osGetTime();
 }
 
@@ -886,12 +927,6 @@ static bool RewriteMined(F keep) {
     return ReplaceFile(tmp, kLogPath);
 }
 
-static int CountSaved() {
-    int n = 0;
-    ForEachLine(kLogPath, [&](const std::string &l) { n += l[0] != '#'; return true; });
-    return n;
-}
-
 // Whether any saved word (mined.tsv's expression column) is one of these spellings.
 static bool SavedAny(const std::vector<std::string> &forms) {
     bool found = false;
@@ -917,6 +952,7 @@ static SdReader *g_knownFilePtr = nullptr;
 #define g_knownFile Leaky(g_knownFilePtr)
 static bool g_knownLoaded = false;
 static size_t g_knownFromAnki = 0;  // words in known.txt
+static int g_savedCount = 0;  // words in mined.tsv: counted by LoadKnown, kept up to date by SaveWord and UndoSave
 static std::vector<std::string> *g_markedPtr = nullptr;  // marked.txt's words
 #define g_marked Leaky(g_markedPtr)
 
@@ -1020,8 +1056,10 @@ static void LoadKnown() {
         }
     }
     std::vector<std::string> cols, saved;
+    g_savedCount = 0;
     ForEachLine(kLogPath, [&](const std::string &l) {
         if (l[0] == '#') return true;
+        g_savedCount++;
         SplitTabs(l, cols);
         if (cols.size() > 2) saved.push_back(cols[2]);
         return true;
@@ -1031,8 +1069,8 @@ static void LoadKnown() {
     // room for this lookup session's saves and marks: nothing allocated for them later, among
     // the pictures and the read's buffers
     g_known.reserve(saved.size() + g_marked.size() + 128);
-    for (const std::string &w : saved) g_known.add(w);
-    for (const std::string &w : g_marked) g_known.add(w);
+    g_known.add(saved);
+    g_known.add(g_marked);
 }
 
 // Y in a lookup: marks the selected word known without saving it (a grammar point, a word you
@@ -1252,7 +1290,7 @@ static bool SaveWord(const kt::Entry &e, const kt::Result &r, const std::string 
         status = "Could not save to mined.tsv (is the SD card full?)";
         return false;
     }
-    int n = CountSaved();
+    const int n = ++g_savedCount;
     status = "Saved " + (g_kanjiForm ? kt::cardExpressionFor(e, r.matchedKey) : kt::writtenExpressionFor(e, r)) +
              (shot.empty() && (g_readTop || g_readBottom)  // read from the game, but its picture couldn't be kept
                   ? std::string(" (no screenshot: out of memory)")
@@ -1374,6 +1412,7 @@ static void UndoSave(kt::LookupView &v, const std::string line) {
     } else {
         ForEachLine(kLogPath, [&](const std::string &l) { keep(SIZE_MAX, l); return true; });
     }
+    g_savedCount = n;
     // no longer known, unless saved before or marked with Y
     for (size_t k = 0; k < forms.size(); k++)
         if (!still[k] && std::find(g_marked.begin(), g_marked.end(), forms[k]) == g_marked.end())
@@ -1424,9 +1463,7 @@ static void RunLookupView(kt::LookupView &v) {
     g_hide = 0;
     v.setDictionaryPlace(DictPlace(), DictCount());
     v.setMeta(&g_meta);  // pitch accent and frequency files, from the first lookup on
-    OSD::SwapBuffers();  // let CTRPF finish any pending redraw of its own first
     DrawLookup(v);
-    FlushLog();  // the read's log lines, now that the lookup is on screen
     u64 openMs = g_viewOpenedAt ? osGetTime() - g_viewOpenedAt : 0;
     g_viewOpenedAt = 0;
     u32 moves = 0, draws = 0;
@@ -1501,8 +1538,10 @@ static void RunLookupView(kt::LookupView &v) {
             else { DrawLookup(v); lastDraw = osGetTime(); }
         }
         if (more) continue;
+        if (!held) FlushLog();  // the read's log lines, now that nothing is left to look up for the next press
         Sleep(Milliseconds(10));
     }
+    g_logHold = true;  // written once the game goes on (ResumeGame)
     RestoreScreens();
     HomeDictionary();
     static const char *kFormats[5] = {"RGBA8", "BGR8", "RGB565", "RGB5A1", "RGBA4"};
@@ -1742,8 +1781,8 @@ static std::string FindModel() {
     return "";
 }
 
-// Not for every line: showing a frame takes 15-30 ms on an Old 3DS (the only console that reads the lines one at a
-// time), as much as a sixth of a short line's reading. Twice a second says as much.
+// Not for every line: drawing the box takes a few ms on an Old 3DS (the only console that reads the lines one at a
+// time). Twice a second says as much.
 static void LocalProgress(unsigned i, unsigned n) {
     if (osGetTime() - g_busyShownAt < 500) return;
     ShowBusy("Reading the screen...", Utils::Format("line %u of %u", i + 1, n));
@@ -2144,16 +2183,20 @@ static void ResumeGame() {
         Process::Play();
         extra++;
     }
-    if (lid)
+    if (lid)  // (written below)
         LogOcr(Utils::Format("power %llu: lid closed with the plugin open: the game goes on (paused %s, %d extra), "
                              "sleep flag %d", (unsigned long long)osGetTime(), Process::IsPaused() ? "STILL" : "no",
                              extra, SystemImpl::WantsToSleep() ? 1 : 0));
+    // what was put off until nobody waits for it: the game runs again, and the console isn't asleep yet
+    if (g_settingsChanged) SaveSettings();
+    FlushLog();
     if (SystemImpl::WantsToSleep()) SystemImpl::ReadyToSleep();
 }
 
 // A hotkey: pause the game, read its screen(s), look a word up.
 static void ReadAndLookUp(int mode) {
     Process::Pause();
+    g_logHold = true;  // until the lookup is open and has done its idle work (RunLookupView), or below
     BoostCpu();
     FinishScreenshot();  // the last lookup's pictures are still being written out
     LoadKnown();  // kept for the session: before the pictures, which come and go
@@ -2163,7 +2206,7 @@ static void ReadAndLookUp(int mode) {
     g_shotKept = false;
     std::vector<std::string> blocks;
     std::string error;
-    g_logHold = true;  // until the lookup is drawn (RunLookupView), or below
+    bool restored = false;
     if (!OpenDict()) {
         FlushLog();
         Notice("Kotoba3DS", g_dictError);
@@ -2176,9 +2219,9 @@ static void ReadAndLookUp(int mode) {
     } else {
         g_viewOpenedAt = osGetTime();
         OpenLookup(blocks, g_readBottom && g_textOnTop);
+        restored = true;  // at the lookup's close
     }
-    FlushLog();  // (written already when the lookup opened)
-    RestoreScreens();
+    if (!restored) RestoreScreens();
     WriteScreenshotLater();  // the game goes on while it is written
     g_lookupShot = "";
     g_shotKept = false;
@@ -2469,10 +2512,12 @@ static void SavedWords() {
     m.setTitle("Saved words");
     m.setButtons({"\uE003 Delete", "\uE001 Back"});
     int armed = -1;  // the item a first Y asked about
-    while (true) {
+    std::deque<size_t> at;  // each item's line in mined.tsv
+    bool none = true;
+    auto load = [&]() {  // the list, at the start and after a word is deleted
         m.setItems({});  // the last list's memory back before the next is made
+        at.clear();
         std::deque<kt::MenuItem> items;
-        std::deque<size_t> at;  // each item's line in mined.tsv
         size_t bytes = 0, index = 0, older = 0;
         std::vector<std::string> cols;
         ForEachLine(kLogPath, [&](const std::string &l) {
@@ -2499,7 +2544,7 @@ static void SavedWords() {
             }
             return true;
         });
-        const bool none = items.empty();
+        none = items.empty();
         m.setItems(std::vector<kt::MenuItem>(std::make_move_iterator(items.begin()), std::make_move_iterator(items.end())));
         items.clear();
         if (none) {
@@ -2509,6 +2554,9 @@ static void SavedWords() {
             m.setHelp(Utils::Format("%u older word(s) not listed here: they are still saved (Make Anki cards sends "
                                     "them all).", (unsigned)older));
         }
+    };
+    load();
+    while (true) {
         MenuEvent ev = MenuInput(m);
         const bool back = (ev.key & Key::B) || (ev.type == MenuEvent::kButton && (none || ev.index == 1));
         if (back) return;
@@ -2532,6 +2580,7 @@ static void SavedWords() {
         }
         g_knownLoaded = false;  // it may not be green any more
         armed = -1;
+        load();
         m.setStatus("Deleted.", kGreyInk);
     }
 }
@@ -2565,7 +2614,7 @@ static void RecordHotkey(int mode) {
             if (button == 1) return;
             if (button == 0) {
                 g_combo[mode] = 0;
-                SaveSettings();
+                g_settingsChanged = true;
                 return;
             }
         }
@@ -2589,7 +2638,7 @@ static void RecordHotkey(int mode) {
             g_combo[mode] = held;
             for (int o = 0; o < kModes; o++)  // two modes can't share one hotkey
                 if (o != mode && g_combo[o] == held) g_combo[o] = 0;
-            SaveSettings();
+            g_settingsChanged = true;
             return;
         }
         Sleep(Milliseconds(16));
@@ -2706,7 +2755,7 @@ static void Settings() {
     struct DropAtEnd { ~DropAtEnd() { DropPictures(); } } dropAtEnd;
     while (true) {
         LoadKnown();
-        const int saved = CountSaved();
+        const int saved = g_savedCount;
         std::vector<kt::MenuItem> items(kRows);
         static const char *const kKeyHelp[kModes] = {
             "The button(s) that pause the game and read the top screen.",
@@ -2763,16 +2812,16 @@ static void Settings() {
             if (!dir) RecordHotkey(row);
         } else if (row == kTextWhere) {
             g_textOnTop = !g_textOnTop;
-            SaveSettings();
+            g_settingsChanged = true;
         } else if (row == kHide) {
             g_hideMode = (g_hideMode + (dir < 0 ? 2 : 1)) % 3;
-            SaveSettings();
+            g_settingsChanged = true;
         } else if (row == kGreen) {
             g_showKnown = !g_showKnown;
-            SaveSettings();
+            g_settingsChanged = true;
         } else if (row == kSpelling) {
             g_kanjiForm = !g_kanjiForm;
-            SaveSettings();
+            g_settingsChanged = true;
         } else if (dir) {
             continue;
         } else if (row == kArea) {
@@ -2786,6 +2835,7 @@ static void Settings() {
             g_readTop = g_readBottom = false;  // nothing of the game to show under it
             std::vector<std::string> blocks = g_lastBlocks;
             OpenLookup(blocks, g_lastTextOnTop);
+            FlushLog();
         } else if (row == kSaved) {
             SavedWords();
         } else if (row == kCards) {

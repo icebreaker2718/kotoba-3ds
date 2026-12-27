@@ -9,7 +9,7 @@ Sources (pick one):
 
 Output: dict.bin  ->  copy to SD:/3ds/kotoba3ds/dict.bin
 
-Dictionary files for the dicts/ folder (--dicts-out; plugin 1.3+): version 3, below, one file per dictionary.
+Dictionary files for the dicts/ folder (--dicts-out; plugin 1.3+): version 4, below, one file per dictionary.
 Pitch accent and frequency files for dicts/ (--meta ZIP --meta-out FILE.ktm): KTM1, see build_meta.
 dict.bin (-o) stays version 2 for older plugins.
 
@@ -30,12 +30,24 @@ File format (little endian), version 2 (the plugin also reads version 1: 8-byte 
   key strings: NUL-terminated UTF-8
   entry blobs (UTF-8, see ENTRY BLOB below)
 
-Version 3 (a dictionary file in dicts/): as version 2, plus
+Version 3 (dicts/ files of 1.3.0's test builds; the plugin still reads them): as version 2, plus
    52  u32 tagTableOff     tagCount x u32 offset of {u8 category, code\\0, label\\0, description\\0}
    56  u32 tagCount
    60  u32 titleOff        the dictionary's name, NUL-terminated UTF-8
   and each entry blob is the machine line (line 0 below), '\\n', then DISPLAY RUNS (no headline or sense
   lines: the plugin derives the plain senses for saved words from the runs), then a NUL.
+
+Version 4 (a dictionary file in dicts/): as version 3, but the keys are in KEY BLOCKS, so that finding a word is one
+  read from the SD card (in version 3: the key records and the key strings, in different places, for each step):
+   20  u32 keyBlocksOff    keyBlockCount x 4096 bytes, at a multiple of 4096
+   40  u32 4096            the size of a key block
+   44  u32 keyBlockCount
+   48  u32 fenceOff        keyBlockCount x {u16 len, bytes}: block i's fence comes after every key of block i - 1, and
+                           not after block i's first key: the shortest start of that key that does (the plugin keeps
+                           them in memory)
+  A KEY BLOCK is records {u8 shared, u8 rest, rest bytes, u32 entryId, u8 posMask of that entry}, in the order of
+  version 2's key index: the key is the first `shared` bytes of the key before it in the block (0 for the block's
+  first), then the rest. After the last record: zeros (or the block's end).
 
 DISPLAY RUNS: what the 3DS draws for the entry, styled on the PC (yomitan.display_paragraphs); the 3DS only
   wraps them to the panel's width. UTF-8 text, never a byte below 0x20, between these codes:
@@ -774,11 +786,31 @@ def entry_record(e: Entry, tags) -> bytes:
 # ----------------------------------------------------------------------------
 # Writer
 # ----------------------------------------------------------------------------
-FENCE_STEP = 128  # keys per stretch between two fences (see build)
+FENCE_STEP = 128  # version 2: keys per stretch between two fences (see build)
+KEY_BLOCK = 4096  # version 4: as the plugin's block cache reads the file
+MAX_KEY = 255  # version 4: bytes in a key (85 kana; the longest text the plugin looks up is 14 characters)
+
+
+def key_blocks(key_list, masks):
+    """Version 4's key blocks (as one string of bytes) and their fences: see KEY BLOCK above."""
+    out, block, fences, prev = bytearray(), bytearray(), [], b""
+    for (k, eid), _ in key_list:
+        n = min(len(k), len(prev))
+        same = next((i for i in range(n) if k[i] != prev[i]), n)
+        shared = same if block else 0
+        if not block or len(block) + 7 + len(k) - shared > KEY_BLOCK:
+            out += block.ljust(KEY_BLOCK, b"\0") if block else b""
+            block, shared = bytearray(), 0
+            # after every key before it (the same key again: that key itself, and the search starts a block earlier)
+            fences.append(k[:same + 1])
+        block += bytes((shared, len(k) - shared)) + k[shared:] + struct.pack("<IB", eid, masks[eid])
+        prev = k
+    return bytes(out + block.ljust(KEY_BLOCK, b"\0")), fences
 
 
 def build(entries, out_path, freq=None, version=2, title=""):
-    """Writes dict.bin (version 2) or a dicts/ file (version 3: display runs, tag table, title)."""
+    """Writes dict.bin (version 2) or a dicts/ file (version 4: display runs, tag table, title, key blocks)."""
+    assert version in (2, 4)
     entries = list(entries)
     tags = TagTable()
     print(f"{len(entries)} entries", file=sys.stderr)
@@ -805,7 +837,13 @@ def build(entries, out_path, freq=None, version=2, title=""):
             k = normalize_key(text).encode()
             keys[(k, eid)] = min(keys.get((k, eid), 999), pri_score(pri))
     key_list = sorted(keys.items(), key=lambda kv: (kv[0][0], kv[1], kv[0][1]))
+    if version >= 4:
+        fit = [kv for kv in key_list if 0 < len(kv[0][0]) <= MAX_KEY]
+        if len(fit) < len(key_list):  # nothing the plugin looks up is that long (or empty)
+            print(f"{len(key_list) - len(fit)} key(s) of more than {MAX_KEY} bytes left out", file=sys.stderr)
+        key_list = fit
     print(f"{len(key_list)} keys", file=sys.stderr)
+    masks = [pos_mask(c for s in e.senses for c in s[0]) for e in entries]
 
     blob = bytearray(b"\0" * 64)
 
@@ -813,19 +851,22 @@ def build(entries, out_path, freq=None, version=2, title=""):
         while len(blob) % n:
             blob.append(0)
 
-    # key strings
     str_offs = {}
-    for (k, _), _ in key_list:
-        if k not in str_offs:
-            str_offs[k] = len(blob)
-            blob += k + b"\0"
+    if version >= 4:
+        align(KEY_BLOCK)
+        key_idx_off = len(blob)
+        blocks, fences = key_blocks(key_list, masks)
+        blob += blocks
+    else:  # key strings
+        for (k, _), _ in key_list:
+            if k not in str_offs:
+                str_offs[k] = len(blob)
+                blob += k + b"\0"
     # entry blobs
     entry_offs = []
-    masks = []
     for e in entries:
         entry_offs.append(len(blob))
-        masks.append(pos_mask(c for s in e.senses for c in s[0]))
-        blob += (entry_record(e, tags) if version >= 3 else entry_blob(e).encode()) + b"\0"
+        blob += (entry_record(e, tags) if version >= 4 else entry_blob(e).encode()) + b"\0"
     end_off = len(blob)
     # entry index
     align()
@@ -833,23 +874,24 @@ def build(entries, out_path, freq=None, version=2, title=""):
     for off, m in zip(entry_offs, masks):
         blob += struct.pack("<II", off, m)
     blob += struct.pack("<II", end_off, 0)
-    # key index (version 2): the key's string, its entry, and that entry's part-of-speech mask
-    # (the search filters deinflected matches by it: one read less per match)
-    align()
-    key_idx_off = len(blob)
-    for (k, eid), _ in key_list:
-        blob += struct.pack("<III", str_offs[k], eid, masks[eid])
-    # fences: every FENCE_STEP-th key, loaded into memory by the plugin, so a search reads only
-    # the stretch of FENCE_STEP keys around its key from the SD card
+    if version < 4:
+        # key index: the key's string, its entry, and that entry's part-of-speech mask
+        # (the search filters deinflected matches by it: one read less per match)
+        align()
+        key_idx_off = len(blob)
+        for (k, eid), _ in key_list:
+            blob += struct.pack("<III", str_offs[k], eid, masks[eid])
+        # every FENCE_STEP-th key, loaded into memory by the plugin, so a search reads only
+        # the stretch of FENCE_STEP keys around its key from the SD card
+        fences = [key_list[i][0][0] for i in range(0, len(key_list), FENCE_STEP)]
     align()
     fence_off = len(blob)
-    fences = [key_list[i][0][0] for i in range(0, len(key_list), FENCE_STEP)]
     for k in fences:
         assert len(k) < 65536
         blob += struct.pack("<H", len(k)) + k
 
     extra = []
-    if version >= 3:  # the tags' table and the dictionary's name
+    if version >= 4:  # the tags' table and the dictionary's name
         align()
         tag_rows = []
         for cat, code, label, desc in tags.rows:
@@ -862,13 +904,13 @@ def build(entries, out_path, freq=None, version=2, title=""):
         blob += title.encode() + b"\0"
         extra = [tag_off, len(tag_rows), title_off]
     header = struct.pack(f"<4s{12 + len(extra)}I", b"KTB1", version, len(entries), entry_idx_off, len(key_list),
-                         key_idx_off, 0, 0, 0, 0, FENCE_STEP, len(fences),
+                         key_idx_off, 0, 0, 0, 0, KEY_BLOCK if version >= 4 else FENCE_STEP, len(fences),
                          fence_off, *extra)
     blob[:len(header)] = header
     with open(out_path, "wb") as f:
         f.write(blob)
     print(f"wrote {out_path} (version {version}): {len(blob) / 1e6:.1f} MB"
-          + (f", {len(tags.rows)} tags" if version >= 3 else ""), file=sys.stderr)
+          + (f", {len(tags.rows)} tags" if version >= 4 else ""), file=sys.stderr)
     return tags
 
 
@@ -896,7 +938,7 @@ def main():
     ap.add_argument("-o", "--out", help="dict.bin to write (version 2, every plugin version); the default when "
                     "--dicts-out isn't given")
     ap.add_argument("--dicts-out", metavar="FILE",
-                    help="dictionary file for SD:/3ds/kotoba3ds/dicts/ to write (version 3: full entries, plugin 1.3+), "
+                    help="dictionary file for SD:/3ds/kotoba3ds/dicts/ to write (version 4: full entries, plugin 1.3+), "
                          "e.g. dicts/jitendex.ktd; with -o both are written from one read of the sources")
     ap.add_argument("--meta", metavar="ZIP", help="a Yomitan pitch accent or frequency dictionary, for --meta-out")
     ap.add_argument("--meta-out", metavar="FILE", help="its file for SD:/3ds/kotoba3ds/dicts/ (e.g. dicts/jpdb.ktm)")
@@ -946,7 +988,7 @@ def main():
     if a.dicts_out:
         if os.path.dirname(a.dicts_out):
             os.makedirs(os.path.dirname(a.dicts_out), exist_ok=True)
-        build(entries, a.dicts_out, freq, version=3, title=title)
+        build(entries, a.dicts_out, freq, version=4, title=title)
 
 
 if __name__ == "__main__":
