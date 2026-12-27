@@ -2,11 +2,7 @@
 
 **Support for the Old 3ds**: Installation and usage is the same as with the New 3ds. Note: certain games which require more memory will need to restart one time to setup.
 
-**Support for yomitan dictionaries** There is a tool for building them for the 3ds. The plugin now ships with the latest Jitendex already converted to the 3ds format. example sentences are there and the layout follows what you would see in the browser extension quite closely. If you would like you can continue to use the dict.bin the plugin originally shipped with.
-
-**Support for multiple dictionaries** If there are multiple dictionaries, press Select during a read to switch dictionaries. If you have multiple frequency dictionaries they will be shown simultaneously.
-
-**Support for Pitch accent** If you want this for some reason. Build them just like other yomitan dictionaries with the building tool If you have multiple pitch accent dictionaries they will also be shown simultaneously. If multiple dictionaries agree it will only show once.
+**Support for yomitan dictionaries** Includes definitions, frequency, and pitch accent dictionaries. The plugin ships with the latest Jitendex. The ds doesn't support them natively, so there is a tool if you would like to convert your own dictionaries.
 
 **Minor bug fixes/changes** 
 fixed a few edge cases that could result in a crash.
