@@ -303,6 +303,10 @@ make -C plugin            # outputs plugin/Kotoba3DS.3gx
 
 </details>
 
+## AI use disclosure:
+
+I have used AI extensively in creating this project. Most of the code has been written by Opus 5.5/5.6. With code review done by Gemini Neon. All main releases of the plugin have been extensively tested on my own devices before release, and should be free of issues.
+
 ## Credits & License
 
 - **OCR:** VOCR runtime, VOCR6/VOCR5 models, and textspot8 line detector from [bee-san/vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr) (GPL-3.0-or-later; model weights are **non-commercial use only**—see bundled attribution files). Lookup layout inspired by [Rubi](https://github.com/bee-san/Rubi_for_vita).
