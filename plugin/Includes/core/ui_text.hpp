@@ -74,6 +74,7 @@ public:
     int width(const std::string &text, int size);
     // Draws text with its cell's top at y. Returns the x after the last character.
     int draw(Canvas &c, int x, int y, const std::string &text, int size, Rgb color);
+    int draw(Canvas &c, int x, int y, const char *text, size_t len, int size, Rgb color);  // no copy made
     int drawChar(Canvas &c, int x, int y, uint32_t cp, int size, Rgb color);
     // Splits text into lines no wider than maxWidth (at spaces in English, anywhere in Japanese).
     std::vector<std::string> wrap(const std::string &text, int size, int maxWidth);
@@ -81,6 +82,22 @@ public:
 private:
     GlyphSource &font_;
     std::vector<uint8_t> cell_;
+    std::vector<float> wx_, wy_;  // scaled(): how much of each source column / row a pixel covers
+    std::vector<uint16_t> atx_, aty_;  // and where each pixel's begin in them
+    // The characters' metrics, remembered: on the console each font_.metrics() of a kanji walks the system font's
+    // character map entry by entry (~0.1 ms on an Old 3DS, several hundred times a redraw). A direct-mapped table
+    // (a character has one place), so a clash only means asking the font again.
+    struct Metric {
+        uint32_t cp : 24, found : 8;
+        int8_t left;
+        uint8_t width, advance;
+    };
+    static const unsigned kMetrics = 1024;  // a power of 2 (8 KB)
+    static const uint32_t kNoCp = 0xFFFFFFu;  // no character: an empty place
+    Metric *metrics_ = nullptr;  // malloc'd at the first use, or in reserve(); without it the font is asked each time
+    bool metricsTried_ = false;
+    bool reserveMetrics();
+    bool metrics(uint32_t cp, GlyphInfo &gi);  // font_.metrics(), remembered
     // Scaled glyphs, kept while the renderer lives (the plugin keeps it from one lookup to the
     // next): their pixels in one block, an open-addressing table over them, both allocated once,
     // so the cache never splits up the free memory. Full: emptied, and filled again.
@@ -101,7 +118,7 @@ private:
     size_t slabUsed_ = 0;
     unsigned count_ = 0;
     Scaled found_;
-    uint32_t fallback(uint32_t cp);
+    uint32_t fallback(uint32_t cp, GlyphInfo *gi = nullptr, bool *found = nullptr);
     const Scaled *scaled(uint32_t cp, int size);  // valid until the next call
 };
 

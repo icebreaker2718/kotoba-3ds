@@ -208,7 +208,59 @@ static void testTrampoline() {
     CHECK(site[0] == 0xE51FF004 && site[1] == at);
 }
 
+static Budget budget(int64_t appMemAlloc, int64_t limit, int64_t committed, int64_t appRegion, int64_t appUsed) {
+    Budget b;
+    b.plugin = P;
+    b.appMemAlloc = (uint32_t)(appMemAlloc * KB);
+    b.codeSize = 3000 * 1024;
+    b.limit = limit * KB;
+    b.committed = committed * KB;
+    b.appRegion = appRegion * KB;
+    b.appUsed = appUsed < 0 ? -1 : appUsed * KB;
+    return b;
+}
+
+static void testBudget() {
+    int64_t want = 0;
+    // Old 3DS XL, the game that crashed at start (its boot: line, 2026-12-16): the block is the system's
+    Budget b = budget(65536, 65536, 8436, 65536, 3316);
+    CHECK(blockOutsideAppRegion(b));
+    CHECK(whyNotRaise(b, want) == nullptr);
+    CHECK(want == 70656 * KB);
+    // the limit still raised from a game closed in the HOME Menu
+    b.limit = want;
+    CHECK(whyNotRaise(b, want) == nullptr);
+    // Old 3DS, the bigger modes (80 and 96 MB): the region is whole there too
+    b = budget(81920, 81920, 8436, 81920, 3316);
+    CHECK(whyNotRaise(b, want) == nullptr && want == (81920 + 5120) * KB);
+    b = budget(98304, 98304, 8436, 98304, 3316);
+    CHECK(whyNotRaise(b, want) == nullptr);
+
+    // New 3DS, a 64 MB game: in the region, which has room
+    b = budget(65536, 65536, 9816, 126976, 9816);
+    CHECK(!blockOutsideAppRegion(b));
+    CHECK(whyNotRaise(b, want) == nullptr && want == 70656 * KB);
+    // New 3DS, large memory mode (Luma has taken the block off APPMEMALLOC): left as it is
+    b = budget(121856, 126976, 9816, 126976, 9816);
+    CHECK(!blockOutsideAppRegion(b));
+    CHECK(whyNotRaise(b, want) != nullptr);
+    // in the region and the region has no room past 64 MB (an Old 3DS made to load plugins there)
+    b = budget(65536, 65536, 8436, 65536, 8436);
+    CHECK(whyNotRaise(b, want) != nullptr);
+    // the region's use not known: as if the block were in it
+    b = budget(65536, 65536, 8436, 65536, -1);
+    CHECK(!blockOutsideAppRegion(b));
+    CHECK(whyNotRaise(b, want) != nullptr);
+    // the block not counted, an unusual limit, nothing known
+    b = budget(65536, 65536, 3316, 65536, 3316);
+    CHECK(whyNotRaise(b, want) != nullptr);
+    b = budget(65536, 60000, 8436, 65536, 3316);
+    CHECK(whyNotRaise(b, want) != nullptr);
+    CHECK(whyNotRaise(Budget(), want) != nullptr);
+}
+
 int main() {
+    testBudget();
     testRelocatable();
     testTrampoline();
     testCountsPlugin();

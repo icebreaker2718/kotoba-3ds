@@ -11,6 +11,24 @@ bool countsPlugin(int64_t value, int64_t committed, uint32_t plugin) {
     return value + (int64_t)(plugin / 2) > committed;
 }
 
+bool blockOutsideAppRegion(const Budget &b) {
+    return b.plugin != 0 && b.appUsed >= 0 && b.committed >= (int64_t)b.plugin &&
+           !countsPlugin(b.appUsed, b.committed, b.plugin);
+}
+
+const char *whyNotRaise(const Budget &b, int64_t &want) {
+    want = (int64_t)b.appMemAlloc + b.plugin;
+    const bool outside = blockOutsideAppRegion(b);
+    if (b.appMemAlloc == 0) return "APPMEMALLOC not known";
+    // in the app region, only for a game told it has at most 64 MB (the SDK's cap): the region has room past that.
+    // Outside it (Old 3DS) the game's region is whole, whatever its size (64, 80 or 96 MB)
+    if (!outside && b.appMemAlloc > 0x4000000) return "APPMEMALLOC above 64 MB";
+    if (b.limit < (int64_t)b.appMemAlloc) return "unusual commit limit";
+    if (b.committed < (int64_t)b.codeSize + b.plugin) return "the plugin isn't counted in the game's memory";
+    if ((outside ? (int64_t)b.appMemAlloc : want) > b.appRegion) return "no room in the app region";
+    return nullptr;
+}
+
 static bool takeOff(uint32_t &lo, uint32_t &hi, uint32_t plugin) {
     int64_t v = (int64_t)(((uint64_t)hi << 32) | lo);
     if (v < (int64_t)plugin) return false;  // never below zero

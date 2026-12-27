@@ -244,8 +244,10 @@ static int32_t ts_usat7(int32_t x) { return x < 0 ? 0 : x > 127 ? 127 : x; }
 #define TS_RQ32(A, B, M, R, S) (((int32_t)(((int64_t)((A) + (B)) * (M)) >> 32) + (R)) >> (S))
 #if defined(__GNUC__)
 typedef uint32_t ts_word __attribute__((may_alias));   /* a word read from int8 data */
+#define TS_ALIGN8 __attribute__((aligned(8)))
 #else
 typedef uint32_t ts_word;
+#define TS_ALIGN8
 #endif
 #else
 #define TS_SIMD32 0
@@ -662,6 +664,12 @@ int vocr_textspot6_pack_simd32(vocr_textspot6 *m)
     for (l = 0; l < m->n_layers; l++) {
         const vocr_textspot_layer *L = &m->layers[l];
         const unsigned cin = L->cin;
+        int rq = 1;
+        for (c = 0; c < L->cout; c++) {     /* store_acc's 32-bit form, with a shift the assembly has */
+            const int32_t b = rds32(L->b + 4u * c);
+            rq = rq && L->sh[c] >= 33u && L->sh[c] <= 44u && b >= -(INT32_MAX - (1 << 24)) && b <= INT32_MAX - (1 << 24);
+        }
+        if (rq) m->rq |= 1u << l;
         if (!k1_packable(L)) continue;
         for (nb = 0; nb < L->cout / 8u; nb++) {
             int8_t *w = (int8_t *)(uintptr_t)(const void *)(L->w + (size_t)nb * 8u * cin);   /* [8][cin] */
@@ -1453,87 +1461,9 @@ K3_BLOCK(k3_block_s1, 1u)
 K3_BLOCK(k3_block_s2, 2u)
 
 #if TS_SIMD32
-/* Kotoba3DS: one output channel's 8 sums of a 3x3 block with one input plane (a depthwise layer, or a layer of one
- * input channel), out8[p] = sum over the valid rows ky and taps kx of w9[3 ky + kx] * rows3[ky][S p + kx d]
- * (rows3[ky] NULL: the row is outside the input, its weights skipped). The scalar K3_BLOCK keeps its 8 sums in
- * memory (spilled: ~4.5 instructions a multiply-accumulate); the ARM version keeps them in r4-r11, one LDRSB and one
- * SMLABB each (the same exact integer products and sums). */
-#if defined(__ARM_FEATURE_SIMD32) && defined(__arm__) && !defined(__thumb__) && !defined(VOCR_SIMD32_EMULATE)
-void vocr__k3x8_s1(const int8_t *const *rows3, const int8_t *w9, unsigned d, int32_t *out8);
-void vocr__k3x8_s2(const int8_t *const *rows3, const int8_t *w9, unsigned d, int32_t *out8);
-/* r0 the tap's first byte, r1 its weight, r2 r3 bytes, r4-r11 the sums, r12 d, lr the next weight; [sp] out8,
- * [sp, #4] rows3 */
-__asm__(".pushsection .text.vocr__k3x8,\"ax\",%progbits\n"
-        ".syntax unified\n"
-        ".arm\n"
-        ".macro VOCR_K3_TAP s\n"
-        "    ldrsb   r1, [lr], #1\n"
-        "    ldrsb   r2, [r0]\n"
-        "    ldrsb   r3, [r0, #(\\s)]\n"
-        "    smlabb  r4, r2, r1, r4\n"
-        "    ldrsb   r2, [r0, #(2 * \\s)]\n"
-        "    smlabb  r5, r3, r1, r5\n"
-        "    ldrsb   r3, [r0, #(3 * \\s)]\n"
-        "    smlabb  r6, r2, r1, r6\n"
-        "    ldrsb   r2, [r0, #(4 * \\s)]\n"
-        "    smlabb  r7, r3, r1, r7\n"
-        "    ldrsb   r3, [r0, #(5 * \\s)]\n"
-        "    smlabb  r8, r2, r1, r8\n"
-        "    ldrsb   r2, [r0, #(6 * \\s)]\n"
-        "    smlabb  r9, r3, r1, r9\n"
-        "    ldrsb   r3, [r0, #(7 * \\s)]\n"
-        "    smlabb  r10, r2, r1, r10\n"
-        "    add     r0, r0, r12\n"
-        "    smlabb  r11, r3, r1, r11\n"
-        ".endm\n"
-        ".macro VOCR_K3_ROW s, k\n"
-        "    ldr     r0, [sp, #4]\n"
-        "    ldr     r0, [r0, #(4 * \\k)]\n"
-        "    cmp     r0, #0\n"
-        "    addeq   lr, lr, #3\n"
-        "    beq     1f\n"
-        "    VOCR_K3_TAP \\s\n"
-        "    VOCR_K3_TAP \\s\n"
-        "    VOCR_K3_TAP \\s\n"
-        "1:\n"
-        ".endm\n"
-        ".macro VOCR_K3_FN name, s\n"
-        ".align 2\n"
-        ".global \\name\n"
-        ".type \\name, %function\n"
-        "\\name:\n"
-        "    push    {r4-r11, lr}\n"
-        "    sub     sp, sp, #8\n"
-        "    str     r3, [sp]\n"
-        "    str     r0, [sp, #4]\n"
-        "    mov     r12, r2\n"
-        "    mov     lr, r1\n"
-        "    mov     r4, #0\n"
-        "    mov     r5, #0\n"
-        "    mov     r6, #0\n"
-        "    mov     r7, #0\n"
-        "    mov     r8, #0\n"
-        "    mov     r9, #0\n"
-        "    mov     r10, #0\n"
-        "    mov     r11, #0\n"
-        "    VOCR_K3_ROW \\s, 0\n"
-        "    VOCR_K3_ROW \\s, 1\n"
-        "    VOCR_K3_ROW \\s, 2\n"
-        "    ldr     r3, [sp]\n"
-        "    stmia   r3, {r4-r11}\n"
-        "    add     sp, sp, #8\n"
-        "    pop     {r4-r11, pc}\n"
-        ".size \\name, .-\\name\n"
-        ".endm\n"
-        "    VOCR_K3_FN vocr__k3x8_s1, 1\n"
-        "    VOCR_K3_FN vocr__k3x8_s2, 2\n"
-        ".purgem VOCR_K3_TAP\n"
-        ".purgem VOCR_K3_ROW\n"
-        ".purgem VOCR_K3_FN\n"
-        ".popsection\n");
-#define ts_k3x8_s1 vocr__k3x8_s1
-#define ts_k3x8_s2 vocr__k3x8_s2
-#else
+/* Kotoba3DS: a 3x3 block with one input plane per output channel (a depthwise layer, or a layer of one input
+ * channel): out8[p] = sum over the valid rows ky and taps kx of w9[3 ky + kx] * rows3[ky][S p + kx d] (rows3[ky]
+ * NULL: the row is outside the input, its weights skipped). */
 static void ts_k3x8(const int8_t *const *rows3, const int8_t *w9, unsigned d, int32_t *out8, unsigned S)
 {
     unsigned ky, kx, p;
@@ -1544,23 +1474,426 @@ static void ts_k3x8(const int8_t *const *rows3, const int8_t *w9, unsigned d, in
             for (p = 0; p < 8u; p++) out8[p] += (int32_t)w9[3u * ky + kx] * rows3[ky][S * p + kx * d];
     }
 }
-static void ts_k3x8_s1(const int8_t *const *r, const int8_t *w, unsigned d, int32_t *o) { ts_k3x8(r, w, d, o, 1u); }
-static void ts_k3x8_s2(const int8_t *const *r, const int8_t *w, unsigned d, int32_t *o) { ts_k3x8(r, w, d, o, 2u); }
+
+#if defined(__ARM_FEATURE_SIMD32) && defined(__arm__) && !defined(__thumb__) && !defined(VOCR_SIMD32_EMULATE)
+#define TS_ARM11_ASM 1
+/* The same for every output channel of a block, requantised and stored, in ARM11 assembly (2026-12-22, for the Old
+ * 3DS: one 268 MHz core, no L2 cache). One routine per stride and dilation the shipped spotter has.
+ *  - A kernel row: four words of input (unaligned loads), each sign-extended into its even and its odd pixels, so
+ *    that one SMLAD does two of an output's three taps: 24 multiply-accumulates in 16 multiplies and 32-37 cycles
+ *    where a byte load and an SMLABB each took 57 instructions. The order of the instructions was searched for (every
+ *    result is used once the ARM11's pipeline has it: 4 cycles from a load to a multiply, 2 from SXTB16): changing one
+ *    line can cost stalls, though never a wrong result as long as each register still holds what it did.
+ *  - The bias is where each sum starts, then TS_RQ32 is one SMMLA (high word of the product + rounding) and one SSAT
+ *    / USAT with the channel's shift as its immediate (a jump into a table of the shifts 33..44).
+ *  - The next channel's input is asked for ahead (PLD: its row lies ~64 bytes on in the 64-channel layers).
+ * r0 the row's first byte, r1 r2 its weights (pairs, as the SMLADs need them), r4-r11 the sums; [sp] TsK3Job.
+ * The weights' word loads read one byte past a channel's nine (inside the blob: biases follow the weights). */
+typedef struct {
+    const int8_t *x[3];   /* each kernel row's first input byte for the first channel, NULL: outside the input */
+    const int8_t *w;      /* 9 a channel */
+    const Chan *ch;
+    int8_t *out;
+    uint32_t plane;       /* bytes from one channel's input to the next's (0: they share one plane) */
+    uint32_t ostride;     /* bytes from one channel's output to the next's */
+    uint32_t cout;
+    uint32_t relu;        /* saturate to 0..127 (the stride-2 routine only) */
+} TsK3Job;
+void vocr__k3_s1d1(const TsK3Job *j);
+void vocr__k3_s1d2(const TsK3Job *j);
+void vocr__k3_s1d4(const TsK3Job *j);
+void vocr__k3_s2d1(const TsK3Job *j);
+/* 8 output channels' 8 pixels from vocr__k2x8's sums sb[4][16] (pixels 2i, 2i + 1 in row i): TS_RQ32, saturated to
+ * 0..127 (relu) or to int8, stored as bytes, a channel every ostride bytes */
+void vocr__rq8_relu(const int32_t *sb, const Chan *ch, int8_t *out, size_t ostride);
+void vocr__rq8(const int32_t *sb, const Chan *ch, int8_t *out, size_t ostride);
+/* a 1x1 layer's input as vocr__k2x8 reads it (k1_block), row i to d<i>; in: word aligned, d: 8-byte aligned */
+void vocr__k1_in(const int8_t *in, uint32_t *d0, uint32_t *d1, uint32_t *d2, uint32_t *d3, unsigned cin);
+__asm__(".pushsection .text.vocr__ts_arm11,\"ax\",%progbits\n"
+        ".syntax unified\n"
+        ".arm\n"
+        ".macro VOCR_K3_S1D1 off\n"
+        "    ldr lr, [r0]\n"
+        "    ldr r12, [r0, #6]\n"
+        "    ldr r1, [r1, #\\off]\n"
+        "    sxtb16 r3, lr\n"
+        "    sxtb16 lr, lr, ror #8\n"
+        "    sxtb16 r2, r1, ror #8\n"
+        "    sxtb16 r1, r1\n"
+        "    smlatb r5, r3, r2, r5\n"
+        "    smlad r4, r3, r1, r4\n"
+        "    sxtb16 r3, r12, ror #8\n"
+        "    smlad r5, lr, r1, r5\n"
+        "    smlad r11, r3, r1, r11\n"
+        "    smlabb r4, lr, r2, r4\n"
+        "    smlabb r10, r3, r2, r10\n"
+        "    sxtb16 r12, r12\n"
+        "    ldr lr, [r0, #4]\n"
+        "    smlatb r11, r12, r2, r11\n"
+        "    ldr r3, [r0, #2]\n"
+        "    smlad r10, r12, r1, r10\n"
+        "    sxtb16 r12, lr, ror #8\n"
+        "    sxtb16 lr, lr\n"
+        "    smlabb r8, r12, r2, r8\n"
+        "    smlatb r9, lr, r2, r9\n"
+        "    smlad r8, lr, r1, r8\n"
+        "    smlad r9, r12, r1, r9\n"
+        "    sxtb16 r12, r3, ror #8\n"
+        "    sxtb16 lr, r3\n"
+        "    smlabb r6, r12, r2, r6\n"
+        "    smlatb r7, lr, r2, r7\n"
+        "    smlad r6, lr, r1, r6\n"
+        "    smlad r7, r12, r1, r7\n"
+        ".endm\n"
+        ".macro VOCR_K3_S1D2 off\n"
+        "    ldr lr, [lr, #\\off]\n"
+        "    ldr r12, [r0, #4]\n"
+        "    sxtb16 r3, lr, ror #8\n"
+        "    sxtb16 lr, lr\n"
+        "    pkhbt r1, lr, r3, lsl #16\n"
+        "    pkhbt r2, r3, lr\n"
+        "    sxtb16 r3, r12\n"
+        "    sxtb16 lr, r12, ror #8\n"
+        "    ldr r12, [r0]\n"
+        "    smlatb r11, lr, r1, r11\n"
+        "    smlad r9, lr, r1, r9\n"
+        "    smlabt r5, lr, r2, r5\n"
+        "    smlad r7, lr, r2, r7\n"
+        "    smlabt r4, r3, r2, r4\n"
+        "    sxtb16 lr, r12\n"
+        "    smlatb r10, r3, r1, r10\n"
+        "    smlad r4, lr, r1, r4\n"
+        "    smlad r6, r3, r2, r6\n"
+        "    sxtb16 r12, r12, ror #8\n"
+        "    smlad r8, r3, r1, r8\n"
+        "    ldr r3, [r0, #8]\n"
+        "    smlatb r7, r12, r1, r7\n"
+        "    smlad r5, r12, r1, r5\n"
+        "    smlatb r6, lr, r1, r6\n"
+        "    sxtb16 lr, r3\n"
+        "    sxtb16 r12, r3, ror #8\n"
+        "    smlad r10, lr, r2, r10\n"
+        "    smlad r11, r12, r2, r11\n"
+        "    smlabt r9, r12, r2, r9\n"
+        "    smlabt r8, lr, r2, r8\n"
+        ".endm\n"
+        ".macro VOCR_K3_S1D4 off\n"
+        "    ldr lr, [lr, #\\off]\n"
+        "    ldr r12, [r0]\n"
+        "    sxtb16 r3, lr, ror #8\n"
+        "    sxtb16 lr, lr\n"
+        "    pkhbt r1, lr, r3, lsl #16\n"
+        "    pkhbt r2, r3, lr\n"
+        "    sxtb16 r3, r12\n"
+        "    ldr lr, [r0, #12]\n"
+        "    smlabb r4, r3, r1, r4\n"
+        "    smlatb r6, r3, r1, r6\n"
+        "    sxtb16 r12, r12, ror #8\n"
+        "    sxtb16 r3, lr, ror #8\n"
+        "    sxtb16 lr, lr\n"
+        "    smlatt r11, r3, r2, r11\n"
+        "    smlatt r10, lr, r2, r10\n"
+        "    smlabt r9, r3, r2, r9\n"
+        "    ldr r3, [r0, #8]\n"
+        "    smlabt r8, lr, r2, r8\n"
+        "    ldr lr, [r0, #4]\n"
+        "    smlatb r7, r12, r1, r7\n"
+        "    smlabb r5, r12, r1, r5\n"
+        "    pkhbt r12, lr, r3, lsl #16\n"
+        "    pkhtb r3, r3, lr, asr #16\n"
+        "    sxtb16 lr, r12\n"
+        "    sxtb16 r12, r12, ror #8\n"
+        "    smlad r4, lr, r2, r4\n"
+        "    smlad r5, r12, r2, r5\n"
+        "    smlad r9, r12, r1, r9\n"
+        "    sxtb16 r12, r3\n"
+        "    sxtb16 r3, r3, ror #8\n"
+        "    smlad r8, lr, r1, r8\n"
+        "    smlad r6, r12, r2, r6\n"
+        "    smlad r11, r3, r1, r11\n"
+        "    smlad r10, r12, r1, r10\n"
+        "    smlad r7, r3, r2, r7\n"
+        ".endm\n"
+        ".macro VOCR_K3_S2D1 off\n"
+        "    ldr r1, [r1, #\\off]\n"
+        "    ldr r12, [r0, #12]\n"
+        "    ldr lr, [r0]\n"
+        "    sxtb16 r2, r1, ror #8\n"
+        "    sxtb16 r1, r1\n"
+        "    sxtb16 r3, r12\n"
+        "    sxtb16 r12, r12, ror #8\n"
+        "    smlabt r9, r3, r1, r9\n"
+        "    smlatb r11, r12, r2, r11\n"
+        "    smlad r10, r3, r1, r10\n"
+        "    smlatb r11, r3, r1, r11\n"
+        "    sxtb16 r3, lr\n"
+        "    smlabb r10, r12, r2, r10\n"
+        "    sxtb16 r12, lr, ror #8\n"
+        "    ldrsb lr, [r0, #16]\n"
+        "    smlabb r4, r12, r2, r4\n"
+        "    smlatb r5, r12, r2, r5\n"
+        "    ldr r12, [r0, #4]\n"
+        "    smlatb r5, r3, r1, r5\n"
+        "    smlad r4, r3, r1, r4\n"
+        "    smlabt r11, lr, r1, r11\n"
+        "    sxtb16 r3, r12\n"
+        "    ldr lr, [r0, #8]\n"
+        "    smlad r6, r3, r1, r6\n"
+        "    smlabt r5, r3, r1, r5\n"
+        "    smlatb r7, r3, r1, r7\n"
+        "    sxtb16 r3, lr, ror #8\n"
+        "    sxtb16 lr, lr\n"
+        "    smlabb r8, r3, r2, r8\n"
+        "    smlatb r9, lr, r1, r9\n"
+        "    smlabt r7, lr, r1, r7\n"
+        "    smlatb r9, r3, r2, r9\n"
+        "    sxtb16 r3, r12, ror #8\n"
+        "    smlad r8, lr, r1, r8\n"
+        "    smlabb r6, r3, r2, r6\n"
+        "    smlatb r7, r3, r2, r7\n"
+        ".endm\n"
+        ".macro VOCR_RQ_TAB op, bits, done\n"
+        ".irp s, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12\n"
+        ".irp r, r4, r5, r6, r7, r8, r9, r10, r11\n"
+        "    \\op \\r, #\\bits, \\r, asr #\\s\n"
+        ".endr\n"
+        "    b \\done\n"
+        ".endr\n"
+        ".endm\n"
+        ".macro VOCR_RQ_MUL m, r\n"
+        ".irp a, r4, r5, r6, r7, r8, r9, r10, r11\n"
+        "    smmla \\a, \\a, \\m, \\r\n"
+        ".endr\n"
+        ".endm\n"
+        ".macro VOCR_K3_FN name, row, wp, relu\n"
+        ".align 5\n"
+        ".global \\name\n"
+        ".type \\name, %function\n"
+        "\\name:\n"
+        "    push {r4-r11, lr}\n"
+        "    sub sp, sp, #44\n"
+        "    ldmia r0, {r1-r10}\n"
+        "    stmia sp, {r1-r10}\n"
+        "    ldr r4, [r5]\n"
+        "1:\n"
+        "    ldr r0, [sp, #0]\n"
+        "    mov r5, r4\n"
+        "    mov r6, r4\n"
+        "    mov r7, r4\n"
+        "    mov r8, r4\n"
+        "    mov r9, r4\n"
+        "    mov r10, r4\n"
+        "    mov r11, r4\n"
+        "    ldr \\wp, [sp, #12]\n"
+        "    pld [r0, #64]\n"
+        "    cmp r0, #0\n"
+        "    beq 20f\n"
+        "    \\row 0\n"
+        "20:\n"
+        "    ldr r0, [sp, #4]\n"
+        "    ldr \\wp, [sp, #12]\n"
+        "    pld [r0, #64]\n"
+        "    cmp r0, #0\n"
+        "    beq 21f\n"
+        "    \\row 3\n"
+        "21:\n"
+        "    ldr r0, [sp, #8]\n"
+        "    ldr \\wp, [sp, #12]\n"
+        "    pld [r0, #64]\n"
+        "    cmp r0, #0\n"
+        "    beq 22f\n"
+        "    \\row 6\n"
+        "22:\n"
+        "    ldr r12, [sp, #16]\n"
+        "    mov r2, #1\n"
+        "    ldr r1, [sp, #20]\n"
+        "    ldr r0, [r12, #4]\n"
+        "    ldr r3, [r12, #8]\n"
+        ".if \\relu\n"
+        "    ldr r12, [sp, #36]\n"
+        ".endif\n"
+        "    sub r3, r3, #33\n"
+        "    mov r2, r2, lsl r3\n"
+        "    VOCR_RQ_MUL r0, r2\n"
+        "    add r3, r3, r3, lsl #3\n"
+        ".if \\relu\n"
+        "    cmp r12, #0\n"
+        "    bne 4f\n"
+        ".endif\n"
+        "    add pc, pc, r3, lsl #2\n"
+        "    nop\n"
+        "    VOCR_RQ_TAB ssat, 8, 3f\n"
+        ".if \\relu\n"
+        "4:\n"
+        "    add pc, pc, r3, lsl #2\n"
+        "    nop\n"
+        "    VOCR_RQ_TAB usat, 7, 3f\n"
+        ".endif\n"
+        "3:\n"
+        "    strb r4, [r1, #0]\n"
+        "    strb r5, [r1, #1]\n"
+        "    strb r6, [r1, #2]\n"
+        "    strb r7, [r1, #3]\n"
+        "    strb r8, [r1, #4]\n"
+        "    strb r9, [r1, #5]\n"
+        "    strb r10, [r1, #6]\n"
+        "    strb r11, [r1, #7]\n"
+        "    ldmia sp, {r4-r12}\n"
+        "    cmp r4, #0\n"
+        "    addne r4, r4, r10\n"
+        "    cmp r5, #0\n"
+        "    addne r5, r5, r10\n"
+        "    cmp r6, #0\n"
+        "    addne r6, r6, r10\n"
+        "    add r7, r7, #9\n"
+        "    add r8, r8, #16\n"
+        "    add r9, r9, r11\n"
+        "    subs r12, r12, #1\n"
+        "    stmia sp, {r4-r12}\n"
+        "    ldrne r4, [r8]\n"
+        "    bne 1b\n"
+        "    add sp, sp, #44\n"
+        "    pop {r4-r11, pc}\n"
+        ".size \\name, .-\\name\n"
+        ".endm\n"
+        "    VOCR_K3_FN vocr__k3_s1d1, VOCR_K3_S1D1, r1, 0\n"
+        "    VOCR_K3_FN vocr__k3_s1d2, VOCR_K3_S1D2, lr, 0\n"
+        "    VOCR_K3_FN vocr__k3_s1d4, VOCR_K3_S1D4, lr, 0\n"
+        "    VOCR_K3_FN vocr__k3_s2d1, VOCR_K3_S2D1, r1, 1\n"
+        ".macro VOCR_RQ_FN name, op, bits\n"
+        ".align 5\n"
+        ".global \\name\n"
+        ".type \\name, %function\n"
+        "\\name:\n"
+        "    push {r4-r11, lr}\n"
+        "    add r12, r1, #128\n"
+        "    sub sp, sp, #12\n"
+        "    str r3, [sp]\n"
+        "    str r12, [sp, #4]\n"
+        "1:\n"
+        "    ldr r12, [r1]\n"
+        "    ldr r4, [r0]\n"
+        "    ldr r5, [r0, #32]\n"
+        "    ldr r6, [r0, #64]\n"
+        "    ldr r7, [r0, #96]\n"
+        "    add r4, r4, r12\n"
+        "    ldr r8, [r0, #128]\n"
+        "    add r5, r5, r12\n"
+        "    ldr r9, [r0, #160]\n"
+        "    add r6, r6, r12\n"
+        "    ldr r10, [r0, #192]\n"
+        "    add r7, r7, r12\n"
+        "    ldr r11, [r0, #224]\n"
+        "    add r8, r8, r12\n"
+        "    ldr r3, [r1, #8]\n"
+        "    add r9, r9, r12\n"
+        "    add r10, r10, r12\n"
+        "    add r11, r11, r12\n"
+        "    ldr r12, [r1, #4]\n"
+        "    sub r3, r3, #33\n"
+        "    mov lr, #1\n"
+        "    mov lr, lr, lsl r3\n"
+        "    VOCR_RQ_MUL r12, lr\n"
+        "    add r3, r3, r3, lsl #3\n"
+        "    add r0, r0, #4\n"
+        "    add pc, pc, r3, lsl #2\n"
+        "    nop\n"
+        "    VOCR_RQ_TAB \\op, \\bits, 3f\n"
+        "3:\n"
+        "    ldr r3, [sp]\n"
+        "    strb r4, [r2, #0]\n"
+        "    strb r5, [r2, #1]\n"
+        "    strb r6, [r2, #2]\n"
+        "    strb r7, [r2, #3]\n"
+        "    strb r8, [r2, #4]\n"
+        "    strb r9, [r2, #5]\n"
+        "    strb r10, [r2, #6]\n"
+        "    strb r11, [r2, #7]\n"
+        "    ldr r12, [sp, #4]\n"
+        "    add r1, r1, #16\n"
+        "    add r2, r2, r3\n"
+        "    cmp r1, r12\n"
+        "    bne 1b\n"
+        "    add sp, sp, #12\n"
+        "    pop {r4-r11, pc}\n"
+        ".size \\name, .-\\name\n"
+        ".endm\n"
+        "    VOCR_RQ_FN vocr__rq8_relu, usat, 7\n"
+        "    VOCR_RQ_FN vocr__rq8, ssat, 8\n"
+        ".align 5\n"
+        ".global vocr__k1_in\n"
+        ".type vocr__k1_in, %function\n"
+        "vocr__k1_in:\n"
+        "    push {r4-r11, lr}\n"
+        "    ldr r12, [sp, #36]\n"
+        "    ldr lr, [sp, #40]\n"
+        "1:\n"
+        "    ldmia r0!, {r4-r7}\n"
+        "    subs lr, lr, #2\n"
+        "    pkhbt r8, r4, r6, lsl #16\n"
+        "    pkhtb r10, r6, r4, asr #16\n"
+        "    pkhbt r6, r5, r7, lsl #16\n"
+        "    pkhtb r7, r7, r5, asr #16\n"
+        "    sxtb16 r9, r8, ror #8\n"
+        "    sxtb16 r8, r8\n"
+        "    sxtb16 r11, r10, ror #8\n"
+        "    sxtb16 r10, r10\n"
+        "    strd r8, r9, [r1], #8\n"
+        "    sxtb16 r5, r6, ror #8\n"
+        "    strd r10, r11, [r2], #8\n"
+        "    sxtb16 r4, r6\n"
+        "    sxtb16 r9, r7, ror #8\n"
+        "    sxtb16 r8, r7\n"
+        "    strd r4, r5, [r3], #8\n"
+        "    strd r8, r9, [r12], #8\n"
+        "    bne 1b\n"
+        "    pop {r4-r11, pc}\n"
+        ".size vocr__k1_in, .-vocr__k1_in\n"
+        ".purgem VOCR_K3_S1D1\n"
+        ".purgem VOCR_K3_S1D2\n"
+        ".purgem VOCR_K3_S1D4\n"
+        ".purgem VOCR_K3_S2D1\n"
+        ".purgem VOCR_RQ_TAB\n"
+        ".purgem VOCR_RQ_MUL\n"
+        ".purgem VOCR_K3_FN\n"
+        ".purgem VOCR_RQ_FN\n"
+        ".popsection\n");
+#else
+#define TS_ARM11_ASM 0
 #endif
 
-/* K3_BLOCK for one input plane per output channel (depthwise, or cin = 1), through ts_k3x8 */
+/* K3_BLOCK for one input plane per output channel (depthwise, or cin = 1). rq: every channel of the layer is
+ * TS_RQ32's with a shift of 33..44 (vocr_textspot6_pack_simd32) */
 static void k3_block_one(const int8_t *w, const Chan *ch, int32_t lo, unsigned cin, unsigned cout, int depthwise,
                          const int8_t *const *rows, const int *valid, size_t plane, unsigned d, unsigned j0,
-                         int8_t *out, size_t ostride, unsigned n, unsigned S)
+                         int8_t *out, size_t ostride, unsigned n, unsigned S, int rq)
 {
     unsigned c, ky;
+#if TS_ARM11_ASM
+    if (rq && n == BLK && (S == 2u ? d == 1u : lo != 0 && (d == 1u || d == 2u || d == 4u))) {
+        TsK3Job j;
+        for (ky = 0; ky < 3u; ky++) j.x[ky] = valid[ky] ? rows[ky] + (size_t)j0 * S : NULL;
+        j.w = w;
+        j.ch = ch;
+        j.out = out;
+        j.plane = depthwise ? (uint32_t)plane : 0u;
+        j.ostride = (uint32_t)ostride;
+        j.cout = cout;
+        j.relu = lo == 0;
+        if (S == 2u) vocr__k3_s2d1(&j);
+        else if (d == 1u) vocr__k3_s1d1(&j);
+        else if (d == 2u) vocr__k3_s1d2(&j);
+        else vocr__k3_s1d4(&j);
+        return;
+    }
+#endif
+    (void)rq;
     for (c = 0; c < cout; c++) {
         const size_t first = (depthwise ? c : 0u) * plane + (size_t)j0 * S;
         const int8_t *r3[3];
         Acc a;
         for (ky = 0; ky < 3u; ky++) r3[ky] = valid[ky] ? rows[ky] + first : NULL;
-        if (S == 1u) ts_k3x8_s1(r3, w + 9u * c, d, a.v);
-        else ts_k3x8_s2(r3, w + 9u * c, d, a.v);
+        ts_k3x8(r3, w + 9u * c, d, a.v, S);
         store_acc(a, &ch[c], lo, out + c * ostride, n);
     }
     (void)cin;
@@ -1613,12 +1946,12 @@ static int k1_packable(const vocr_textspot_layer *L)
 }
 
 static void k1_block(const int8_t *w, const Chan *ch, int32_t lo, unsigned cin, unsigned cout, const int8_t *in,
-                     int8_t *out, size_t ostride, unsigned n, int packed)
+                     int8_t *out, size_t ostride, unsigned n, int packed, int rq)
 {
     /* the inputs as vocr__k2x8 reads them: for pixels 2i and 2i + 1, per pair of input channels one word
      * (x_2i(q), x_2i(q + 1)) then one word (x_2i+1(q), x_2i+1(q + 1)); + 2 words of slack (the kernel reads 8
      * bytes past x) */
-    uint32_t xq[BLK / 2u][MAXCH + 2u];
+    uint32_t xq[BLK / 2u][MAXCH + 2u] TS_ALIGN8;
     int32_t sums[16];
     const unsigned np = cin / 2u;
     unsigned i, q, nb, j, p;
@@ -1626,6 +1959,25 @@ static void k1_block(const int8_t *w, const Chan *ch, int32_t lo, unsigned cin, 
         k1_block_c(w, ch, lo, cin, cout, in, out, ostride, n);
         return;
     }
+#if TS_ARM11_ASM
+    if (rq && !((uintptr_t)in & 3u)) {
+        /* Kotoba3DS: the whole block in assembly (the steps of the C code below) */
+        int32_t sb[BLK / 2u][16];
+        const unsigned np2 = (n + 1u) / 2u;
+        vocr__k1_in(in, xq[0], xq[1], xq[2], xq[3], cin);
+        for (nb = 0; nb < cout / 8u; nb++, w += (size_t)8u * cin, ch += 8u, out += 8u * ostride) {
+            int8_t part[8u * BLK], *o = n == BLK ? out : part;
+            for (i = 0; i < np2; i++) vocr__k2x8(w, xq[i], np, sb[i]);
+            if (lo == 0) vocr__rq8_relu(sb[0], ch, o, n == BLK ? ostride : BLK);
+            else vocr__rq8(sb[0], ch, o, n == BLK ? ostride : BLK);
+            if (n != BLK) /* the row's last pixels: only they are written */
+                for (j = 0; j < 8u; j++)
+                    for (p = 0; p < n; p++) out[(size_t)j * ostride + p] = part[j * BLK + p];
+        }
+        return;
+    }
+#endif
+    (void)rq;
     if (!((uintptr_t)in & 3u)) {
         /* Kotoba3DS: a pair of input channels' 4 pixels at a time: words a = bytes (q: p0 p1 p2 p3) and b = (q + 1:
          * p0 p1 p2 p3); PKHBT a, b << 16 = (q:p0, q:p1, q+1:p0, q+1:p1), whose SXTB16 is pixel p0's word and SXTB16
@@ -1727,7 +2079,7 @@ static void k1_block(const int8_t *w, const Chan *ch, int32_t lo, unsigned cin, 
     }
 }
 #else
-#define k1_block(w, ch, lo, cin, cout, in, out, ostride, n, packed) k1_block_c(w, ch, lo, cin, cout, in, out, ostride, n)
+#define k1_block(w, ch, lo, cin, cout, in, out, ostride, n, packed, rq) k1_block_c(w, ch, lo, cin, cout, in, out, ostride, n)
 #endif
 #endif
 
@@ -1748,10 +2100,10 @@ static void chain(const Net *t, unsigned from, unsigned to, const int8_t *in, in
         int8_t *o = last ? dst : a;
 #if TS_SIMD32
         k1_block(weights(L), t->chan + t->run[l].chan, L->relu ? 0 : -128, L->cin, L->cout, in, o,
-                 last ? dstride : BLK, last ? n : BLK, t->m->packed && k1_packable(L));
+                 last ? dstride : BLK, last ? n : BLK, t->m->packed && k1_packable(L), (int)(t->m->rq >> l & 1u));
 #else
         k1_block(weights(L), t->chan + t->run[l].chan, L->relu ? 0 : -128, L->cin, L->cout, in, o,
-                 last ? dstride : BLK, last ? n : BLK, 0);
+                 last ? dstride : BLK, last ? n : BLK, 0, 0);
 #endif
         in = o;
         a = b;
@@ -2146,7 +2498,7 @@ static void row_block(const RowJob *jb, unsigned j0, int8_t *blk)
 #if TS_SIMD32
         if ((L->kind == 1u || L->cin == 1u) && (s == 1u || s == 2u))  /* one input plane per output channel */
             k3_block_one(weights(L), ch, lo, L->cin, L->cout, L->kind == 1u, rows, valid, r->plane, d, j0, o,
-                         nx == l + 1u ? ds : BLK, nx == l + 1u ? n : BLK, s);
+                         nx == l + 1u ? ds : BLK, nx == l + 1u ? n : BLK, s, (int)(t->m->rq >> l & 1u));
         else
 #endif
         if (s == 1u)

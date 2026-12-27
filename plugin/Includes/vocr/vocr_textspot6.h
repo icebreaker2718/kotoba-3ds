@@ -117,6 +117,8 @@ typedef struct {
     unsigned short slot_stride[VOCR_TEXTSPOT6_MAX_MAPS]; /* the stride of its maps */
     unsigned loaded;
     unsigned packed;            /* Kotoba3DS: the 1x1 layers' weights reordered by vocr_textspot6_pack_simd32 */
+    unsigned rq;                /* Kotoba3DS: bit l: layer l's channels all have shifts and biases the ARM11 assembly
+                                   takes (set by vocr_textspot6_pack_simd32) */
 } vocr_textspot6;
 
 /* A text box in frame pixels, padded as #97's boxes are (max(2, 18% of the size across) on every side, clipped to

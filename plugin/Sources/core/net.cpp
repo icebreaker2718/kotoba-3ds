@@ -1,7 +1,6 @@
 #include "core/net.hpp"
 
 #include <arpa/inet.h>
-#include <netdb.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
@@ -21,23 +20,16 @@
 namespace kt {
 
 #ifdef __3DS__
-static u32 *g_socBuf = nullptr;  // the reserved block (netReserve), or allocated by netStart and freed by netStop
+static u32 *g_socBuf = nullptr;  // taken by netStart when nothing is lent, freed by netStop
 static u32 g_socSize = 0;
 static bool g_socUp = false;
-static bool g_socReserved = false;  // g_socBuf is netReserve's: kept for the whole session
 static u32 *g_lentBuf = nullptr;     // netLend's memory, page-aligned
 static u32 g_lentSize = 0;
 static bool g_socLent = false;       // the running service is in the lent memory
 static u32 g_curSize = 0;            // the running service's buffer
-// Largest first. After a long session the plugin's heap is in pieces: ~1 MB free but no single
-// 512 KB page-aligned block, which made every "Make Anki cards" fail until the game restarted.
-// One connection at a time needs far less than 512 KB, so smaller blocks are tried before giving up.
-// Only when the reserved block (netReserve) couldn't be had at game start.
+// Largest first: the heap may have no single 512 KB page-aligned piece left, and one connection at a time works
+// with far less.
 static const u32 kSocBufSizes[] = {0x80000, 0x40000, 0x20000};
-// After a read, the model and the reader's buffers leave ~600 KB of the plugin's heap; a 512 KB block taken then
-// left too little to send a card (owner, 2026-11-03: the 16 KB reply buffer failed, the plugin aborted). So a
-// 128 KB block is taken at game start, while the heap is still in one piece, and kept for the whole session.
-static const u32 kSocReserveBytes = 0x20000;
 static int closeSock(int s) { return closesocket(s); }
 #else
 static int closeSock(int s) { return close(s); }
@@ -81,31 +73,9 @@ bool netInLentMemory() {
 uint32_t netBufferSize() {
 #ifdef __3DS__
     if (g_socUp) return g_curSize;
-    if (g_lentBuf) return g_lentSize;
-    return g_socReserved ? g_socSize : 0;
+    return g_lentBuf ? g_lentSize : 0;
 #else
     return 0;
-#endif
-}
-
-bool netReserve() {
-#ifdef __3DS__
-    if (g_socReserved) return true;
-    if (g_socUp || g_socBuf) return false;
-    if (!(g_socBuf = (u32 *)memalign(0x1000, kSocReserveBytes))) return false;
-    g_socSize = kSocReserveBytes;
-    g_socReserved = true;
-    return true;
-#else
-    return false;
-#endif
-}
-
-bool netReserved() {
-#ifdef __3DS__
-    return g_socReserved;
-#else
-    return false;
 #endif
 }
 
@@ -141,7 +111,7 @@ bool netStart(std::string &error) {
         else
             snprintf(msg, sizeof(msg), "network unavailable in this game (socInit %08lX)", (unsigned long)r);
         error = msg;
-        if (!g_socReserved && !g_socLent) {
+        if (!g_socLent) {
             free(g_socBuf);
             g_socBuf = nullptr;
             g_socSize = 0;
@@ -161,7 +131,7 @@ void netStop() {
     if (g_socUp) {
         socExit();
         g_socUp = false;
-        if (!g_socReserved && !g_socLent) {  // a block of the moment goes back (reserved / lent memory stays)
+        if (!g_socLent) {  // a block of the moment goes back (lent memory stays)
             free(g_socBuf);
             g_socBuf = nullptr;
             g_socSize = 0;
@@ -201,16 +171,12 @@ static int connectTo(const std::string &host, int port, int timeoutMs, std::stri
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
-    bool named = inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1;
-    const std::string who = named ? host : "the PC at " + host;
-    if (named) {
-        hostent *he = gethostbyname(host.c_str());  // a name (internet services), not an IP
-        if (!he || he->h_addrtype != AF_INET || !he->h_addr_list || !he->h_addr_list[0]) {
-            error = "could not look up " + host + " (no internet connection?)";
-            return -1;
-        }
-        memcpy(&addr.sin_addr, he->h_addr_list[0], sizeof(addr.sin_addr));
+    // always a number: parseHostPort and netDiscover give nothing else
+    if (inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1) {
+        error = "not an address: " + host;
+        return -1;
     }
+    const std::string who = "the PC at " + host;
     int s = socket(AF_INET, SOCK_STREAM, 0);
     if (s < 0) { error = "could not open a socket" + errStr("socket", errno); return -1; }
     int flags = fcntl(s, F_GETFL, 0);
@@ -237,8 +203,7 @@ static int connectTo(const std::string &host, int port, int timeoutMs, std::stri
             } else if (errno == EINPROGRESS || errno == EALREADY || errno == EWOULDBLOCK) {
                 lastErr = errno;  // still connecting
             } else {
-                error = "could not reach " + who + (named ? "" : " (is ocr_server.py running?)") +
-                        errStr("connect", errno);
+                error = "could not reach " + who + " (is ocr_server.py running?)" + errStr("connect", errno);
                 closeSock(s);
                 return -1;
             }
@@ -315,6 +280,7 @@ static bool readReply(int s, int timeoutMs, std::string &body, std::string &erro
         while (!error.empty() && (error.back() == '\n' || error.back() == '\r')) error.pop_back();
         return false;
     }
+    if (contentLength >= 0 && body.size() < (size_t)contentLength) { error = "the answer was cut short"; return false; }
     return true;
 }
 
@@ -381,11 +347,6 @@ static bool readReplyTo(int s, int timeoutMs, ReplySink &sink, std::string &erro
     return true;
 }
 
-int netConnect(const std::string &host, int port, int timeoutMs, std::string &error) {
-    return connectTo(host, port, timeoutMs, error);
-}
-void netClose(int s) { if (s >= 0) closeSock(s); }
-bool netWait(int s, bool forRead, int timeoutMs) { return waitFor(s, forRead ? POLLIN : POLLOUT, timeoutMs); }
 
 bool netPing(const std::string &host, int port, int timeoutMs, std::string &error) {
     int s = connectTo(host, port, timeoutMs, error);
@@ -511,40 +472,6 @@ bool netDiscover(int port, int timeoutMs, std::string &hostOut, int &portOut, st
     closeSock(s);
     if (!found) error = "no PC running ocr_server.py was found on this network";
     return found;
-}
-
-bool parseOcrReply(const std::string &body, std::string &sentence, std::vector<std::string> &chunks,
-                   std::string &error) {
-    sentence.clear();
-    chunks.clear();
-    if (body.compare(0, 8, "KOTOBA1\n") != 0) { error = "unexpected answer from the OCR server"; return false; }
-    size_t a = 8, b = body.find('\n', a);
-    sentence = body.substr(a, b == std::string::npos ? std::string::npos : b - a);
-    if (b != std::string::npos) {
-        size_t c = body.find('\n', b + 1);
-        std::string line = body.substr(b + 1, c == std::string::npos ? std::string::npos : c - b - 1);
-        size_t start = 0;
-        while (start <= line.size() && !line.empty()) {
-            size_t t = line.find('\t', start);
-            std::string piece = line.substr(start, t == std::string::npos ? std::string::npos : t - start);
-            if (!piece.empty()) chunks.push_back(piece);
-            if (t == std::string::npos) break;
-            start = t + 1;
-        }
-    }
-    std::string joined;
-    for (const std::string &c : chunks) joined += c;
-    if (joined != sentence) {  // fall back to one chunk per character
-        chunks.clear();
-        for (size_t i = 0; i < sentence.size();) {
-            size_t j = i + 1;
-            while (j < sentence.size() && ((unsigned char)sentence[j] & 0xC0) == 0x80) j++;
-            chunks.push_back(sentence.substr(i, j - i));
-            i = j;
-        }
-    }
-    if (sentence.empty()) { error = "no text found on the screen (try cropping to the text box)"; return false; }
-    return true;
 }
 
 }  // namespace kt

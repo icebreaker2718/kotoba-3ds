@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "bmp_rgb.hpp"
 #include "core/bmp.hpp"
 #include "core/correct.hpp"
 #include "core/local_ocr.hpp"

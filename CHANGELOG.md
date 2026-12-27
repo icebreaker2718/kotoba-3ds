@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0
+
+**Support for the Old 3ds**: Installation and usage is the same as with the New 3ds. Note: certain games which require more memory will need to restart one time to setup.
+
+**Support for yomitan dictionaries**: Includes definitions, frequency, and pitch accent dictionaries. The plugin ships with the latest Jitendex. The ds doesn't support them natively, so there is a tool if you would like to convert your own dictionaries.
+
+**Minor bug fixes/changes**: 
+- fixed a few edge cases that could result in a crash.
+- lookups that start with a number now lookup as if its a kanji form (10 -> 十、3つ->三つ, etc). 
+- Improved performance. Should now be slightly faster on new 3ds devices.
+
 ## 1.2.0
 
 This release makes reading faster and fixes running out of memory in long sessions. You can
@@ -12,7 +23,7 @@ see [UPDATING.md](UPDATING.md).
 Each release now has **Kotoba3DS-SD.zip**: the plugin, the dictionary and the OCR models,
 already in their SD card folders. With [3dsDL](https://ankush.one/3dsDL/), scan its QR code,
 then extract the zip at the root of the card, and everything is in place. No SD card reader
-needed. The steps are in the [README](README.md#install-over-wi-fi-with-3dsdl).
+needed. The steps are in the [README](README.md#option-a-over-wi-fi-with-3dsdl-recommended).
 
 ### Faster reading
 

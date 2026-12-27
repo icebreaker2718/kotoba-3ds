@@ -12,9 +12,8 @@ note per word through AnkiConnect.
   python mine.py --clear          after importing, remove imported words from the 3DS log
   python mine.py known            put the words of your Anki cards on the 3DS (green there)
 
-Needs: Anki with the AnkiConnect add-on (2055492159), `pip install pillow`.
-Optional: `pip install manga-ocr`, only for words saved by old plugin versions, which didn't
-keep the sentence (it is then read off the screenshot).
+Needs: Anki with the AnkiConnect add-on (2055492159).
+Better with: `pip install pillow` (smaller screenshots on the cards).
 """
 import argparse
 import base64
@@ -25,12 +24,14 @@ import json
 import os
 import re
 import sys
+import threading
 import html
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import enrich  # noqa: E402
+import picture  # noqa: E402
 import yomitan  # noqa: E402
 DEFAULT_CONFIG = {
     "source": {
@@ -94,14 +95,6 @@ DEFAULT_CONFIG = {
         "enabled": True,
         "sources": ["local", "jpod101", "jpod101-alt", "lingualibre", "forvo"],
         "forvo_key": "",
-    },
-    "ocr": {
-        "_comment": "engine: manga-ocr or none. crop: [left, top, right, bottom] in top-screen pixels "
-                    "(400x240); set it to your game's text box for much better OCR. "
-                    "Per-game crops go in game_crops keyed by title id.",
-        "engine": "manga-ocr",
-        "crop": [0, 0, 400, 240],
-        "game_crops": {},
     },
     "picture": {"format": "webp", "scale": 2},
     "known": {
@@ -169,20 +162,34 @@ def load_config(path):
     return cfg
 
 
+_state_lock = threading.RLock()  # ocr_server.py reads and writes imported.json from several threads
+
+
 def load_state():
-    if os.path.exists(STATE_FILE):
-        with open(STATE_FILE, encoding="utf-8") as f:
-            return set(json.load(f))
-    return set()
+    with _state_lock:
+        if os.path.exists(STATE_FILE):
+            with open(STATE_FILE, encoding="utf-8") as f:
+                return set(json.load(f))
+        return set()
 
 
 def save_state(done):
-    with open(STATE_FILE, "w", encoding="utf-8") as f:
-        json.dump(sorted(done), f, ensure_ascii=False, indent=0)
+    """Through a .tmp file: stopped halfway (Ctrl+C), the old list is still whole."""
+    with _state_lock:
+        tmp = STATE_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(sorted(done), f, ensure_ascii=False, indent=0)
+        os.replace(tmp, STATE_FILE)
 
 
 def row_key(row):
-    return f"{row['time']}|{row['title_id']}|{row['expression']}"
+    """What tells one saved word from the others: also two readings of a word (上手) saved within the same second."""
+    return f"{row['time']}|{row['title_id']}|{row['expression']}|{row.get('reading', '')}|{row.get('entry', '')}"
+
+
+def is_done(row, done):
+    """Whether the word has its card. imported.json's older lines have no reading and entry."""
+    return row_key(row) in done or f"{row['time']}|{row['title_id']}|{row['expression']}" in done
 
 
 # ---------------------------------------------------------------------------
@@ -214,8 +221,11 @@ class LocalSource(Source):
             return None
 
     def write(self, rel, data):
-        with open(self._p(rel), "wb") as f:
+        """Through a .tmp file: stopped halfway (the card pulled out), the old file is still whole."""
+        tmp = self._p(rel) + ".tmp"
+        with open(tmp, "wb") as f:
             f.write(data)
+        os.replace(tmp, self._p(rel))
 
 
 class FtpSource(Source):
@@ -285,6 +295,19 @@ def anki(cfg, action, **params):
     return resp.get("result")
 
 
+def check_anki(cfg):
+    """Raises AnkiError when no card could be made now: Anki is closed, or the note type or deck in config.json isn't
+    there, or the note type's first field would stay empty (Anki refuses such a note)."""
+    a = cfg["anki"]
+    have = anki(cfg, "modelFieldNames", modelName=a["note_type"]) or []
+    filled = {f.lower() for f, t in a["fields"].items() if t.strip()}
+    if not have or have[0].lower() not in filled:
+        raise AnkiError(f'Nothing in anki.fields (config.json) fills the first field of the note type '
+                        f'"{a["note_type"]}". Run mine.py setup on the PC.')
+    if a["deck"].casefold() not in {d.casefold() for d in anki(cfg, "deckNames") or []}:
+        raise AnkiError(f'Anki has no deck "{a["deck"]}". Run mine.py setup on the PC.')
+
+
 # ---------------------------------------------------------------------------
 # words that already have cards (green on the 3DS)
 # ---------------------------------------------------------------------------
@@ -349,13 +372,25 @@ def run_known(cfg, args):
     return 0
 
 
-def setup_anki(cfg):
+def save_anki_fields(path, fields):
+    """Writes anki.fields into config.json, leaving the rest of the file as the user has it."""
+    with open(path, encoding="utf-8") as f:
+        raw = json.load(f)
+    raw.setdefault("anki", {})["fields"] = dict(fields)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(raw, f, ensure_ascii=False, indent=2)
+
+
+def setup_anki(cfg, config_path):
     a = cfg["anki"]
+    if a["note_type"] == "Kotoba3DS" and set(a["fields"]) != set(KOTOBA_FIELDS):
+        # the note type this tool makes has its own fields: the defaults (Lapis's) would leave every card empty
+        a["fields"] = dict(KOTOBA_FIELDS)
+        save_anki_fields(config_path, KOTOBA_FIELDS)
+        print("Set anki.fields in config.json to the Kotoba3DS note type's fields.")
     fields = list(a["fields"].keys())
     if a["note_type"] not in anki(cfg, "modelNames"):
         if a["note_type"] == "Kotoba3DS":
-            fields = list(KOTOBA_FIELDS)
-            a["fields"] = dict(KOTOBA_FIELDS)
             anki(cfg, "createModel", modelName="Kotoba3DS", inOrderFields=fields, css=NOTE_CSS,
                  isCloze=False, cardTemplates=[{"Name": "Recognition", "Front": NOTE_FRONT, "Back": NOTE_BACK}])
             print('Created note type "Kotoba3DS".')
@@ -445,9 +480,6 @@ class Enricher:
             names.append(n)
         print("Audio: " + (", ".join(names) if au.get("enabled") else "off"))
 
-    def definition_html(self, expression, reading, fallback_text):
-        return self.lookup_definition(expression, reading, fallback_text)[0]
-
     def lookup_definition(self, expression, reading, fallback_text):
         """-> (definition HTML, whether one of the dictionaries had the word). Without, the 3DS's
         own definition (fallback_text) is used."""
@@ -504,46 +536,37 @@ def pos_codes_of(definition):
 
 
 # ---------------------------------------------------------------------------
-# screenshots + OCR
+# screenshots
 # ---------------------------------------------------------------------------
+NO_PILLOW = ("Pillow isn't installed: cards still get their screenshot, as a bigger PNG file instead of WebP.\n"
+             "  For smaller ones: {python} -m pip install pillow  (then start this again)")
+
+
+def pillow_note(log=print):
+    """Says once, at start, what is different without Pillow."""
+    if picture.pillow_missing():
+        python = f'"{sys.executable}"' if " " in sys.executable else sys.executable or "python"
+        log(NO_PILLOW.format(python=python))
+
+
 def _decode_qoi(data):
     """A QOI image (the plugin's screenshots) -> RGB image, for Pillow versions that can't read QOI."""
     from PIL import Image
-    w, h = int.from_bytes(data[4:8], "big"), int.from_bytes(data[8:12], "big")
-    out = bytearray(w * h * 3)
-    index = [(0, 0, 0, 0)] * 64
-    r, g, b, a = 0, 0, 0, 255
-    p, o, n = 14, 0, w * h * 3
-    while o < n:
-        op = data[p]; p += 1
-        if op == 0xFE:
-            r, g, b = data[p], data[p + 1], data[p + 2]; p += 3
-        elif op == 0xFF:
-            r, g, b, a = data[p], data[p + 1], data[p + 2], data[p + 3]; p += 4
-        elif op >> 6 == 0:
-            r, g, b, a = index[op]
-        elif op >> 6 == 1:
-            r = (r + ((op >> 4) & 3) - 2) & 255; g = (g + ((op >> 2) & 3) - 2) & 255; b = (b + (op & 3) - 2) & 255
-        elif op >> 6 == 2:
-            dg = (op & 63) - 32; x = data[p]; p += 1
-            r = (r + dg + (x >> 4) - 8) & 255; g = (g + dg) & 255; b = (b + dg + (x & 15) - 8) & 255
-        else:
-            for _ in range((op & 63) + 1):
-                if o >= n:
-                    break
-                out[o:o + 3] = bytes((r, g, b)); o += 3
-            continue
-        index[(r * 3 + g * 5 + b * 7 + a * 11) % 64] = (r, g, b, a)
-        out[o:o + 3] = bytes((r, g, b)); o += 3
-    return Image.frombytes("RGB", (w, h), bytes(out))
+    pic = picture.read(data)
+    return Image.frombytes("RGB", pic.size, pic.rgb)
 
 
 def open_screenshot(data):
     """A screenshot the plugin saved (QOI, or BMP from older versions) as an RGB image: the
-    screen(s) it read: top 400x240, touchscreen 320x240, or both 400x480."""
+    screen(s) it read: top 400x240, touchscreen 320x240, or both 400x480. A Pillow image, or a
+    picture.Picture when Pillow isn't installed."""
+    if picture.pillow_missing():
+        return picture.read(data)
     from PIL import Image
     try:
-        return Image.open(io.BytesIO(data)).convert("RGB")
+        img = Image.open(io.BytesIO(data))  # only its header is read here
+        picture.check_size(*img.size)
+        return img.convert("RGB")
     except Exception:
         if data[:4] == b"qoif":
             return _decode_qoi(data)
@@ -555,9 +578,11 @@ def top_screen(bmp_bytes):
 
 
 def encode_picture(img, cfg):
-    from PIL import Image
     pc = cfg["picture"]
     scale = max(1, int(pc.get("scale", 1)))
+    if isinstance(img, picture.Picture):  # no Pillow: PNG, whatever the format asked for
+        return img.png(scale, small=True), "png"
+    from PIL import Image
     if scale > 1:
         img = img.resize((img.width * scale, img.height * scale), Image.NEAREST)
     fmt = pc.get("format", "webp").lower()
@@ -571,28 +596,6 @@ def encode_picture(img, cfg):
         img.save(buf, "WEBP", quality=85)
         fmt = "webp"
     return buf.getvalue(), fmt
-
-
-_ocr_model = None
-
-
-def ocr_sentence(img, cfg, title_id):
-    oc = cfg["ocr"]
-    if oc.get("engine", "none") != "manga-ocr":
-        return ""
-    global _ocr_model
-    if _ocr_model is None:
-        try:
-            from manga_ocr import MangaOcr
-        except ImportError:
-            print("  (manga-ocr not installed: pip install manga-ocr - leaving Sentence empty)")
-            oc["engine"] = "none"
-            return ""
-        print("  loading manga-ocr (first time takes a while)...")
-        _ocr_model = MangaOcr()
-    import ocrprep
-    box = ocrprep.crop_for(cfg, title_id, img)
-    return ocrprep.read_box(_ocr_model, img.crop(tuple(box))).strip()
 
 
 KANJI = re.compile(r"[\u3400-\u9fff\u3005]")
@@ -609,7 +612,7 @@ def sentence_from_device(row):
 
 
 def highlight(sentence, expression, reading):
-    """Bold the word in the OCR'd sentence. A conjugated word is found by the longest
+    """Bold the word in the sentence. A conjugated word is found by the longest
     prefix it shares with the dictionary form (食べる -> 食べ in 食べなかった), and the
     hiragana that follow are bolded with it."""
     if not sentence:
@@ -752,13 +755,11 @@ def enrich_row(enricher, row, log=print):
 
 
 def make_card(cfg, enricher, row, img=None, dry_run=False, log=print):
-    """Builds and adds one note. img: top-screen PIL image or None.
+    """Builds and adds one note. img: open_screenshot()'s image or None.
     -> "added" | "duplicate" | "failed" | "unreachable" | "dry"."""
     label = f"{row['expression']}【{row['reading']}】"
-    sentence, picture_html, media = "", "", None
+    sentence, picture_html, media = "", "", None  # (versions before the 3DS read the screen itself kept no sentence)
     if img is not None:
-        if not row["sentence"]:
-            sentence = highlight(ocr_sentence(img, cfg, row["title_id"]), row["expression"], row["reading"])
         pic, ext = encode_picture(img, cfg)
         stamp = re.sub(r"\D", "", row["time"])
         fname = f"kotoba3ds_{stamp}_{row['title_id'][-8:] or 'game'}.{ext}"
@@ -805,10 +806,18 @@ def make_card(cfg, enricher, row, img=None, dry_run=False, log=print):
     return "added"
 
 
+def without_done(data, done):
+    """mined.tsv without the words that have their cards. Every other line stays as it is, byte for byte."""
+    keep = [l for l in data.splitlines()
+            if l.startswith(b"#") or any(not is_done(r, done) for r in parse_log(l))]
+    return b"\n".join(keep) + b"\n"
+
+
 def mark_done(row):
-    done = load_state()
-    done.add(row_key(row))
-    save_state(done)
+    with _state_lock:
+        done = load_state()
+        done.add(row_key(row))
+        save_state(done)
 
 
 def run_import(cfg, args):
@@ -820,7 +829,7 @@ def run_import(cfg, args):
             print("No mined.tsv on the 3DS yet - save a word in the plugin first.")
             return 0
         rows = parse_log(data)
-        new = [r for r in rows if row_key(r) not in done]
+        new = [r for r in rows if not is_done(r, done)]
         print(f"{len(rows)} saved words, {len(new)} new" +
               (f" ({len(rows) - len(new)} already made into cards)." if len(rows) != len(new) else "."))
         enricher = Enricher(cfg) if new else None
@@ -857,10 +866,10 @@ def run_import(cfg, args):
                     print("Not flagged (Anki kept them open in an editor): " + ", ".join(PENDING_FLAGS.values())
                           + ". Flag them by hand (Ctrl+1 in the Browse window), or close the editor and run again.")
             if args.clear and failed == 0:
-                keep = [l for l in data.decode("utf-8").splitlines()
-                        if l.startswith("#") or (l.strip() and row_key(parse_log(l.encode())[0]) not in done)]
-                src.write("mined.tsv", ("\n".join(keep) + "\n").encode())
-                print("Cleared imported words from the 3DS log.")
+                now = src.read("mined.tsv")  # again: a word may have been saved while the cards were made
+                if now is not None:
+                    src.write("mined.tsv", without_done(now, done))
+                    print("Cleared imported words from the 3DS log.")
         return 1 if failed else 0
     finally:
         src.close()
@@ -875,7 +884,6 @@ def main():
     ap.add_argument("--ftp", help="HOST[:PORT] of ftpd on the 3DS (overrides config)")
     ap.add_argument("--sd", help="path where the SD card is mounted (overrides config)")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--no-ocr", action="store_true")
     ap.add_argument("--clear", action="store_true", help="remove imported words from the 3DS log afterwards")
     args = ap.parse_args()
 
@@ -887,11 +895,11 @@ def main():
         if args.command != "setup":
             return 0
         cfg = load_config(args.config)
-    if args.no_ocr:
-        cfg["ocr"]["engine"] = "none"
+    if args.command != "known":
+        pillow_note()
     try:
         if args.command == "setup":
-            setup_anki(cfg)
+            setup_anki(cfg, args.config)
             return 0
         if args.command == "known":
             return run_known(cfg, args)

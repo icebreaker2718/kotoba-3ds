@@ -2,7 +2,7 @@ Author: Kotoba3DS
 
 Version: # Plugin version
     Major: 1
-    Minor: 2
+    Minor: 3
     Revision: 0
 
 Targets: # Low TitleId of games which are compatibles with this plugin (0 for all)
@@ -22,3 +22,7 @@ Compatibility: Any
 MemorySize: 5MiB
 
 UsePrivateMemory: true
+
+# Old 3DS: Luma leaves the plugin in place while the HOME Menu is open. Swapping it out doesn't work with private
+# memory ("Couldn't map exe memory block", 0xE0A01BF5, at the next game's start; docs/dev-history.md, 2026-12-17)
+SwapNotNeeded: true

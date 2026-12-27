@@ -18,7 +18,7 @@ static uint32_t firstCp(const std::string &s) {
     return s.empty() ? 0 : utf8Next(s, i);
 }
 
-unsigned wordCover(Dictionary &dict, const std::string &text, size_t byte, size_t len) {
+unsigned wordCover(Dictionary &dict, const std::string &text, size_t byte, size_t len, unsigned enough) {
     // starts: this character and up to 4 before it
     std::vector<size_t> starts;
     for (size_t i = 0; i < text.size() && i <= byte;) {
@@ -28,13 +28,15 @@ unsigned wordCover(Dictionary &dict, const std::string &text, size_t byte, size_
     if (starts.size() > 5) starts.erase(starts.begin(), starts.end() - 5);
     unsigned best = 0;
     for (size_t s : starts) {
-        SearchOutput so = scanAt(dict, text, s, 10, 8);
+        // the longest match alone, and only if it reaches past the character: shorter ones can't say more
+        SearchOutput so = scanAt(dict, text, s, 10, 1, byte + len);
         for (const Result &r : so.results) {
-            if (r.prefixOnly || r.surface.empty()) continue;
+            if (r.surface.empty()) continue;
             if (s + r.surface.size() < byte + len) continue;  // ends before the character
             unsigned chars = (unsigned)utf8Length(r.surface);
             if (chars > best) best = chars;
         }
+        if (best >= enough) break;
     }
     return best;
 }
@@ -49,7 +51,7 @@ unsigned fixOcrLine(Dictionary &dict, std::string &text, const std::vector<OcrAl
         std::string orig = text.substr((size_t)at, a.len);
         // kanji the recognizer mixed up with another kanji (遺/造, 未/末...)
         if (!isKanji(firstCp(orig))) continue;
-        unsigned origCover = wordCover(dict, text, (size_t)at, a.len);
+        unsigned origCover = wordCover(dict, text, (size_t)at, a.len, 2);
         if (origCover >= 2) continue;  // already part of a word: trust it
         std::string pick;
         unsigned pickCover = 1;

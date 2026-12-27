@@ -1,468 +1,285 @@
 # Kotoba3DS
 
-A Japanese dictionary that works inside your 3DS games. Press a button while playing: the 3DS
-reads the text on the screen, you tap a word to look it up, and you can save it. Later, a
-script on your PC turns the saved words into Anki cards, each with the sentence and a
-screenshot of the game.
+An on-device Japanese OCR and dictionary plugin for modded 3DS and 2DS consoles running Luma3DS. Press a hotkey mid-game to pause, read the text on screen, tap words for full dictionary lookups, and save them with their sentence and screenshot. Later, sync your saved words to a PC to generate Anki cards automatically.
 
-It runs on a modded New 3DS, New 3DS XL or New 2DS XL with Luma3DS, in any game. Reading and
-looking up happen on the console itself: no PC or internet needed while you play.
+No PC or internet connection is needed while playing.
 
-**Latest version: 1.2.0.** Faster reading, installing over Wi-Fi with one zip, and no more
-running out of memory in long sessions. See [CHANGELOG.md](CHANGELOG.md) for everything that
-changed. **Already using Kotoba3DS?** See [UPDATING.md](UPDATING.md).
+> **Updating from an older version?** Check [UPDATING.md](UPDATING.md). See [CHANGELOG.md](CHANGELOG.md) for what's new.
 
-Massive thanks go to bee-san and the [vita-ocr](https://github.com/bee-san/vita-vn-ocr) model she built. Without it this project would not be possible!
+Massive thanks to bee-san for creating the OCR model this project uses [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr). The plugin would not be possible without her work!
 
-## Contents
+## Features
 
-- [What it does](#what-it-does)
-- [Quick start](#quick-start)
-- [Install on the 3DS](#install-on-the-3ds)
-- [Use it while playing](#use-it-while-playing)
-- [Make Anki cards on your PC](#make-anki-cards-on-your-pc)
-- [Files on the SD card](#files-on-the-sd-card)
-- [Troubleshooting](#troubleshooting)
-- [Build it yourself](#build-it-yourself)
+- **Fast on-device OCR:** Reads dialogue boxes, speech bubbles, menus, and subtitles in ~0.25s on a New 3DS (~2s on an Old 3DS/2DS). Strips furigana and "next" arrows, and uses the dictionary to fix uncertain kanji (`造跡 → 遺跡`).
+- **Full dictionary lookups:** Ships with [Jitendex](https://jitendex.org) and [JPDB](https://jpdb.io) frequency ranks, with automatic deinflection (`食べられなかった → 食べる`). Add your own Yomitan dictionaries (definitions, pitch accent, frequency) and cycle through them with **Select**.
+- **One-button mining:** Press **A** to save a word along with its sentence and screenshot directly to the SD card. Press **Y** to mark words as known.
+- **Known-word highlighting (optional):** Saved words, marked words, and your existing Anki vocabulary appear in green during lookups.
+- **Anki integration (optional):** Send saved words over Wi-Fi (or via ftpd / SD card) to turn them into [Lapis](https://github.com/donkuri/lapis) Anki cards with screenshots, sentences, definitions, pitch accent, frequency, and audio.
 
-## What it does
+## Install
 
-**On the 3DS**
-- **Reads the screen for you.** Press **ZL + ZR** (or any buttons you choose) and the game
-  pauses while the 3DS reads the text, in about a quarter of a second. The touchscreen, or both
-  screens, can be read too, each with its own hotkey.
-- **Finds text anywhere.** Dialogue boxes, speech bubbles, menus and subtitles over the game are
-  all found. Furigana and the "next" arrow are left out, and the dictionary fixes kanji the
-  reader wasn't sure of (造跡 → 遺跡).
-- **Tap a word to look it up.** The full [Jitendex](https://jitendex.org) entry shows over the
-  paused game, with the reading and how common the word is. Conjugated words are recognised
-  (食べられなかった → 食べる).
-- **Save words with one button.** The word is saved with its sentence and a screenshot. Saving
-  is instant, and a mistaken save can be undone just as quickly.
-- **Words you know show in green:** words you saved, words you marked as known, and the words of
-  your Anki cards.
+Requires any modded 3DS or 2DS with [Luma3DS](https://github.com/LumaTeam/Luma3DS) v13.0+ (v13.2+ for Wi-Fi Anki sync) and ~85 MB of free SD card space (~60 MB once installed).
 
-**On the PC** (optional)
-- **Anki cards in one step.** Choose *Make Anki cards* on the 3DS, and every saved word becomes
-  a [Lapis](https://github.com/donkuri/lapis) card over Wi-Fi: screenshot, sentence, definition,
-  pitch accent, frequency and audio. Words you already have cards for are skipped.
-- **Your Anki words on the 3DS**, so they show in green in lookups.
+### Option A: Over Wi-Fi with 3dsDL (recommended)
 
-## Quick start
+If you don't have [3dsDL](https://ankush.one/3dsDL/), install it first via FBI (**Remote Install → Scan QR Code**).
 
-1. **Install it:** extract **Kotoba3DS-SD.zip** from the
-   [latest release](../../releases/latest) to the root of your SD card, over Wi-Fi with 3dsDL
-   or with a card reader ([details below](#install-on-the-3ds)).
-2. **Turn on Luma's plugin loader:** open the Rosalina menu (**L + D-Pad Down + Select**) and set
-   **Plugin loader: [Enabled]**.
-3. **Start a game**, wait a few seconds, and press **ZL + ZR** when there's text on the top
-   screen. Tap a word to look it up, **A** to save it, **B** to go back to the game.
-4. **Press Select** in a game for the plugin's menu: other hotkeys, reading modes, your saved
-   words, and *Make Anki cards*.
-
-## Install on the 3DS
-
-You need a New 3DS, New 3DS XL or New 2DS XL with [Luma3DS](https://github.com/LumaTeam/Luma3DS)
-(custom firmware). Making Anki cards over Wi-Fi needs Luma v13.2 or newer.
-
-Everything comes in one zip, **Kotoba3DS-SD.zip**, with the files already in their folders:
-the plugin, the dictionary (`dict.bin`, ~55 MB) and the OCR models.
-
-### Install over Wi-Fi with 3dsDL
-
-No SD card reader needed. [3dsDL](https://ankush.one/3dsDL/) downloads files straight onto the
-SD card; install it once with FBI (**Remote Install → Scan QR Code**, with the code on its page).
-
-1. In 3dsDL, scan this code, or type the link under it. Keep the download folder at the root of
-   the SD card (`sdmc:/`, 3dsDL's default).
+1. Open 3dsDL and scan the QR code below (or enter the URL) with the download folder left at `sdmc:/`:
 
    <img src="docs/qr-sd-zip.png" alt="QR code for Kotoba3DS-SD.zip" width="180">
 
    `https://github.com/icebreaker2718/kotoba-3ds/releases/latest/download/Kotoba3DS-SD.zip`
-2. In **Files**, pick **Kotoba3DS-SD.zip** → **Extract** → **Here**.
-   (With **Settings → Ask to Extract** on, 3dsDL offers this as soon as the download ends.)
-3. If it asks about files that already exist, choose **Overwrite**. Your saved words,
-   screenshots and settings aren't in the zip, so they're kept. (This also replaces any other
-   plugin you had as `default.3gx`.)
-4. **Delete Archive** frees the space.
 
-### Or with an SD card reader
+2. Go to **Files → Kotoba3DS-SD.zip → Extract → Here** (choose **Overwrite** if prompted—your saved words, screenshots, and settings won't be touched, though any existing `default.3gx` plugin will be replaced).
+3. Select **Delete Archive** to reclaim the space.
 
-Download **Kotoba3DS-SD.zip** from the [latest release](../../releases/latest) and extract it
-to the root of the SD card. Or copy the files one by one:
+### Option B: With an SD card reader
 
-| File (from the release) | Put it at |
+Download **Kotoba3DS-SD.zip** from the [latest release](../../releases/latest) and extract it to the root of your SD card.
+
+<details>
+<summary>Manual file-by-file install</summary>
+
+| Release file | Destination |
 |---|---|
-| `Kotoba3DS.3gx` | `SD:/luma/plugins/default.3gx` (every game), **or** `SD:/luma/plugins/<TitleID>/Kotoba3DS.3gx` (one game) |
-| `dict.bin` | `SD:/3ds/kotoba3ds/dict.bin` |
-| `Kotoba3DS-ocr-model.zip` | unzip to the root of the SD card (it makes `SD:/3ds/kotoba3ds/ocr/`) |
+| `Kotoba3DS.3gx` | `SD:/luma/plugins/default.3gx` (all games) **or** `SD:/luma/plugins/<TitleID>/Kotoba3DS.3gx` (single game) |
+| `jitendex.ktd` | `SD:/3ds/kotoba3ds/dicts/jitendex.ktd` |
+| `jpdb.ktm` | `SD:/3ds/kotoba3ds/dicts/jpdb.ktm` |
+| `Kotoba3DS-ocr-model.zip` | Extract to SD root (creates `SD:/3ds/kotoba3ds/ocr/`) |
 
-### Turn it on
+</details>
 
-Open the Rosalina menu (**L + D-Pad Down + Select**), set **Plugin loader: [Enabled]**, and
-start a game. After a few seconds the plugin is ready; press **Select** to open its menu.
+### Enable the plugin
 
-> The plugin turns off CTRPF's cheat and search tools; only its own menu is shown.
+1. Open the Rosalina menu (**L + D-Pad Down + Select**) and set **Plugin loader: [Enabled]**.
+2. Launch a game and wait a few seconds for the plugin to initialize.
+3. Press **ZL + ZR** when text is on the top screen to run a lookup.
+   - **Old 3DS / 3DS XL / 2DS:** Since these models don't have ZL/ZR, press **Select** first, pick *Read the top screen*, and bind your own hotkey.
 
-## Use it while playing
+> Luma only loads one `.3gx` plugin at a time, so Kotoba3DS can't run alongside cheat plugins.
 
-### Look up a word
+## Usage
 
-1. When a line has a word you don't know, press **ZL + ZR**. The game pauses and the 3DS reads
-   the top screen. (For the touchscreen, set a hotkey for *Read the touchscreen* or *Read both
-   screens* in the Select menu.)
-2. The text appears in large type on the touchscreen. **Tap a word**: its dictionary entry shows
-   on the top screen over the dimmed game, with the word in yellow, its reading in blue, how
-   common it is (its [JPDB](https://jpdb.io) rank, like #1,234) and, for a conjugated word, the
-   conjugation. (The layout follows [Rubi for Vita](https://github.com/bee-san/Rubi_for_vita)'s.)
-3. Press **A** to save the word, or **B** to close and go back to the game.
+### Lookup screen
 
-| Button | Does |
+Press your lookup hotkey to pause the game and scan the screen. Detected text appears on the touchscreen—tap any character to look up the word starting there. The entry renders over the dimmed top screen (layout inspired by [Rubi for Vita](https://github.com/bee-san/Rubi_for_vita)).
+
+| Input | Action |
 |---|---|
-| Tap a character | look up the word starting there |
-| Circle Pad ◀ ▶ | previous / next word (hold to keep going) |
-| Circle Pad ▲ ▼ | the line above / below |
-| D-Pad ▲ ▼ (or C-Stick) | scroll a long definition |
-| D-Pad ◀ ▶ (or L / R) | other matches at the same spot (shown as 1/3): words spelled the same, most common first, then shorter words |
-| **A** (or the Save button) | save the word; press again on a word you just saved to undo |
-| **Y** | mark the word as known without saving it (grammar, words you already know); Y again undoes it |
-| **X** (or Hide) | see the game behind the lookup (see-through or hidden, set under *Hide (X)*); X again to come back |
-| **Start** | keep the screenshot without saving a word, for a screen that was read wrong (Start again undoes it) |
-| **B** (or Close) | close; the game continues once you let go of the buttons |
+| **Tap character** | Look up word at that position |
+| **Circle Pad ◀ ▶** | Previous / next word (hold to repeat) |
+| **Circle Pad ▲ ▼** | Previous / next line |
+| **D-Pad ▲ ▼** / **C-Stick** | Scroll definition |
+| **D-Pad ◀ ▶** / **L / R** | Cycle alternative matches at the same position (`1/3`) |
+| **A** | Save word (press again to undo) |
+| **Y** | Mark word as known (press again to undo) |
+| **Select** | Switch dictionary for this lookup |
+| **X** | Peek at the game behind the overlay (press again to return) |
+| **Start** | Save screenshot only, e.g. for bug reports (press again to undo) |
+| **B** | Close and resume the game |
 
-If the screen had several pieces of text (two speech bubbles, or a menu and a dialogue box),
-they're all listed, top to bottom, with a line between them.
+### Reading modes
 
-### Saved words
+By default, Kotoba3DS scans the entire screen. For games with a fixed dialogue box or subtitles, setting a per-game **Reading area** (**Select → Reading area**) is faster and avoids picking up stray UI text—especially helpful on Old 3DS models.
 
-**Save** writes the word to `mined.tsv` on the SD card with its sentence and a screenshot of the
-screen(s) that were read. Saving never needs a PC: the words wait on the card until you make
-cards. *Saved words* in the Select menu lists them with their entries (Y deletes one).
+<details>
+<summary>Reading area controls &amp; Select menu reference</summary>
 
-### Words in green
+**Reading area controls:**
+- **D-Pad:** Move box (`L + D-Pad` to resize, hold `R` for larger steps)
+- **Stylus:** Draw box directly (touchscreen)
+- **X:** Switch screens | **A:** Save | **Y:** Clear | **B:** Cancel
 
-Words you've saved, words you marked with **Y**, and the words of your Anki cards (once you've
-used *Known words*, below) show in green wherever they appear. The list of Anki words can be as
-long as you like: it's looked up on the SD card, not loaded into memory.
+Leave a small margin around the text so longer lines don't get clipped.
 
-### Three ways to read the screen
+**Select menu:**
 
-| Mode | What it reads | Best for |
-|---|---|---|
-| **Normal** (the default) | every line of text on the screen, wherever it is | most games: dialogue, speech bubbles, subtitles over the scene |
-| **Text boxes only** | only text boxes of one flat colour (most dialogue boxes) | games where menu text or labels get in the way; may miss text over the scene or in shaded bubbles |
-| **Reading area** | one part of the screen that you choose, per game | games whose text is always in the same place (a fixed dialogue box, subtitles); the quickest and cleanest |
-
-To set a reading area, pause a game with text showing, open **Select → Reading area** and press
-**A**:
-
-| Button | Does |
+| Option | Description |
 |---|---|
-| D-Pad | move the area |
-| L + D-Pad | resize it |
-| Hold R | bigger steps |
-| Stylus | draw the area (touchscreen) |
-| X | switch to the other screen |
-| A | save |
-| Y | clear it (read the whole screen again) |
-| B | back without saving |
+| *Read the top screen / touchscreen / both* | Bind or disable hotkeys |
+| *Touchscreen text shows on* | Show touchscreen OCR results on the touchscreen (tap) or top screen |
+| *Hide (X)* | Configure **X**: transparent, hidden, or cycle both |
+| *Known words in green* | Toggle green highlighting for known/saved/Anki words |
+| *Saved words are written* | Save using standard kanji spelling (`ちょっと → 一寸`) or as shown in-game (`たべた → たべる`) |
+| *Reading area* | Set or clear the scan region for the current game |
+| *Last lookup* | Reopen your previous scan |
+| *Saved words* | Browse mined words (**Y** deletes an entry) |
+| *Make Anki cards* | Push saved words to your PC over Wi-Fi |
+| *Known words* | Sync your Anki vocabulary from PC, or clear synced / **Y**-marked lists |
+| *PC* | Auto-discover your PC or enter its IP manually |
+| *How to use* | Quick in-game control reference |
 
-The area is saved for this game and this screen only. Leave a little room around the text, since
-later lines may be longer. If a lookup comes up empty or cut off, the text was probably outside
-the area.
+</details>
 
-### The Select menu
+### Extended-memory games (Old 3DS / 2DS)
 
-| Item | Does |
-|---|---|
-| *Read the top screen* / *Read the touchscreen* / *Read both screens* | set each one's hotkey: hold the button(s) you want, then let go (or *Turn off*) |
-| *Touchscreen text shows on* | where the text of a touchscreen read goes: the touchscreen (tap the words) or the top screen (the entry then goes on the touchscreen) |
-| *Hide (X)* | what X does: see-through, hidden, or see-through then hidden |
-| *Saved words are written* | in kanji (the word's usual spelling, even if the game used kana: ちょっと → 一寸) or as in the game (たべた → たべる) |
-| *Text boxes only* | on / off (see the reading modes above) |
-| *Reading area* | set or clear this game's reading area |
-| *Last lookup* | reopen the text of your last lookup |
-| *Saved words* | review your saved words; Y deletes one |
-| *Make Anki cards* | send the saved words to your PC (below) |
-| *Known words* | get the words of your Anki cards from your PC; forget that list, or forget the words marked with Y |
-| *PC* | find your PC, or type its address |
-| *How to use* | the controls in short |
+Large titles like *Dragon Quest XI* and *Pokémon Ultra Moon* run in extended memory mode on Old 3DS/2DS models. The first time you launch one, Kotoba3DS configures a swap copy and reboots the console once for that game. Afterward:
+- Opening the HOME menu takes slightly longer while the plugin swaps to the SD card.
+- Wi-Fi features (*Make Anki cards* / *Known words*) are unavailable inside these games—use them from any standard game instead (your saved words are shared).
+- Save before exiting; if Luma prompts that a reboot is needed to close the game, press **B**.
 
-### Good to know
+## Adding custom dictionaries
 
-- **Speed:** while a lookup is open, the console runs at full speed and reads on up to three of
-  its four CPU cores; the game's own speed setting comes back when you close it.
-- **The OCR** is VOCR6 from bee-san's [vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr),
-  the same reader [Rubi](https://github.com/bee-san/Rubi_for_vita) uses on the PS Vita, trained
-  for game dialogue. Its line spotter (textspot8) finds the text. The model files are for
-  **non-commercial use only**.
-- **A screen that couldn't be read** is kept as `shots/failed_*.qoi`, which helps when reporting
-  a problem. Each read is also noted in `SD:/3ds/kotoba3ds/ocr_log.txt`.
+You can add Yomitan dictionaries of most kinds (monolingual, names, grammar, pitch accent, frequency), but not single-kanji dictionaries. Requires [Python 3.9+](https://www.python.org/downloads/) on a PC (on Windows, check **"Add python.exe to PATH"** during install).
 
-## Make Anki cards on your PC
+1. Download this repo (**Code → Download ZIP**) and extract it.
+2. Create `tools/dictionaries/` and drop your Yomitan `.zip` files inside (leave them zipped).
+3. Run **Make 3DS dictionaries.bat** (Windows) or `python3 tools/make_dicts.py` (macOS/Linux).
+4. Copy the generated files from `tools/dictionaries/for-3ds/` to `SD:/3ds/kotoba3ds/dicts/`.
 
-This part is optional: the 3DS keeps your saved words until you're ready. When you are, a small
-program on your PC turns them into Anki cards. Each card gets the word, its reading, the
-sentence from the game, a screenshot, the dictionary definition, pitch accent, frequency and
-audio.
+Pitch accent and frequency dictionaries display automatically alongside any active definition dictionary.
 
-**You need:**
-- a Windows, Mac or Linux PC on the same Wi-Fi network as the 3DS (the 3DS only uses 2.4 GHz);
-- [Anki](https://apps.ankiweb.net) (the desktop app);
-- [Python](https://www.python.org/downloads/) 3.9 or newer;
-- internet on the PC, for the word audio.
+> **Keep a full dictionary first alphabetically.** Kotoba3DS uses the first dictionary to segment words. If a smaller dictionary sorts ahead of `jitendex.ktd`, rename it (e.g., `dojg.ktd` → `z-dojg.ktd`).
 
-### Set it up (once)
+## Making Anki cards
 
-**1. Install Python.** Download it from [python.org](https://www.python.org/downloads/) and
-install it. On Windows, tick **"Add python.exe to PATH"** on the installer's first screen.
+Saved words live in `SD:/3ds/kotoba3ds/mined.tsv` until you're ready to export them.
 
-**2. Download the PC tools.** On this page, click **Code → Download ZIP**, then unzip it
-somewhere you'll find again, like your Documents folder. You get a folder called
-`kotoba-3ds-main` with a `tools` folder inside.
+### Prerequisites
 
-**3. Open a terminal in that folder.** Every command below is typed there.
-- Windows: open the `kotoba-3ds-main` folder, click the address bar, type `cmd` and press Enter.
-- Mac: right-click the folder in Finder → **Services → New Terminal at Folder**.
-- Linux: right-click in the folder → **Open in Terminal**.
+- Windows, macOS, or Linux PC on the same network as the 3DS (the 3DS itself only supports 2.4 GHz Wi-Fi)
+- [Anki](https://apps.ankiweb.net) desktop + [Python 3.9+](https://www.python.org/downloads/)
+- Internet access on the PC (for word audio)
 
-**4. Install Pillow** (it makes the screenshot for each card):
+### One-time setup
 
-```
-python -m pip install pillow
-```
-
-On Windows, if `python` isn't found, type `py` instead of `python` here and in every command
-below. On a Mac or Linux, type `python3` instead.
-
-**5. Set up Anki.**
-1. In Anki, go to **Tools → Add-ons → Get Add-ons**, enter `2055492159` (AnkiConnect), and
-   restart Anki. AnkiConnect is what lets the tools add cards.
-2. Get the **Lapis** note type, which lays out the cards: download the `.apkg` file from
-   [Lapis' releases](https://github.com/donkuri/lapis/releases) and open it with
-   **File → Import**. If you already make Lapis cards, skip this.
-
-**6. Add dictionaries.** Make a folder named `dictionaries` inside `tools`, and put Yomitan
-dictionary `.zip` files in it, without unzipping them. (If you use Yomitan, these are the same
-files.)
-
-| Dictionary | Gives the card | Where to get it |
-|---|---|---|
-| **Jitendex** (recommended) | the definition | `jitendex-yomitan.zip` from [jitendex.org](https://jitendex.org) |
-| a pitch accent dictionary | the pitch accent graph | for example **[Pitch] NHK2016** from [MarvNC's collection](https://github.com/MarvNC/yomitan-dictionaries) |
-| a frequency dictionary (optional) | how common the word is | for example JPDB from [jpdb-freq-list](https://github.com/MarvNC/jpdb-freq-list/releases) |
-
-Without a definition dictionary, cards still get the short definition from the 3DS, tagged so
-you can fill them in later.
-
-**7. Run the setup check.** Open Anki, then type:
-
-```
-python tools/mine.py setup
-```
-
-It creates the settings file `tools/config.json`, checks that the Lapis note type is there,
-creates the deck **Mining Deck** if you don't have one, and reads your dictionaries (a minute or
-two the first time). When it's done, the last lines list the dictionaries it found. If it says
-the Lapis note type is missing, do step 5.2 and run it again.
-
-Setup is done. You don't need to repeat it.
-
-> To put the cards in another deck, open `tools/config.json` in a text editor and change
-> `"deck": "Mining Deck"` to your deck's name.
-
-### Make cards
-
-1. **On the PC:** open Anki, then in the terminal (step 3) type:
-
+1. Download this repo (**Code → Download ZIP**) and extract it somewhere permanent.
+2. Open a terminal in the extracted folder (`kotoba-3ds-main`).
+   - *(Optional)* Install Pillow for smaller card screenshots: `python -m pip install pillow` (use `py` on Windows or `python3` on macOS/Linux if `python` isn't found).
+3. In Anki:
+   - Install **AnkiConnect** (**Tools → Add-ons → Get Add-ons**, code `2055492159`) and restart Anki.
+   - Import the **Lapis** note type from [Lapis releases](https://github.com/donkuri/lapis/releases) (**File → Import**), if you don't already have it.
+4. Put your Yomitan `.zip` dictionaries in `tools/dictionaries/` (leave them zipped):
+   - **Definition (recommended):** `jitendex-yomitan.zip` from [jitendex.org](https://jitendex.org)
+   - **Pitch accent (optional):** e.g. *[Pitch] NHK2016* from [MarvNC's collection](https://github.com/MarvNC/yomitan-dictionaries)
+   - **Frequency (optional):** e.g. JPDB from [jpdb-freq-list](https://github.com/MarvNC/jpdb-freq-list/releases)
+5. With Anki open, run:
+   ```sh
+   python tools/mine.py setup
    ```
+   This generates `tools/config.json`, verifies Lapis, creates `Mining Deck` if needed, and indexes your dictionaries (takes 1–2 minutes the first time). Change the target deck anytime in `tools/config.json`.
+
+### Exporting cards & syncing known words
+
+1. Open Anki and start the local server:
+   ```sh
    python tools/ocr_server.py
    ```
+   Allow Python through your firewall on private networks if prompted.
+2. On the 3DS, open **Select → Make Anki cards**. Duplicate words are skipped automatically, and you'll be prompted to clear exported entries from *Saved words* when finished (screenshots remain on the SD card).
+3. To highlight your existing Anki vocabulary in green on the 3DS, run **Select → Known words → Get them from my PC** while `ocr_server.py` is running.
 
-   Leave this window open while you make cards. It prints the PC's address, for example
-   `192.168.1.20:7331`. The first time, if Windows asks whether Python may use the network, allow
-   it on **private networks**.
-2. **On the 3DS:** in a game, press **Select → Make Anki cards**. Each saved word is sent and
-   becomes a card in Anki. Words you already have cards for are skipped. At the end the 3DS says
-   how many cards were made, and offers to remove those words from *Saved words* (their
-   screenshots stay on the SD card).
-3. **When you're done**, close the terminal window (or press **Ctrl + C** in it).
+If the 3DS doesn't auto-discover your PC, enter the IP/port printed by `ocr_server.py` under **Select → PC**.
 
-The 3DS finds the PC by itself. If it can't, go to **Select → PC → Type its address** and enter
-the address the PC printed.
+### Exporting without Wi-Fi (SD card or ftpd)
 
-### Show your Anki words in green
-
-With `python tools/ocr_server.py` running, choose **Select → Known words → Get them from my PC**
-on the 3DS. The words of all your Anki notes are copied to the 3DS, and they show in green in
-lookups from then on. Do this again whenever you want the list brought up to date. Words that
-*Make Anki cards* turns into cards are added on their own.
-
-### Without Wi-Fi: ftpd or an SD card reader
-
-If the 3DS can't reach your PC over Wi-Fi, `mine.py` can read the saved words straight from the
-SD card instead. Do the setup above first (`ocr_server.py` isn't needed for this).
-
-- **With an SD card reader:** close the game, turn off the 3DS, put the card in the PC, open
-  Anki, and type (with your card's drive or folder instead of `E:/`):
-
-  ```
-  python tools/mine.py --sd E:/
-  ```
-
-- **Over Wi-Fi with ftpd** (install ftpd on the 3DS from Universal-Updater): close the game,
-  open ftpd, open Anki, and type the address ftpd shows on the 3DS's screen:
-
-  ```
-  python tools/mine.py --ftp 192.168.1.50:5000
-  ```
-
-To skip typing it each time, put the drive in `source.sd_root` or the address in
-`source.ftp_host` in `tools/config.json`, then just type `python tools/mine.py`.
-
-Add `--dry-run` to see what would be made without making cards, or `--clear` to remove the
-imported words from the 3DS afterwards. `mine.py` remembers what it imported
-(`tools/imported.json`), so running it twice never makes duplicate cards.
-`python tools/mine.py known` copies your Anki words to the 3DS, like *Known words* above.
-
-### Customize the cards
-
-Everything below is optional, and set in `tools/config.json`.
-
-#### Game names on cards
-
-In `tools/config.json`, `games` maps a title ID to a game name. The name goes into the card's
-`MiscInfo` field and becomes its tag. Your first card shows the game's title ID in `MiscInfo`.
-
-#### Which words count as known
-
-*Known words* takes the word from each note's `Expression` field (or `Word`, `Vocab`,
-`Vocabulary`, `Term`, `Kanji`, `Japanese`, `Front`: the first one the note has), without
-furigana or HTML. To choose which notes and fields, set `known.query` (an Anki search, like
-`"deck:Mining Deck"`) and `known.fields` in `config.json`.
-
-#### What goes in each Lapis field
-
-| Field | Filled with |
-|---|---|
-| Expression / ExpressionReading | the word and its reading |
-| ExpressionFurigana | `食[た]べる` (Anki furigana format, like Yomitan's `{furigana-plain}`) |
-| ExpressionAudio | word audio (see below) |
-| MainDefinition, Glossary | the Jitendex entry, with the same HTML and styling as Yomitan's |
-| Sentence | the sentence from the game, with the word in bold |
-| Picture | the screenshot of the screen(s) that were read, at 2× |
-| PitchPosition / PitchCategories | for example `[2]` / `kifuku`, which Lapis turns into the pitch graph and colours |
-| Frequency / FreqSort | from your frequency dictionaries (harmonic rank, like Yomitan) |
-| MiscInfo | the game's name and the time |
-| Is…Card, SentenceFurigana, SentenceAudio, Hint, … | left empty (a normal vocab card) |
-
-To change this, edit `anki.fields` in `config.json`. Each value is a template using these
-placeholders: `{expression} {reading} {furigana} {audio} {definition_html} {definition}
-{sentence} {picture} {pitch_position} {pitch_categories} {frequency} {freq_sort} {game}
-{game_tag} {time} {inflection} {query} {title_id}`. For example, `"IsWordAndSentenceCard": "x"`
-makes every card a word + sentence card.
-
-#### Cards to finish by hand
-
-A card whose word isn't in any of your dictionaries (it gets the 3DS's short definition instead)
-is tagged `no_definition`; one with no audio is tagged `no_audio`. Both also get **flag 1
-(red)**, so you can find them in the Anki browser (*Flag → Red*, or search `tag:no_definition`
-/ `tag:no_audio`). Change the tags with `missing_definition_tag` and `missing_audio_tag` in the
-`anki` section of `config.json` (`""` for none), and the flag with `flag_missing` (0 turns it
-off; 2 = orange, 3 = green, 4 = blue…). If Anki has the card open in an editor, the flag is set
-once the editor closes.
-
-#### Word audio
-
-`audio.sources` in `config.json` is tried in order for each word, until one has a recording:
-
-```json
-"sources": ["local", "jpod101", "jpod101-alt", "lingualibre", "forvo"],
-"forvo_key": ""
-```
-
-| Source | What it is |
-|---|---|
-| `"local"` | **Local Audio Server for Yomitan** (an Anki add-on with offline NHK, Shinmeikai, Forvo and JPod recordings) at `http://127.0.0.1:5050`. Used when it's running, skipped when it isn't. The best free way to get Forvo audio. |
-| `"jpod101"` | JapanesePod101's word recordings (Yomitan's default). Needs internet. |
-| `"jpod101-alt"` | JapanesePod101's dictionary search, which sometimes has words the first one doesn't. |
-| `"lingualibre"` | native-speaker recordings from [Lingua Libre](https://lingualibre.org). Free, fewer words. |
-| `"forvo"` | [Forvo](https://forvo.com) through its official API. Needs your own key from [api.forvo.com](https://api.forvo.com) (a paid plan) in `forvo_key`. |
-
-Reorder or remove entries as you like. Any other URL works too, using `{term}` and `{reading}`,
-as long as it returns an audio file or Yomitan's JSON audio-source list:
-
-```json
-{"name": "my server", "url": "http://example.com/audio?term={term}&reading={reading}"}
-```
-
-## Files on the SD card
-
-```
-/luma/plugins/default.3gx      the plugin
-/3ds/kotoba3ds/dict.bin        the dictionary
-/3ds/kotoba3ds/ocr/            the OCR models
-/3ds/kotoba3ds/mined.tsv       your saved words
-/3ds/kotoba3ds/shots/          screenshots of the screens you read
-/3ds/kotoba3ds/known.txt       the words of your Anki cards (green in lookups)
-/3ds/kotoba3ds/marked.txt      words you marked known with Y
-/3ds/kotoba3ds/areas.txt       your reading areas, per game
-/3ds/kotoba3ds/settings.txt    hotkeys and the menu's choices
-/3ds/kotoba3ds/ocr_log.txt     a note of each read, for bug reports
-```
-
-## Troubleshooting
-
-When reporting a problem, please include `SD:/3ds/kotoba3ds/ocr_log.txt` and, for a screen that
-was read wrong, its screenshot from `SD:/3ds/kotoba3ds/shots/` (press **Start** on the lookup
-screen to keep one).
-
-**On the 3DS**
-- **The menu doesn't open:** check that the plugin loader is enabled, that the plugin is at
-  `SD:/luma/plugins/default.3gx` (or in the game's title ID folder), and wait about 5 seconds
-  after the game starts.
-- **The game crashes or shows an error at start:** update to the latest release. If it still
-  happens, turn the plugin loader off in the Rosalina menu to play, and please report the game.
-- **"The dictionary isn't on the SD card":** the file must be exactly
-  `SD:/3ds/kotoba3ds/dict.bin`.
-- **"wrong format / truncated":** download `dict.bin` (or the SD zip) again and copy it again.
-- **"Couldn't read the screen: No OCR model found":** extract Kotoba3DS-SD.zip (or
-  `Kotoba3DS-ocr-model.zip`) to the root of the SD card.
-- **"Not enough memory" messages:** update to 1.2.0, which fixes running out of memory in long
-  sessions. If it still happens, please report it with the log.
-- **Japanese shows as boxes:** the plugin uses the console's system font. Please report it, with
-  your console's region.
-
-**Making cards**
-- **Cards aren't sent to the PC:** check that `ocr_server.py` is running and that Windows
-  Firewall allows Python on private networks, then type the address it prints under
-  **Select → PC**. The 3DS only uses 2.4 GHz Wi-Fi. Your saved words are kept either way.
-- **"networking needs Luma3DS v13.2 or newer":** update Luma (its version shows at the top of the
-  Rosalina menu).
-- **"network unavailable in this game":** some games don't let plugins use the network. Lookups
-  still work; make the cards later with `mine.py` over ftpd or a card reader.
-- **mine.py can't connect:** ftpd must be open on the 3DS, with the PC on the same network.
-
-## Build it yourself
-
-Most people don't need this: the [latest release](../../releases/latest) has everything ready.
-
-### Let GitHub build it (no tools to install)
-
-1. Fork this repository.
-2. Open your fork's **Actions** tab and turn workflows on (GitHub asks the first time). Then
-   pick the `build` workflow and press **Run workflow**. After that it also runs on every push.
-3. When it's green, download the **Kotoba3DS-plugin**, **Kotoba3DS-dict** and
-   **Kotoba3DS-ocr-model** artifacts from the run's page.
-
-### Build the plugin on your PC
-
-Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with the 3DS tools, then add the
-CTRPluginFramework package repository and install it with 3gxtool:
+Once setup is done, you can bypass `ocr_server.py` and pull directly from the SD card or ftpd:
 
 ```sh
-# Windows: run inside C:/devkitPro/msys2/msys2_shell.bat and use pacman.
-# Linux/macOS: use dkp-pacman; the config is /opt/devkitpro/pacman/etc/pacman.conf
+# SD card reader (replace E:/ with your drive/mount point)
+python tools/mine.py --sd E:/
+
+# ftpd running on the 3DS
+python tools/mine.py --ftp 192.168.1.50:5000
+
+# Sync Anki known words back to the 3DS (--ftp works here too)
+python tools/mine.py known --sd E:/
+```
+
+Useful flags: `--dry-run` (preview without creating cards) and `--clear` (remove imported words from the 3DS). You can save `source.sd_root` or `source.ftp_host` in `tools/config.json` to run `python tools/mine.py` with no arguments. `tools/imported.json` tracks already-imported entries to prevent duplicates.
+
+<details>
+<summary>Customizing cards, fields, tags, and audio (<code>tools/config.json</code>)</summary>
+
+- **Game names:** Map Title IDs to game names under `games` in `config.json`. Names populate `MiscInfo` and card tags (check your first card's `MiscInfo` to grab a game's Title ID).
+- **Known words filter:** By default, known words are pulled from the first matching field (`Expression`, `Word`, `Vocab`, `Vocabulary`, `Term`, `Kanji`, `Japanese`, `Front`) across all notes. Restrict this with `known.query` (e.g. `"deck:Mining Deck"`) and `known.fields`.
+- **Missing data flags:** Cards missing a dictionary definition or audio are tagged `no_definition` / `no_audio` and given **flag 1 (red)** for easy cleanup in the Anki browser. Configure via `anki.missing_definition_tag`, `anki.missing_audio_tag`, and `anki.flag_missing` (`0` to disable).
+- **Lapis field mapping (`anki.fields`):**
+
+  | Field | Default content |
+  |---|---|
+  | `Expression` / `ExpressionReading` | Word and reading |
+  | `ExpressionFurigana` | `食[た]べる` |
+  | `ExpressionAudio` | Word audio |
+  | `MainDefinition`, `Glossary` | Full Yomitan-styled definition HTML |
+  | `Sentence` | Game sentence with the target word bolded |
+  | `Picture` | 2× screenshot of the scanned screen(s) |
+  | `PitchPosition` / `PitchCategories` | e.g. `[2]` / `kifuku` |
+  | `Frequency` / `FreqSort` | Harmonic rank from frequency dicts |
+  | `MiscInfo` | Game name and timestamp |
+
+  Available template placeholders: `{expression}`, `{reading}`, `{furigana}`, `{audio}`, `{definition_html}`, `{definition}`, `{sentence}`, `{picture}`, `{pitch_position}`, `{pitch_categories}`, `{frequency}`, `{freq_sort}`, `{game}`, `{game_tag}`, `{time}`, `{inflection}`, `{query}`, `{title_id}`. (e.g., set `"IsWordAndSentenceCard": "x"` for word + sentence cards.)
+
+- **Audio sources (`audio.sources`):** Tried in order until a match is found:
+  ```json
+  "sources": ["local", "jpod101", "jpod101-alt", "lingualibre", "forvo"],
+  "forvo_key": ""
+  ```
+  - `"local"`: Local Audio Server for Yomitan (`http://127.0.0.1:5050`), skipped if not running.
+  - `"jpod101"` / `"jpod101-alt"`: JapanesePod101 recordings.
+  - `"lingualibre"`: [Lingua Libre](https://lingualibre.org) native recordings.
+  - `"forvo"`: Official [Forvo API](https://api.forvo.com) (requires a paid API key in `forvo_key`).
+  - Custom sources are supported via `{"name": "custom", "url": "http://example.com/audio?term={term}&reading={reading}"}` returning audio or a Yomitan JSON audio list.
+
+</details>
+
+## SD card layout & troubleshooting
+
+<details>
+<summary>Files on the SD card</summary>
+
+```text
+/luma/plugins/default.3gx                     The plugin
+/luma/plugins/<TitleID>/Kotoba3DS-swap.3gx    Swap copy for extended-memory games (Old 3DS/2DS)
+/3ds/kotoba3ds/dicts/                         Dictionaries (.ktd / .ktm)
+/3ds/kotoba3ds/ocr/                           OCR model files
+/3ds/kotoba3ds/mined.tsv                      Saved words
+/3ds/kotoba3ds/shots/                         Screenshots (failed reads saved as failed_*.qoi)
+/3ds/kotoba3ds/known.txt                      Synced Anki vocabulary
+/3ds/kotoba3ds/marked.txt                     Words marked known with Y
+/3ds/kotoba3ds/areas.txt                      Per-game reading areas
+/3ds/kotoba3ds/settings.txt                   Hotkeys and menu preferences
+/3ds/kotoba3ds/ocr_log.txt                    Scan log (helpful for bug reports)
+```
+
+</details>
+
+<details>
+<summary>Troubleshooting</summary>
+
+When reporting a bug, please attach `SD:/3ds/kotoba3ds/ocr_log.txt`—and for bad OCR reads, press **Start** on the lookup screen and include the screenshot from `SD:/3ds/kotoba3ds/shots/`.
+
+**On the 3DS**
+- **ZL + ZR does nothing on Old 3DS/2DS:** Those consoles lack ZL/ZR. Open **Select → Read the top screen** to set a hotkey.
+- **Select menu won't open:** Verify Luma's plugin loader is enabled, the plugin is at `SD:/luma/plugins/default.3gx` (or the game's Title ID folder), and wait ~5 seconds after launching the game.
+- **Game crashes on boot / "Not enough memory":** Update to the latest release. If it persists, disable the plugin loader in Rosalina to play and open an issue with the game name and `ocr_log.txt`.
+- **Error pressing HOME (Old 3DS/2DS):** Update to the latest release. If swap setup failed, free up SD card space and relaunch the game.
+- **Missing dictionary / OCR model / corrupt format:** Re-download and re-extract `Kotoba3DS-SD.zip` to the SD root (`jitendex.ktd` belongs in `SD:/3ds/kotoba3ds/dicts/`).
+- **Japanese text renders as boxes:** Kotoba3DS uses the system font; please report this along with your console's region.
+
+**Anki sync**
+- **Can't connect to PC:** Make sure `ocr_server.py` is running, Python is allowed through Windows Firewall on private networks, and the 3DS is on 2.4 GHz Wi-Fi. Try entering the IP manually in **Select → PC**.
+- **"Networking needs Luma3DS v13.2 or newer":** Update Luma3DS (version is shown at the top of the Rosalina menu).
+- **"Network unavailable in this game" / extended memory:** Some titles block plugin networking. Your saved words are safe—export from another game, or use `mine.py` with ftpd or an SD card reader.
+
+</details>
+
+## Building from source
+
+<details>
+<summary>GitHub Actions, local devkitPro build, and codebase layout</summary>
+
+### GitHub Actions (no local toolchain)
+1. Fork this repository and enable workflows in the **Actions** tab.
+2. Run the `build` workflow manually (it also triggers on every push).
+3. Download the **Kotoba3DS-plugin**, **Kotoba3DS-dicts**, and **Kotoba3DS-ocr-model** artifacts.
+
+### Local build
+Install [devkitPro](https://devkitpro.org/wiki/Getting_Started) with 3DS tools, add the CTRPluginFramework repo for `3gxtool`, and build (keep the repo path free of spaces):
+
+```sh
+# Windows: run in C:/devkitPro/msys2/msys2_shell.bat using pacman
+# Linux/macOS: use dkp-pacman (/opt/devkitpro/pacman/etc/pacman.conf)
 cat >> /opt/devkitpro/pacman/etc/pacman.conf <<'EOF'
 
 [thepixellizeross-lib]
@@ -473,61 +290,40 @@ SigLevel = Optional
 Server = https://thepixellizeross.gitlab.io/packages/x86_64/linux
 SigLevel = Optional
 EOF
-# on Windows use [thepixellizeross-win] with .../packages/x86_64/win instead of -linux
-dkp-pacman -Sy libctrpf 3gxtool
-make -C plugin            # -> plugin/Kotoba3DS.3gx
+# On Windows, use [thepixellizeross-win] and .../packages/x86_64/win
+dkp-pacman -Sy 3gxtool
 ```
 
-Keep the project's path free of spaces.
-
-### Build your own dictionary
-
-`dict.bin` can be built from Jitendex, JMdict or any Yomitan dictionary (Python 3.9+):
+Then build CTRPluginFramework itself from the version the releases use. The packaged `libctrpf` may be a different version, and the plugin may not work with it:
 
 ```sh
-pip install jamdict jamdict-data        # provides RADKFILE (kanji parts) and a fallback JMdict
-
-# From Jitendex (recommended): jitendex-yomitan.zip from https://jitendex.org, with JPDB's
-# frequency ranks (shown as #1,234 on the 3DS; words spelled the same are listed most common
-# first) from https://github.com/Kuuuube/yomitan-dictionaries (JPDB v2.2 Frequency Kana)
-python tools/build_dict.py --yomitan jitendex-yomitan.zip --freq JPDB_v2.2_Frequency_Kana_2024-10-13.zip -o dict.bin
-
-# Any Yomitan term dictionary works the same way: repeat --yomitan to combine several, and
-# add --freq <frequency dictionary .zip> to list common words first.
-
-# Or plain JMdict:
-python tools/build_dict.py -o dict.bin                       # the bundled copy
-python tools/build_dict.py --jmdict JMdict_e.gz -o dict.bin  # the current one from EDRDG
+git clone https://gitlab.com/thepixellizeross/ctrpluginframework.git ../ctrpf
+git -C ../ctrpf checkout 96fd3d940be85f014fad21dc16c4fd305fa798ce
+git -C ../ctrpf submodule update --init --recursive
+# Newer compilers warn about CTRPF's code: don't let that stop the build
+find ../ctrpf/Library -name Makefile -exec sed -i.bak 's/-Werror[^ ]*//g' {} +
+# Shrink its startup heap from 1 MB to 128 KB, which leaves the rest for OCR
+sed -i.bak '/Mostly used for Search/s/0x100000/0x20000/' $(grep -rl "Mostly used for Search" ../ctrpf/Library/source)
+make -C ../ctrpf/Library install
+make -C plugin            # outputs plugin/Kotoba3DS.3gx
 ```
 
-### Developing
+### Project layout
+- `plugin/Sources/core/` — Platform-independent C++ (compiled for both 3DS and host tests).
+- `plugin/Sources/main.cpp` — CTRPF menus, hotkeys, and lookup UI.
+- `tests/` — Native core tests (`make -C tests run DICT=../dict.bin`) and Python tests (`python tests/test_builder.py <jamdict.db>`, `python tests/test_mine.py [jitendex-yomitan.zip]`; requires `pyftpdlib` and `pillow`).
+- `tools/yomitan.py` & `tools/enrich.py` — Yomitan parser/renderer and card enrichment pipeline.
 
-- `plugin/Sources/core/`: platform-independent C++, built both for the 3DS and for the tests.
-- `plugin/Sources/main.cpp`: the menus, hotkeys and lookup screens (CTRPF).
-- `tests/`: native tests of the core against a real `dict.bin`: `make -C tests run DICT=../dict.bin`.
-  Also `python tests/test_builder.py <jamdict.db>` and
-  `python tests/test_mine.py [jitendex-yomitan.zip]` (needs `pip install pyftpdlib pillow`).
-- `tools/yomitan.py`: Yomitan dictionary reader and HTML renderer; `tools/enrich.py`: the card's
-  extras (definitions, pitch, frequency, audio, furigana).
+</details>
 
-## Credits & licences
+## AI use disclosure:
 
-- On-device OCR: the VOCR runtime, the VOCR6 and VOCR5 models and the textspot8 line spotter of
-  [bee-san/vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr) (GPL-3.0-or-later; the model
-  weights are for non-commercial use only, see the attribution files that come with them), the
-  OCR of [Rubi](https://github.com/bee-san/Rubi_for_vita).
-- [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) and
-  [RADKFILE](https://www.edrdg.org/krad/kradinf.html) are property of the Electronic Dictionary
-  Research and Development Group, used under CC BY-SA 4.0.
-- [Jitendex](https://jitendex.org) by Stephen Kraus, CC BY-SA 4.0 (includes Tatoeba examples,
-  CC BY 2.0 FR). Card layout by [Lapis](https://github.com/donkuri/lapis).
-- Built on [CTRPluginFramework](https://gitlab.com/thepixellizeross/ctrpluginframework)
-  (The Pixellizer Group licence) and [Luma3DS](https://github.com/LumaTeam/Luma3DS)'s plugin
-  loader.
-- Conjugation handling follows the approach of [Yomitan](https://github.com/yomidevs/yomitan).
+I have used AI extensively in creating this project. Most of the code has been written by Opus 5.5/5.6. With code review done by Gemini Neon. All main releases of the plugin have been extensively tested on my own devices before release, and should be free of issues, though I can make no guarantee that there are not bugs. If you find a bug let me know on discord @icebreaker420 and I will look into it.
 
-## Licence
+## Credits & License
 
-Kotoba3DS is free software under the GNU General Public License v3.0 or later ([LICENSE](LICENSE)),
-because it includes the GPL-licensed VOCR runtime. The dictionaries, the OCR models and the
-third-party code keep their own licences (above).
+- **OCR:** VOCR runtime, VOCR6/VOCR5 models, and textspot8 line detector from [bee-san/vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr) (GPL-3.0-or-later; model weights are **non-commercial use only**—see bundled attribution files). Lookup layout inspired by [Rubi](https://github.com/bee-san/Rubi_for_vita).
+- **Dictionaries & Cards:** [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) (EDRDG, CC BY-SA 4.0), [Jitendex](https://jitendex.org) by Stephen Kraus (CC BY-SA 4.0, includes Tatoeba examples under CC BY 2.0 FR), and [Lapis](https://github.com/donkuri/lapis).
+- **3DS & Parsing:** [CTRPluginFramework](https://gitlab.com/thepixellizeross/ctrpluginframework) (The Pixellizer Group license), [Luma3DS](https://github.com/LumaTeam/Luma3DS), and deinflection that follows the approach of [Yomitan](https://github.com/yomidevs/yomitan).
+
+Kotoba3DS is licensed under the **GNU General Public License v3.0 or later** ([LICENSE](LICENSE)). Bundled dictionaries, OCR models, and third-party components retain their respective licenses.

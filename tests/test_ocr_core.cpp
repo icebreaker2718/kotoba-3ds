@@ -6,6 +6,7 @@
 #include <thread>
 #include <cstring>
 
+#include "bmp_rgb.hpp"
 #include "core/bmp.hpp"
 #include "core/dict.hpp"
 #include "core/textbox.hpp"
@@ -35,6 +36,17 @@ static void threadRunner(unsigned n, void (*job)(void *), void *arg) {
     std::vector<std::thread> t;
     for (unsigned i = 0; i < n; i++) t.emplace_back(job, arg);
     for (auto &x : t) x.join();
+}
+
+// A text split into words, as the lookup screen does it a word at a time.
+static std::vector<std::string> chunkText(Dictionary &d, const std::string &text) {
+    std::vector<std::string> out;
+    for (size_t i = 0; i < text.size();) {
+        const size_t end = chunkEnd(d, text, i);
+        out.push_back(text.substr(i, end - i));
+        i = end;
+    }
+    return out;
 }
 
 int main(int argc, char **argv) {

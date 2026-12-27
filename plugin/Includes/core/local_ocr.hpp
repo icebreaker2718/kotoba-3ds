@@ -68,17 +68,8 @@ public:
         return workBlock_ != nullptr;
     }
     unsigned lastWorkers() const { return lastWorkers_; }
-    // VOCR's batch sizes (0 = its defaults): frames per tile and frames per output-head batch.
-    // Bigger batches use more memory; the text is the same. Takes effect at the next load().
-    void setOptions(unsigned tileFrames, unsigned headFrames) { tileFrames_ = tileFrames; headFrames_ = headFrames; }
-    // A model's speed sections (VOCR6: the head gate skips the output head on blank frames, the
-    // two-level head runs the rare characters' rows only where needed), when it has them; before load.
-    void setSpeedSections(bool on) { speed_ = on; }
-    bool headGate() const { return gate_; }
-    bool twoLevel() const { return twoLevel_; }
     // With a fixer, each line's uncertain characters are passed to it (see fixOcrLine in correct.hpp).
-    void setFixer(LineFixer fixer, void *user) { fixer_ = fixer; fixerUser_ = user; }  // how many the last read used
-    const std::string &modelInfo() const { return info_; }
+    void setFixer(LineFixer fixer, void *user) { fixer_ = fixer; fixerUser_ = user; }
 
     // grey: w*h bytes (row-major), grey = (77 R + 150 G + 29 B) >> 8 as the model expects.
     // Reads the region (rx, ry, rw, rh), the whole image when rw or rh is 0. Line positions are
@@ -99,10 +90,6 @@ public:
         unsigned x = 0, y = 0, w = 0, h = 0;
         bool dark = false;  // text darker than its background
     };
-    // The line finder alone (no model needed): the lines of region (rx, ry, rw, rh), in screen
-    // pixels. Small print (furigana) is kept: the caller decides.
-    static bool findLines(const uint8_t *grey, unsigned w, unsigned h, unsigned rx, unsigned ry, unsigned rw,
-                          unsigned rh, std::vector<LineBox> &out);
     // Recognizes the given line boxes (no line finding); lines come back in the same order, empty
     // ones dropped.
     bool readLines(const uint8_t *grey, unsigned w, unsigned h, const std::vector<LineBox> &boxes,
@@ -117,7 +104,6 @@ private:
     unsigned char *arena_ = nullptr;  // recognizer arena, 16-byte aligned
     void *model_ = nullptr;           // vocr_model
     void *ctx_ = nullptr;             // vocr_ctx
-    std::string info_;
     std::vector<void *> raw_;  // every allocation, for the destructor
     std::vector<void *> ctxs_; // vocr_ctx per worker (the first is ctx_)
     std::vector<void *> arenas_;  // each context's arena (arenaBytes_ each)
@@ -126,10 +112,10 @@ private:
     size_t arenaBytes_ = 0;       // allocated per arena: a little more than the model needs, for another
     size_t blobCap_ = 0;          // bytes allocated for the model file (the same)
     int mode_ = 0;
-    bool speed_ = true, gate_ = false, twoLevel_ = false;
+    bool gate_ = false, twoLevel_ = false;  // VOCR6: the head gate skips the output head on blank frames, the
+                                          // two-level head runs the rare characters' rows only where needed
     unsigned workers_ = 1, lastWorkers_ = 1;
     Runner runner_ = nullptr;
-    unsigned tileFrames_ = 0, headFrames_ = 0;
     LineFixer fixer_ = nullptr;
     void *fixerUser_ = nullptr;
     std::vector<TopK> topk_;
@@ -139,18 +125,7 @@ private:
     void ensureWorkers(unsigned n);
 };
 
-// Per-layer timing of recognition, for the speed test. While on, time between VOCR's phase marks
-// is added to ticks[]: [0, n_ops) the layers (the last = the output head), [kProfInput] reading
-// the picture's columns, [kProfOther] the rest. Single-threaded use only (one worker).
-enum { kProfInput = 62, kProfOther = 63, kProfSlots = 64 };
-void ocrProfile(bool on, uint64_t (*clock)());
-const uint64_t *ocrProfileTicks();
-// The ARM11 kernel that multiplies two positions at a time (default), or one at a time as
-// before: the same text, for the speed test.
-void ocrUsePairKernel(bool on);
 
-// The top 400x240 of a CTRPF screenshot as grey bytes (malloc'd; caller frees with free()).
-uint8_t *topScreenGrey(Reader &bmp, unsigned &w, unsigned &h, std::string &error);
 // R, G, B bytes -> grey bytes as the model expects (malloc'd; nullptr if out of memory).
 uint8_t *greyFromRGB(const uint8_t *rgb, unsigned w, unsigned h);
 // The same into out (w x h bytes), for a buffer kept by the caller.
@@ -163,7 +138,7 @@ bool localReadScreen(LocalOcr &ocr, const uint8_t *grey, unsigned w, unsigned h,
                      std::vector<std::string> &paragraphs, std::string &error,
                      void (*progress)(unsigned i, unsigned n) = nullptr, int *usedBox = nullptr);
 
-// What readScreenScored did, for the log.
+// What the line checks (keepLine) did, for the log.
 struct ScoredReadStats {
     unsigned boxLines = 0, boxDropped = 0;        // lines read in text boxes, and dropped as junk
     unsigned bandCandidates = 0, bandRead = 0;    // band lines found / recognized
@@ -175,19 +150,6 @@ struct ScoredReadStats {
     uint32_t boxMs = 0, bandFindMs = 0, bandReadMs = 0, dictMs = 0;
 };
 
-// Option 1: a text box is a hint, not a gate. Reads the text boxes (if any) and keeps each line
-// only if it reads like text: the recognizer was sure of it, or the dictionary finds words in it.
-// When the boxes give no such text, the screen is searched in horizontal bands instead (subtitles
-// over the scene, labels, boxes the box finder didn't see): each candidate line is ranked by how
-// text-like its pixels are, the likeliest recognized, and the same test keeps the real ones.
-// dict may be null (then only the recognizer's confidence counts).
-bool readScreenScored(LocalOcr &ocr, Dictionary *dict, const uint8_t *grey, unsigned w, unsigned h,
-                      const std::vector<TextBox> &boxes, std::vector<std::string> &paragraphs, std::string &error,
-                      void (*progress)(unsigned i, unsigned n) = nullptr, ScoredReadStats *stats = nullptr);
-
-// How text-like a candidate line's pixels look, before reading it (higher: likelier text). Cheap:
-// a threshold, ink columns, edges and contrast over the line's box. Exposed for the tests.
-float textLikeness(const uint8_t *grey, unsigned w, unsigned h, const LocalOcr::LineBox &b);
 
 // What readScreenSpot did, for the log.
 struct SpotReadStats {

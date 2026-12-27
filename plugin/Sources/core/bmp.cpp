@@ -5,7 +5,7 @@
 #include "core/bmp.hpp"
 
 #include <cstdio>
-#include <cstdlib>
+#include <cstring>
 #include <vector>
 
 
@@ -24,7 +24,10 @@ bool screenshotRGB565(Reader &bmp, std::string &out, std::string &error) {
     int32_t width = (int32_t)rd32(h + 18), height = (int32_t)rd32(h + 22);
     uint16_t bpp = rd16(h + 28);
     uint32_t compression = rd32(h + 30);
-    if (compression != 0 || (bpp != 24 && bpp != 32) || width <= 0 || height == 0) {
+    // at most 400x480 from the plugin: a damaged header must not ask for a huge row, or one whose size wraps around
+    const int32_t kMaxSide = 1024;
+    if (compression != 0 || (bpp != 24 && bpp != 32) || width <= 0 || width > kMaxSide || height == 0 ||
+        height > kMaxSide || height < -kMaxSide) {
         error = "unsupported screenshot format";
         return false;
     }
@@ -57,62 +60,6 @@ bool screenshotRGB565(Reader &bmp, std::string &out, std::string &error) {
         }
     }
     return true;
-}
-
-// Reads the top 400x240 of the screenshot as RGB888 (malloc'd: big, and failure must not abort).
-static uint8_t *topScreenRGB(Reader &bmp, uint32_t &outW, uint32_t &outH, int scale, std::string &error) {
-    uint8_t h[54];
-    if (bmp.size() < sizeof(h) || !bmp.read(0, h, sizeof(h)) || h[0] != 'B' || h[1] != 'M') {
-        error = "the screenshot is not a BMP file";
-        return nullptr;
-    }
-    uint32_t dataOff = rd32(h + 10);
-    int32_t width = (int32_t)rd32(h + 18), height = (int32_t)rd32(h + 22);
-    uint16_t bpp = rd16(h + 28);
-    if (rd32(h + 30) != 0 || (bpp != 24 && bpp != 32) || width <= 0 || height == 0) {
-        error = "unsupported screenshot format";
-        return nullptr;
-    }
-    bool bottomUp = height > 0;
-    uint32_t H = bottomUp ? (uint32_t)height : (uint32_t)(-height), W = (uint32_t)width;
-    uint32_t w = W < 400 ? W : 400, hh = H < 240 ? H : 240;
-    uint32_t bytesPP = bpp / 8, stride = (W * bytesPP + 3) & ~3u;
-    outW = w * scale;
-    outH = hh * scale;
-    uint8_t *rgb = (uint8_t *)malloc((size_t)outW * outH * 3);
-    uint8_t *row = (uint8_t *)malloc(stride);
-    if (!rgb || !row) {
-        free(rgb);
-        free(row);
-        error = "not enough memory for the picture";
-        return nullptr;
-    }
-    for (uint32_t y = 0; y < hh; y++) {
-        uint32_t fileRow = bottomUp ? (H - 1 - y) : y;
-        if (!bmp.read(dataOff + fileRow * stride, row, stride)) {
-            free(rgb);
-            free(row);
-            error = "could not read the screenshot";
-            return nullptr;
-        }
-        for (int sy = 0; sy < scale; sy++) {
-            uint8_t *dst = rgb + ((size_t)(y * scale + sy) * outW) * 3;
-            for (uint32_t x = 0; x < w; x++) {
-                const uint8_t *p = row + x * bytesPP;  // B, G, R
-                for (int sx = 0; sx < scale; sx++, dst += 3) { dst[0] = p[2]; dst[1] = p[1]; dst[2] = p[0]; }
-            }
-        }
-    }
-    free(row);
-    return rgb;
-}
-
-uint8_t *topScreenRGB888(Reader &bmp, unsigned &w, unsigned &h, std::string &error) {
-    uint32_t ww = 0, hh = 0;
-    uint8_t *rgb = topScreenRGB(bmp, ww, hh, 1, error);
-    w = ww;
-    h = hh;
-    return rgb;
 }
 
 void framebufferToRGB(const uint8_t *px, unsigned count, int format, unsigned bpp, uint8_t *rgb) {
@@ -264,6 +211,7 @@ void framebufferColumnToPicture(const uint8_t *fb, unsigned n, int format, unsig
 template <int F>
 static void blendColumn16As(uint8_t *px, int step, const uint8_t *alpha, int alphaStep, unsigned n, uint8_t r,
                             uint8_t g, uint8_t b) {
+    const uint32_t rb = (uint32_t)r << 16 | b;
     uint8_t c[3] = {r, g, b}, full[2];
     rgbToFramebuffer(c, F, full);
     for (unsigned i = 0; i < n; i++, px += step, alpha += alphaStep) {
@@ -277,8 +225,11 @@ static void blendColumn16As(uint8_t *px, int step, const uint8_t *alpha, int alp
         uint8_t o[3];
         pixelToRGB<F>(px, o);
         const unsigned k = 255 - a;
-        auto mix = [&](unsigned src, unsigned dst) { const unsigned x = src * a + dst * k; return (x + 1 + (x >> 8)) >> 8; };
-        const unsigned nr = mix(r, o[0]), ng = mix(g, o[1]), nb = mix(b, o[2]);
+        // red and blue in one multiply, 16 bits each: a channel's src * a + dst * k is at most 255 * 255, and
+        // (x + 1 + (x >> 8)) >> 8 (x / 255) stays below 65536 too, so neither reaches the other
+        uint32_t x = rb * a + ((uint32_t)o[0] << 16 | o[2]) * k;
+        x = ((x + 0x00010001u + ((x >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+        const unsigned y = g * a + o[1] * k, nr = x >> 16, ng = (y + 1 + (y >> 8)) >> 8, nb = x & 0xFF;
         uint16_t v;
         if (F == 2) v = (uint16_t)(((nr & 0xF8) << 8) | ((ng & 0xFC) << 3) | (nb >> 3));
         else if (F == 3) v = (uint16_t)(((nr & 0xF8) << 8) | ((ng & 0xF8) << 3) | ((nb & 0xF8) >> 2) | 1);
@@ -310,58 +261,225 @@ void picturePixelRGB(const uint8_t *pic, unsigned picBytes, uint8_t *rgb) {
     rgb[2] = (uint8_t)((b << 3) | (b >> 2));
 }
 
-// One picture column onto the framebuffer with the picture's size and the screen's format chosen
-// once (the same pixels as picturePixelRGB + rgbToFramebuffer, without the per-pixel tests).
+// One picture column onto the framebuffer. Each of a painted pixel's channels depends on that channel alone (its
+// value, the tone, whether the row is in the darker band), so the channels go through tables made once for the
+// picture's size, the tone, the band's shade and the screen's format: the same pixels as picturePixelRGB, the tone,
+// the shade and rgbToFramebuffer one after another (checked against them for every value, tests/test_ui), with a
+// table load per channel instead of their arithmetic (~39 -> ~12 ARM11 instructions a pixel for a 16-bit picture).
+namespace {
+struct PaintTables {
+    bool valid = false;
+    unsigned picBytes = 0, keep = 0;
+    int tone = -1, format = -1;
+    // [in the band][channel r, g, b][the channel's value as the picture holds it (8 bits, or the 5/6-bit field)]:
+    // 16-bit formats: the channel's bits in place, ORed together; 8-bit formats: the byte
+    // (a word each: the ARM11 loads one at base + 4 * index in one instruction)
+    uint32_t t[2][3][256];
+};
+PaintTables g_paint;  // the screens are painted from one thread (the plugin's)
+
+// the channel's value after the tone and (in the band) the shade, as paintColumn did it
+inline unsigned toned(unsigned v, int tone, bool band, unsigned keep) {
+    if (tone == 1) v = (v >> 3) + (v >> 4);  // ~19%
+    else if (tone == 2) v >>= 1;              // 50%
+    if (band) v = (v * keep) >> 8;
+    return v;
+}
+
+const PaintTables &paintTables(unsigned picBytes, int tone, unsigned keep, int format) {
+    PaintTables &p = g_paint;
+    if (p.valid && p.picBytes == picBytes && p.tone == tone && p.keep == keep && p.format == format) return p;
+    for (int band = 0; band < 2; band++)
+        for (int c = 0; c < 3; c++)
+            for (unsigned i = 0; i < 256; i++) {
+                unsigned v = i;  // the 8-bit channel this table entry stands for
+                if (picBytes == 2) {
+                    const unsigned bits = c == 1 ? 6 : 5;
+                    if (i >= (1u << bits)) { p.t[band][c][i] = 0; continue; }
+                    v = bits == 6 ? (i << 2) | (i >> 4) : (i << 3) | (i >> 2);
+                }
+                v = toned(v, tone, band != 0, keep);
+                uint16_t o;
+                if (format == 0 || format == 1) o = (uint16_t)v;
+                else if (format == 2) o = (uint16_t)(c == 0 ? (v & 0xF8) << 8 : c == 1 ? (v & 0xFC) << 3 : v >> 3);
+                else if (format == 3) o = (uint16_t)(c == 0 ? (v & 0xF8) << 8 : c == 1 ? (v & 0xF8) << 3 : (v & 0xF8) >> 2);
+                else o = (uint16_t)(c == 0 ? (v & 0xF0) << 8 : c == 1 ? (v & 0xF0) << 4 : v & 0xF0);
+                p.t[band][c][i] = o;
+            }
+    p.picBytes = picBytes;
+    p.tone = tone;
+    p.keep = keep;
+    p.format = format;
+    p.valid = true;
+    return p;
+}
+
 template <unsigned PB, int F>
-static void paintColumn(const uint8_t *pic, unsigned n, int tone, unsigned shadeFrom, unsigned keep, unsigned bpp,
-                        uint8_t *fb) {
-    for (unsigned i = 0; i < n; i++, pic += PB, fb += bpp) {
-        unsigned r, g, b;
-        if (PB == 3) {
-            r = pic[0], g = pic[1], b = pic[2];
-        } else {
-            const unsigned v = pic[0] | (pic[1] << 8), r5 = (v >> 11) & 31, g6 = (v >> 5) & 63, b5 = v & 31;
-            r = (r5 << 3) | (r5 >> 2), g = (g6 << 2) | (g6 >> 4), b = (b5 << 3) | (b5 >> 2);
-        }
-        if (tone == 1) r = (r >> 3) + (r >> 4), g = (g >> 3) + (g >> 4), b = (b >> 3) + (b >> 4);  // ~19%
-        else if (tone == 2) r >>= 1, g >>= 1, b >>= 1;                                          // 50%
-        if (i >= shadeFrom) r = (r * keep) >> 8, g = (g * keep) >> 8, b = (b * keep) >> 8;
-        if (F == 0) {  // RGBA8: A, B, G, R
-            fb[0] = 0xFF;
-            fb[1] = (uint8_t)b;
-            fb[2] = (uint8_t)g;
-            fb[3] = (uint8_t)r;
-        } else if (F == 1) {  // BGR8
-            fb[0] = (uint8_t)b;
-            fb[1] = (uint8_t)g;
-            fb[2] = (uint8_t)r;
-        } else {
-            uint16_t v;
-            if (F == 2) v = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
-            else if (F == 3) v = (uint16_t)(((r & 0xF8) << 8) | ((g & 0xF8) << 3) | ((b & 0xF8) >> 2) | 1);
-            else v = (uint16_t)(((r & 0xF0) << 8) | ((g & 0xF0) << 4) | (b & 0xF0) | 0xF);
-            fb[0] = (uint8_t)(v & 0xFF);
-            fb[1] = (uint8_t)(v >> 8);
+inline void paintPixel(const uint8_t *pic, const uint32_t *tr, const uint32_t *tg, const uint32_t *tb, uint8_t *fb) {
+    unsigned r, g, b;
+    if (PB == 3) {
+        r = pic[0], g = pic[1], b = pic[2];
+    } else {
+        const unsigned v = pic[0] | (pic[1] << 8);
+        r = v >> 11, g = (v >> 5) & 63, b = v & 31;
+    }
+    if (F == 0) {  // RGBA8: A, B, G, R
+        fb[0] = 0xFF;
+        fb[1] = (uint8_t)tb[b];
+        fb[2] = (uint8_t)tg[g];
+        fb[3] = (uint8_t)tr[r];
+    } else if (F == 1) {  // BGR8
+        fb[0] = (uint8_t)tb[b];
+        fb[1] = (uint8_t)tg[g];
+        fb[2] = (uint8_t)tr[r];
+    } else {
+        const uint16_t v = (uint16_t)(tr[r] | tg[g] | tb[b] | (F == 3 ? 1 : F == 4 ? 0xF : 0));
+        memcpy(fb, &v, 2);  // little-endian: the low byte first, as before
+    }
+}
+
+template <unsigned PB, int F>
+void paintRun(const uint8_t *__restrict pic, unsigned n, const uint32_t *__restrict tr, const uint32_t *__restrict tg,
+              const uint32_t *__restrict tb, unsigned bpp, uint8_t *__restrict fb) {
+    if (F >= 2 && bpp == 2) {
+        // 16-bit screens: from the first pixel (at most 3 on) that starts a word in both, 4 pixels a round, a word of
+        // the picture and two pixels of the screen at a time (little-endian: a word's bytes and halfwords come in
+        // memory's order)
+        for (; n && (((uintptr_t)pic | (uintptr_t)fb) & 3); n--, pic += PB, fb += 2) paintPixel<PB, F>(pic, tr, tg, tb, fb);
+        const uint32_t low = F == 3 ? 0x00010001u : F == 4 ? 0x000F000Fu : 0;
+        for (; n >= 4; n -= 4, pic += 4 * PB, fb += 8) {
+            const uint32_t *w = (const uint32_t *)(const void *)pic;  // (-fno-strict-aliasing)
+            __builtin_prefetch(pic + 72);  // (no L2 cache on an Old 3DS: each line comes from main memory)
+            uint32_t a, b;
+            if (PB == 3) {
+                const uint32_t w0 = w[0], w1 = w[1], w2 = w[2];
+                a = tr[w0 & 0xFF] | tg[(w0 >> 8) & 0xFF] | tb[(w0 >> 16) & 0xFF];
+                a |= (tr[w0 >> 24] | tg[w1 & 0xFF] | tb[(w1 >> 8) & 0xFF]) << 16;
+                b = tr[(w1 >> 16) & 0xFF] | tg[w1 >> 24] | tb[w2 & 0xFF];
+                b |= (tr[(w2 >> 8) & 0xFF] | tg[(w2 >> 16) & 0xFF] | tb[w2 >> 24]) << 16;
+            } else {
+                const uint32_t w0 = w[0], w1 = w[1];
+                a = tr[(w0 >> 11) & 31] | tg[(w0 >> 5) & 63] | tb[w0 & 31];
+                a |= (tr[w0 >> 27] | tg[(w0 >> 21) & 63] | tb[(w0 >> 16) & 31]) << 16;
+                b = tr[(w1 >> 11) & 31] | tg[(w1 >> 5) & 63] | tb[w1 & 31];
+                b |= (tr[w1 >> 27] | tg[(w1 >> 21) & 63] | tb[(w1 >> 16) & 31]) << 16;
+            }
+            uint32_t *o = (uint32_t *)(void *)fb;
+            o[0] = a | low;
+            o[1] = b | low;
         }
     }
+    if (F == 1 && bpp == 3) {
+        // 24-bit screens the same way: 4 pixels a round, three words of the screen (B G R B | G R B G | R B G R)
+        for (; n && (((uintptr_t)pic | (uintptr_t)fb) & 3); n--, pic += PB, fb += 3) paintPixel<PB, F>(pic, tr, tg, tb, fb);
+        for (; n >= 4; n -= 4, pic += 4 * PB, fb += 12) {
+            const uint32_t *w = (const uint32_t *)(const void *)pic;
+            __builtin_prefetch(pic + 72);
+            const uint32_t w0 = w[0], w1 = w[1];
+            uint32_t *o = (uint32_t *)(void *)fb;
+            if (PB == 3) {
+                const uint32_t w2 = w[2];
+                o[0] = tb[(w0 >> 16) & 0xFF] | tg[(w0 >> 8) & 0xFF] << 8 | tr[w0 & 0xFF] << 16 | tb[(w1 >> 8) & 0xFF] << 24;
+                o[1] = tg[w1 & 0xFF] | tr[w0 >> 24] << 8 | tb[w2 & 0xFF] << 16 | tg[w1 >> 24] << 24;
+                o[2] = tr[(w1 >> 16) & 0xFF] | tb[w2 >> 24] << 8 | tg[(w2 >> 16) & 0xFF] << 16 | tr[(w2 >> 8) & 0xFF] << 24;
+            } else {
+                o[0] = tb[w0 & 31] | tg[(w0 >> 5) & 63] << 8 | tr[(w0 >> 11) & 31] << 16 | tb[(w0 >> 16) & 31] << 24;
+                o[1] = tg[(w0 >> 21) & 63] | tr[w0 >> 27] << 8 | tb[w1 & 31] << 16 | tg[(w1 >> 5) & 63] << 24;
+                o[2] = tr[(w1 >> 11) & 31] | tb[(w1 >> 16) & 31] << 8 | tg[(w1 >> 21) & 63] << 16 | tr[w1 >> 27] << 24;
+            }
+        }
+    }
+    for (; n; n--, pic += PB, fb += bpp) paintPixel<PB, F>(pic, tr, tg, tb, fb);
 }
 
 template <unsigned PB>
-static void paintColumnAs(const uint8_t *pic, unsigned n, int tone, unsigned shadeFrom, unsigned keep, int format,
-                          unsigned bpp, uint8_t *fb) {
-    switch (format) {
-    case 0: paintColumn<PB, 0>(pic, n, tone, shadeFrom, keep, bpp, fb); break;
-    case 1: paintColumn<PB, 1>(pic, n, tone, shadeFrom, keep, bpp, fb); break;
-    case 2: paintColumn<PB, 2>(pic, n, tone, shadeFrom, keep, bpp, fb); break;
-    case 3: paintColumn<PB, 3>(pic, n, tone, shadeFrom, keep, bpp, fb); break;
-    default: paintColumn<PB, 4>(pic, n, tone, shadeFrom, keep, bpp, fb); break;
-    }
+void paintColumnAs(const uint8_t *pic, unsigned n, const PaintTables &p, unsigned shadeFrom, int format, unsigned bpp,
+                   uint8_t *fb) {
+    const unsigned plain = shadeFrom < n ? shadeFrom : n;  // rows before the band, then the band's
+    auto run = [&](unsigned from, unsigned to, int band) {
+        if (from >= to) return;
+        const uint8_t *src = pic + (size_t)from * PB;
+        uint8_t *dst = fb + (size_t)from * bpp;
+        const uint32_t *tr = p.t[band][0], *tg = p.t[band][1], *tb = p.t[band][2];
+        switch (format) {
+        case 0: paintRun<PB, 0>(src, to - from, tr, tg, tb, bpp, dst); break;
+        case 1: paintRun<PB, 1>(src, to - from, tr, tg, tb, bpp, dst); break;
+        case 2: paintRun<PB, 2>(src, to - from, tr, tg, tb, bpp, dst); break;
+        case 3: paintRun<PB, 3>(src, to - from, tr, tg, tb, bpp, dst); break;
+        default: paintRun<PB, 4>(src, to - from, tr, tg, tb, bpp, dst); break;
+        }
+    };
+    run(0, plain, 0);
+    run(plain, n, 1);
 }
+}  // namespace
 
 void pictureColumnToFramebuffer(const uint8_t *pic, unsigned n, unsigned picBytes, int tone, unsigned shadeFrom,
                                 unsigned keep, int format, unsigned bpp, uint8_t *fb) {
-    if (picBytes == 3) paintColumnAs<3>(pic, n, tone, shadeFrom, keep, format, bpp, fb);
-    else paintColumnAs<2>(pic, n, tone, shadeFrom, keep, format, bpp, fb);
+    const unsigned pb = picBytes == 3 ? 3 : 2, f = format >= 0 && format <= 4 ? (unsigned)format : 4;
+    const PaintTables &p = paintTables(pb, tone, keep, (int)f);
+    if (pb == 3) paintColumnAs<3>(pic, n, p, shadeFrom, (int)f, bpp, fb);
+    else paintColumnAs<2>(pic, n, p, shadeFrom, (int)f, bpp, fb);
+}
+
+void copyWords(void *to, const void *from, size_t bytes) {
+    typedef struct { uint32_t v[8]; } __attribute__((may_alias)) Line;  // a cache line: LDM / STM
+    Line *d = (Line *)to;
+    const Line *s = (const Line *)from;
+    for (size_t n = bytes / sizeof(Line); n; n--) {
+        __builtin_prefetch((const uint8_t *)s + 96);
+        *d++ = *s++;
+    }
+    memcpy(d, s, bytes % sizeof(Line));
+}
+
+// A framebuffer's columns (as framebufferColumnsToRGB) straight to grey rows: the same bytes as
+// framebufferColumnsToRGB then greyFromRGBInto, without the colour copy in between (the text spotter and a reading
+// area need only the grey picture).
+template <int F>
+static void columnsToGrey(const uint8_t *px, unsigned w, unsigned h, unsigned bpp, uint8_t *grey) {
+    for (unsigned x = 0; x < w; x++) {
+        const uint8_t *src = px + (size_t)x * h * bpp;
+        uint8_t *dst = grey + (size_t)(h - 1) * w + x;  // the column starts at the bottom
+        for (unsigned k = 0; k < h; k++, src += bpp, dst -= w) {
+            uint8_t o[3];
+            pixelToRGB<F>(src, o);
+            *dst = (uint8_t)((77u * o[0] + 150u * o[1] + 29u * o[2]) >> 8);
+        }
+    }
+}
+
+// The 16-bit formats: 77 r + 150 g + 29 b is a sum over the pixel's bits, so its two bytes' shares come from tables
+// (made once per format) and add up to the same number.
+template <int F>
+static void columnsToGrey16(const uint8_t *px, unsigned w, unsigned h, uint8_t *grey) {
+    static uint32_t share[2][256];
+    static bool made = false;
+    if (!made) {
+        for (int high = 0; high < 2; high++)
+            for (unsigned i = 0; i < 256; i++) {
+                const uint8_t b[2] = {(uint8_t)(high ? 0 : i), (uint8_t)(high ? i : 0)};
+                uint8_t o[3];
+                pixelToRGB<F>(b, o);
+                share[high][i] = 77u * o[0] + 150u * o[1] + 29u * o[2];
+            }
+        made = true;
+    }
+    for (unsigned x = 0; x < w; x++) {
+        const uint8_t *src = px + (size_t)x * h * 2;
+        uint8_t *dst = grey + (size_t)(h - 1) * w + x;  // the column starts at the bottom
+        for (unsigned k = 0; k < h; k++, src += 2, dst -= w) *dst = (uint8_t)((share[0][src[0]] + share[1][src[1]]) >> 8);
+    }
+}
+
+void framebufferColumnsToGrey(const uint8_t *px, unsigned w, unsigned h, int format, unsigned bpp, uint8_t *grey) {
+    switch (format) {
+    case 0: columnsToGrey<0>(px, w, h, bpp, grey); break;
+    case 1: columnsToGrey<1>(px, w, h, bpp, grey); break;
+    case 2: columnsToGrey16<2>(px, w, h, grey); break;
+    case 3: columnsToGrey16<3>(px, w, h, grey); break;
+    default: columnsToGrey16<4>(px, w, h, grey); break;
+    }
 }
 
 // ---------------------------------------------------------------------------

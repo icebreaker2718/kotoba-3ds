@@ -1,5 +1,5 @@
-# Builds Kotoba3DS.3gx and dict.bin on GitHub's servers.
-# Every push to main also publishes both files as the "latest" release, so they can be
+# Builds Kotoba3DS.3gx and the dictionary files on GitHub's servers.
+# Every push to main also publishes them as the "latest" release, so they can be
 # downloaded without a GitHub login.
 name: build
 
@@ -14,7 +14,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # alpha only: CTRPF (pinned, ~3 min to compile) and 3gxtool are kept from the last build. They are made again
+      # when install-ctrpf.sh changes, or the container's compiler or libctru does. test and main always build them.
+      - name: What the kept CTRPF depends on
+        id: dkp
+        if: github.ref == 'refs/heads/alpha'
+        run: |
+          gcc=$("$DEVKITPRO/devkitARM/bin/arm-none-eabi-gcc" -dumpfullversion)
+          echo "id=$gcc-$(sha256sum "$DEVKITPRO/libctru/lib/libctru.a" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - name: Kept CTRPF and 3gxtool
+        id: ctrpf
+        if: github.ref == 'refs/heads/alpha'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            /opt/devkitpro/libctrpf
+            /opt/devkitpro/tools/bin/3gxtool
+          key: ctrpf-v1-${{ steps.dkp.outputs.id }}-${{ hashFiles('.github/workflows/install-ctrpf.sh') }}
+
       - name: Install CTRPluginFramework + 3gxtool
+        if: steps.ctrpf.outputs.cache-hit != 'true'
         run: bash .github/workflows/install-ctrpf.sh
 
       - name: Build plugin
@@ -26,6 +45,43 @@ jobs:
             exit 1
           fi
           cat build.log
+          # The owner's Luma reads plugin format 2 only: a build in another format (a different 3gxtool) must not
+          # get anywhere ("update the Luma plugin loader" on the console, alpha c11c624)
+          magic=$(head -c 8 plugin/Kotoba3DS.3gx)
+          echo "plugin format: $magic, $(stat -c %s plugin/Kotoba3DS.3gx) bytes"
+          if [ "$magic" != '3GX$0002' ]; then
+            echo "::error title=plugin format::Kotoba3DS.3gx is $magic, not 3GX\$0002: 3gxtool changed (see install-ctrpf.sh)"
+            exit 1
+          fi
+          # SwapNotNeeded (bit 7) and UsePrivateMemory (bit 8) in the header's flags: 3gxtool ignores a key it doesn't
+          # know, and without the first an Old 3DS shows "Couldn't map exe memory block" at the next game's start
+          flags=$(od -A n -t u4 -j 48 -N 4 plugin/Kotoba3DS.3gx | tr -d ' ')
+          printf 'plugin flags: 0x%x\n' "$flags"
+          if [ $(( flags & 0x180 )) -ne $(( 0x180 )) ]; then
+            echo "::error title=plugin flags::SwapNotNeeded / UsePrivateMemory aren't set in Kotoba3DS.3gx (see Kotoba3DS.plgInfo)"
+            exit 1
+          fi
+          # framework_fixes.cpp only works while CTRPF calls the functions it stands in for: unused, the linker drops
+          # them without a word and games (Ocarina of Time 3D) crash at start again
+          "$DEVKITPRO/devkitARM/bin/arm-none-eabi-nm" plugin/Kotoba3DS.elf > elf-syms.txt
+          for f in __wrap_svcCreateThread __wrap__ZN18CTRPluginFramework9Scheduler10InitializeEv \
+                   __wrap_plgLdrInit __wrap_PLGLDR__FetchEvent \
+                   __wrap__ZN22CTRPluginFrameworkImpl8Services3GSP17WaitBufferSwappedEi; do
+            if ! grep -q " $f\$" elf-syms.txt; then
+              echo "::error title=CTRPF fixes::$f isn't in the plugin: CTRPF changed (see Sources/framework_fixes.cpp)"
+              exit 1
+            fi
+          done
+          echo "CTRPF fixes: all five functions linked"
+
+      - name: Keep CTRPF and 3gxtool for the next alpha build
+        if: github.ref == 'refs/heads/alpha' && steps.ctrpf.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            /opt/devkitpro/libctrpf
+            /opt/devkitpro/tools/bin/3gxtool
+          key: ${{ steps.ctrpf.outputs.cache-primary-key }}
 
       - name: Symbolize crash addresses
         if: hashFiles('.github/crash-addresses.txt') != ''
@@ -52,39 +108,92 @@ jobs:
 
   dictionary:
     runs-on: ubuntu-latest
+    outputs:
+      rebuilt: ${{ steps.dicts.outputs.cache-hit != 'true' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Get Jitendex + RADKFILE
+      - name: Python packages (the tests need them too)
+        run: pip install jamdict-data pyftpdlib pillow
+
+      # alpha only: the dictionaries are kept from the last build and made again when the converter changes (or after a
+      # week unused). Change v1 when the downloads or the commands below change. test and main always get the newest
+      # Jitendex and build everything.
+      - name: Kept dictionaries
+        id: dicts
+        if: github.ref == 'refs/heads/alpha'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            dict.bin
+            dicts
+            jitendex-yomitan.zip
+          key: dicts-v1-${{ hashFiles('tools/build_dict.py', 'tools/yomitan.py') }}
+
+      - name: Get Jitendex, JPDB's frequency list and JMnedict
+        if: steps.dicts.outputs.cache-hit != 'true'
         run: |
-          pip install jamdict jamdict-data pyftpdlib pillow
-          curl -fsSL -o jitendex-yomitan.zip \
+          curl -fsSL --retry 3 -o jitendex-yomitan.zip \
             https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip \
             || rm -f jitendex-yomitan.zip
           # JPDB's frequency ranks (anime, VNs, games, novels), from Kuuuube's Yomitan dictionaries
-          curl -fsSL -o jpdb-freq.zip \
+          curl -fsSL --retry 3 -o jpdb-freq.zip \
             https://github.com/Kuuuube/yomitan-dictionaries/raw/main/dictionaries/JPDB_v2.2_Frequency_Kana_2024-10-13.zip \
             || rm -f jpdb-freq.zip
+          # JMnedict (names), a second dictionary for dicts/: switching dictionaries is tested with it
+          curl -fsSL --retry 3 -o jmnedict.zip https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMnedict.zip \
+            || rm -f jmnedict.zip
+          # what main and test publish is never made without one of them (plain JMdict under jitendex.ktd's name, or a
+          # test left out): the release that is up stays, and the run can be started again
+          if [ "$GITHUB_REF" = refs/heads/main ] || [ "$GITHUB_REF" = refs/heads/test ]; then
+            for f in jitendex-yomitan.zip jpdb-freq.zip jmnedict.zip; do
+              if [ ! -s $f ]; then
+                echo "::error title=$f::download failed: nothing is published. Re-run the job."
+                exit 1
+              fi
+            done
+          fi
 
       - name: Build dict.bin
+        if: steps.dicts.outputs.cache-hit != 'true'
         run: |
           FREQ=""
           if [ -s jpdb-freq.zip ]; then FREQ="--freq jpdb-freq.zip"
           else echo "::warning title=JPDB::frequency list download failed, building without ranks"; fi
+          # dict.bin (version 2, every plugin) and dicts/jitendex.ktd (version 4: full entries) from one read
           if [ -s jitendex-yomitan.zip ]; then
-            python tools/build_dict.py --yomitan jitendex-yomitan.zip $FREQ -o dict.bin
+            python tools/build_dict.py --yomitan jitendex-yomitan.zip $FREQ -o dict.bin --dicts-out dicts/jitendex.ktd
           else
             echo "::warning title=Jitendex::download failed, building from the bundled JMdict instead"
-            python tools/build_dict.py $FREQ -o dict.bin
+            python tools/build_dict.py $FREQ -o dict.bin --dicts-out dicts/jitendex.ktd
           fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: Kotoba3DS-dict
           path: dict.bin
+
+      - name: Build dicts/jmnedict.ktd (names)
+        if: steps.dicts.outputs.cache-hit != 'true'
+        run: |
+          if [ -s jmnedict.zip ]; then python tools/build_dict.py --yomitan jmnedict.zip --dicts-out dicts/jmnedict.ktd
+          else echo "::warning title=JMnedict::download failed, no second dictionary"; fi
+
+      - name: Build dicts/jpdb.ktm (frequency, shown under the word)
+        if: steps.dicts.outputs.cache-hit != 'true'
+        run: |
+          if [ -s jpdb-freq.zip ]; then python tools/build_dict.py --meta jpdb-freq.zip --meta-out dicts/jpdb.ktm
+          else echo "::warning title=JPDB::download failed, no frequency file"; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kotoba3DS-dicts
+          path: |
+            dicts/*.ktd
+            dicts/*.ktm
 
       - name: Install Japanese fonts (for the on-device OCR tests)
         run: sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk fonts-misaki
@@ -125,6 +234,35 @@ jobs:
       - name: Test the plugin core against it
         run: make -C tests run DICT=../dict.bin
 
+      - name: Test the dicts/ file (full entries) against dict.bin, and the plugin core on it
+        run: |
+          python tests/test_display_runs.py
+          python tests/test_make_dicts.py
+          make -C tests test_display
+          tests/test_display dict.bin dicts/jitendex.ktd
+          (cd tests && ./test_core ../dicts/jitendex.ktd > /dev/null && ./test_ui ../dicts/jitendex.ktd && ./test_wrap ../dicts/jitendex.ktd)
+          if [ -s dicts/jpdb.ktm ]; then
+            make -C tests test_meta
+            ASAN_OPTIONS=alloc_dealloc_mismatch=0 tests/test_meta dicts/jitendex.ktd dicts/jpdb.ktm
+          fi
+          if [ -s dicts/jmnedict.ktd ]; then
+            make -C tests test_switch
+            ASAN_OPTIONS=alloc_dealloc_mismatch=0 tests/test_switch dicts/jitendex.ktd dicts/jmnedict.ktd
+          fi
+
+      # only after the tests on them, and only when every download worked
+      - name: Keep the dictionaries for the next alpha build
+        if: >-
+          github.ref == 'refs/heads/alpha' && steps.dicts.outputs.cache-hit != 'true' &&
+          hashFiles('jitendex-yomitan.zip') != '' && hashFiles('dicts/jmnedict.ktd') != '' && hashFiles('dicts/jpdb.ktm') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            dict.bin
+            dicts
+            jitendex-yomitan.zip
+          key: ${{ steps.dicts.outputs.cache-primary-key }}
+
       - name: Test on-device OCR on rendered 3DS screens (VOCR6, and VOCR5 as the fallback)
         run: |
           python tests/test_local_ocr.py ocrpkg/3ds/kotoba3ds/ocr/VOCR6.2_N_w8g2.vocr
@@ -139,14 +277,20 @@ jobs:
       - name: Test the memory-call stand-ins on an ARM CPU (under qemu-arm)
         run: tests/build_memhooks_arm.sh
 
+      - name: Test the OCR's ARM11 assembly against plain C (under qemu-arm)
+        run: tests/build_kernels_arm.sh
+
       - name: Test the screenshot converter (compact upload)
         run: python tests/test_bmp.py
 
-      - name: Test text-line detection (furigana removal)
-        run: python tests/test_ocrprep.py
+      - name: Test the plugin's network code against the PC server
+        run: python tests/test_server.py
 
-      - name: Test the plugin's network code against the OCR server
-        run: python tests/test_ocr.py dict.bin
+      - name: Test that no word is lost when the card server is closed
+        run: python tests/test_card_queue.py
+
+      - name: Test the screenshots without Pillow
+        run: python tests/test_picture.py
 
       - name: Test the audio fallbacks
         run: python tests/test_audio.py
@@ -161,6 +305,7 @@ jobs:
     needs: [plugin, dictionary]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    concurrency: release-latest
     permissions:
       contents: write
     steps:
@@ -170,7 +315,7 @@ jobs:
           path: out
           merge-multiple: true
       - name: Lay the files out as on the SD card (Kotoba3DS-SD.zip, for installing over Wi-Fi with 3dsDL)
-        run: bash .github/workflows/sd-zip.sh out/Kotoba3DS.3gx out/dict.bin out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip
+        run: bash .github/workflows/sd-zip.sh out/Kotoba3DS.3gx out/jitendex.ktd out/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip
       - name: Publish the "latest" release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -178,32 +323,43 @@ jobs:
         run: |
           ls -la out
           VERSION=$(awk '/Major:/{a=$2} /Minor:/{b=$2} /Revision:/{c=$2} END{print a"."b"."c}' plugin/Kotoba3DS.plgInfo)
-          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest out/Kotoba3DS.3gx out/dict.bin out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip \
-            --target "$GITHUB_SHA" --latest \
-            --title "Kotoba3DS $VERSION" \
-            --notes "Kotoba3DS $VERSION, built from ${GITHUB_SHA::7} on $(date -u +%Y-%m-%d). What's new: [CHANGELOG.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/CHANGELOG.md). **Already using Kotoba3DS?** Follow [UPDATING.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/UPDATING.md) instead of the steps below.
+          # an older push whose build ends after a newer one's must not replace it
+          if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...latest" --jq .status 2>/dev/null)" = ahead ]; then
+            echo "::notice title=latest::a newer build is already there, ${GITHUB_SHA::7} not published"
+            exit 0
+          fi
+          NOTES="Kotoba3DS $VERSION, built from ${GITHUB_SHA::7} on $(date -u +%Y-%m-%d). What's new: [CHANGELOG.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/CHANGELOG.md). **Already using Kotoba3DS?** Follow [UPDATING.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/UPDATING.md) instead of the steps below.
 
-          **Over Wi-Fi, no SD card reader:** in [3dsDL](https://ankush.one/3dsDL/), scan the code below (or type \`https://github.com/$GH_REPO/releases/latest/download/Kotoba3DS-SD.zip\`), then in **Files** pick **Kotoba3DS-SD.zip** → **Extract** → **Here**. Details: [README](https://github.com/$GH_REPO#install-over-wi-fi-with-3dsdl).
+          **Over Wi-Fi, no SD card reader:** in [3dsDL](https://ankush.one/3dsDL/), scan the code below (or type \`https://github.com/$GH_REPO/releases/latest/download/Kotoba3DS-SD.zip\`), then in **Files** pick **Kotoba3DS-SD.zip** → **Extract** → **Here**. Details: [README](https://github.com/$GH_REPO#option-a-over-wi-fi-with-3dsdl-recommended).
 
           ![QR code for Kotoba3DS-SD.zip](https://raw.githubusercontent.com/$GH_REPO/$GITHUB_SHA/docs/qr-sd-zip.png)
 
           **Or copy the files yourself:**
 
           1. Copy **Kotoba3DS.3gx** to your SD card as \`/luma/plugins/default.3gx\` (every game), or \`/luma/plugins/<TitleID>/Kotoba3DS.3gx\` for one game.
-          2. Copy **dict.bin** to \`/3ds/kotoba3ds/dict.bin\`.
+          2. Copy **jitendex.ktd** (the dictionary) and **jpdb.ktm** (how common words are) to \`/3ds/kotoba3ds/dicts/\`.
           3. Unzip **Kotoba3DS-ocr-model.zip** to the root of the SD card (the on-device OCR models: VOCR6 and the textspot8 line spotter, [by bee-san/vita-vn-ocr](https://github.com/bee-san/vita-vn-ocr), for non-commercial use only).
 
-          **Kotoba3DS-SD.zip** holds all three, already in their folders.
+          **Kotoba3DS-SD.zip** holds all of these, already in their folders.
 
           See the README for the PC tools (OCR server, Anki cards)."
+          publish() {
+            gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+            gh release create latest out/Kotoba3DS.3gx out/jitendex.ktd out/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip \
+              --target "$GITHUB_SHA" --latest --title "Kotoba3DS $VERSION" --notes "$NOTES"
+          }
+          # the old release is gone while this fails, and with it every download link: not given up at the first error
+          publish || { sleep 20; publish; } || { sleep 60; publish; }
 
   alpha-release:
     # The alpha branch's plugin as a development pre-release ("alpha-dev"), so the console build can be
     # fetched through the REST API and put on the owner's SD card (the owner's OK, 2026-10-28). Not for testers.
+    # Published as soon as the plugin is built, without waiting for the tests (the owner's OK, 2026-12-17): the
+    # dictionary job's result still has to be checked. test and main publish only after every test has passed.
     needs: [plugin]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/alpha'
     runs-on: ubuntu-latest
+    concurrency: alpha-dev-plugin
     permissions:
       contents: write
     steps:
@@ -211,21 +367,69 @@ jobs:
         with:
           name: Kotoba3DS-plugin
           path: out
-      - name: Publish the "alpha-dev" pre-release
+      - name: Publish the plugin on the "alpha-dev" pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TITLE: DEVELOPMENT ONLY - do not use (alpha, experimental)
         run: |
-          gh release delete alpha-dev --yes --cleanup-tag 2>/dev/null || true
-          gh release create alpha-dev out/Kotoba3DS.3gx --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "DEVELOPMENT ONLY - do not use (alpha, experimental)" \
-            --notes "NOT FOR TESTERS OR PLAYERS. This is the developer's experimental alpha build (${GITHUB_SHA::7}, $(date -u +%Y-%m-%d)), published only so it can be copied onto the developer's own SD card. It may crash, run slowly (it benchmarks every reader on each read) or need files that aren't in any release. For trying new features use the \"Kotoba3DS test build\" pre-release; for normal use, the latest release."
+          NOTES="NOT FOR TESTERS OR PLAYERS. This is the developer's experimental alpha build ($GITHUB_SHA, $(date -u +%Y-%m-%d)), published only so it can be copied onto the developer's own SD card, before its tests have finished. It may crash, run slowly or need files that aren't in any release. For trying new features use the \"Kotoba3DS test build\" pre-release; for normal use, the latest release."
+          if ! gh release view alpha-dev >/dev/null 2>&1; then
+            gh release create alpha-dev out/Kotoba3DS.3gx --target "$GITHUB_SHA" --prerelease --latest=false --title "$TITLE" --notes "$NOTES"
+            exit 0
+          fi
+          # an older push whose build ends after a newer one's must not replace it
+          if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...alpha-dev" --jq .status 2>/dev/null)" = ahead ]; then
+            echo "::notice title=alpha-dev::a newer build is already there, ${GITHUB_SHA::7} not published"
+            exit 0
+          fi
+          # in place: the dictionaries on the release stay
+          gh api -X PATCH "repos/$GH_REPO/git/refs/tags/alpha-dev" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release upload alpha-dev out/Kotoba3DS.3gx --clobber
+          gh release edit alpha-dev --target "$GITHUB_SHA" --prerelease --latest=false --title "$TITLE" --notes "$NOTES"
+
+  alpha-dictionaries:
+    # The .ktd / .ktm files on "alpha-dev": only when they were built again (or aren't there), after the tests.
+    needs: [alpha-release, dictionary]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/alpha'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Are they needed?
+        id: need
+        run: |
+          have=$(gh release view alpha-dev --json assets --jq '[.assets[].name | select(test("^(jitendex.ktd|jmnedict.ktd|jpdb.ktm)$"))] | length')
+          if [ "${{ needs.dictionary.outputs.rebuilt }}" = true ] || [ "$have" != 3 ]; then echo "upload=true" >> "$GITHUB_OUTPUT"
+          else echo "the dictionaries on alpha-dev are the ones this build used"; fi
+      - uses: actions/download-artifact@v4
+        if: steps.need.outputs.upload == 'true'
+        with:
+          name: Kotoba3DS-dicts
+          path: out
+      - name: Put them on "alpha-dev"
+        if: steps.need.outputs.upload == 'true'
+        run: |
+          # an older push's dictionaries, done after a newer one's, must not replace them. Only when the newer push has
+          # another converter, though: it builds its own then. With the same one it may have taken these from the cache
+          # and count on this upload.
+          newer=$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...alpha-dev" --jq \
+            'select(.status == "ahead") | .files[].filename | select(. == "tools/build_dict.py" or . == "tools/yomitan.py")' 2>/dev/null || true)
+          if [ -n "$newer" ]; then
+            echo "::notice title=alpha-dev::a newer build has another converter, ${GITHUB_SHA::7}'s dictionaries not published"
+            exit 0
+          fi
+          gh release upload alpha-dev out/*.ktd out/*.ktm --clobber
 
   test-release:
     # The test branch's plugin and OCR models as a pre-release ("test"), for trying on the console before main.
     needs: [plugin, dictionary]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/test'
     runs-on: ubuntu-latest
+    concurrency: release-test-build
     permissions:
       contents: write
     steps:
@@ -245,25 +449,34 @@ jobs:
           path: out
       - uses: actions/download-artifact@v4
         with:
-          name: Kotoba3DS-dict
+          name: Kotoba3DS-dicts
           path: dict
       - name: Lay the files out as on the SD card (Kotoba3DS-SD.zip, for installing over Wi-Fi with 3dsDL)
-        run: bash .github/workflows/sd-zip.sh out/Kotoba3DS.3gx dict/dict.bin out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip
+        run: bash .github/workflows/sd-zip.sh out/Kotoba3DS.3gx dict/jitendex.ktd dict/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip
       - name: Publish the "test" pre-release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release delete test-build --yes --cleanup-tag 2>/dev/null || true
+          # an older push whose build ends after a newer one's must not replace it
+          if [ "$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...test-build" --jq .status 2>/dev/null)" = ahead ]; then
+            echo "::notice title=test-build::a newer build is already there, ${GITHUB_SHA::7} not published"
+            exit 0
+          fi
           # the notes: the build's commit, then the changelog's newest entry (what's new in the coming release)
           { echo "Built from the test branch (${GITHUB_SHA::7}, $(date -u +%Y-%m-%d))."
             echo
-            echo "**Over Wi-Fi with [3dsDL](https://ankush.one/3dsDL/):** scan the code below (or type \`https://github.com/$GH_REPO/releases/download/test-build/Kotoba3DS-SD.zip\`), then in **Files** pick **Kotoba3DS-SD.zip** → **Extract** → **Here**, and choose **Overwrite** if it asks about existing files (your saved words and settings aren't in the zip, so they stay). It holds the plugin, this build's dictionary and the OCR models."
+            echo "**Over Wi-Fi with [3dsDL](https://ankush.one/3dsDL/):** scan the code below (or type \`https://github.com/$GH_REPO/releases/download/test-build/Kotoba3DS-SD.zip\`), then in **Files** pick **Kotoba3DS-SD.zip** → **Extract** → **Here**, and choose **Overwrite** if it asks about existing files (your saved words and settings aren't in the zip, so they stay). It holds the plugin, this build's dictionaries and the OCR models."
             echo
             echo "![QR code for the test build's Kotoba3DS-SD.zip](https://raw.githubusercontent.com/$GH_REPO/$GITHUB_SHA/docs/qr-sd-zip-test.png)"
             echo
-            echo "**Or by hand:** copy **Kotoba3DS.3gx** to \`/luma/plugins/default.3gx\` and unzip **Kotoba3DS-ocr-model.zip** to the root of the SD card. The dictionary (dict.bin) is the latest release's."
+            echo "**Or by hand:** copy **Kotoba3DS.3gx** to \`/luma/plugins/default.3gx\`, copy **jitendex.ktd** and **jpdb.ktm** to \`/3ds/kotoba3ds/dicts/\`, and unzip **Kotoba3DS-ocr-model.zip** to the root of the SD card."
             echo; awk '/^## /{n++} n==1' CHANGELOG.md \
               | sed -E "s#\]\(([A-Z]+\.md[^)]*)\)#](https://github.com/$GH_REPO/blob/$GITHUB_SHA/\1)#g"; } > notes.md
-          gh release create test-build out/Kotoba3DS.3gx out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip --target "$GITHUB_SHA" --prerelease \
-            --title "Kotoba3DS test build" --notes-file notes.md
+          publish() {
+            gh release delete test-build --yes --cleanup-tag 2>/dev/null || true
+            gh release create test-build out/Kotoba3DS.3gx dict/jitendex.ktd dict/jpdb.ktm out/Kotoba3DS-ocr-model.zip out/Kotoba3DS-SD.zip \
+              --target "$GITHUB_SHA" --prerelease --title "Kotoba3DS test build" --notes-file notes.md
+          }
+          # the old release is gone while this fails, and with it every download link: not given up at the first error
+          publish || { sleep 20; publish; } || { sleep 60; publish; }

@@ -1,454 +1,186 @@
 # Kotoba3DS: notes for working on this repo
 
-A Luma3DS / CTRPluginFramework plugin that reads a game's screen on the console (VOCR OCR),
-looks words up in an on-SD dictionary and saves them; PC tools turn saved words into Anki
-(Lapis) cards. The README describes the features and setup for users; this file is for whoever
-works on the code.
+A Luma3DS / CTRPluginFramework (CTRPF) plugin that reads a game's screen on the console (VOCR OCR), looks words up
+in dictionaries on the SD card and saves them; PC tools build the dictionary files and turn saved words into Anki
+cards. The README is for users; this file is for whoever works on the code.
+
+**Keep this file short** (owner, 2026-12-26): only what is true now and needed to work. Measurements, console results, how a
+bug was found and options not taken go to `docs/dev-history.md` (search it before looking into an old problem). When something under
+"Open" is finished, move it there; when the state changes, replace the line, don't add one.
 
 ## Standing rules (from the owner)
 
-- **All new work goes to the `alpha` branch** (owner, 2026-11-03), unless the owner explicitly says
-  otherwise for a change. **Never push to `test` or `main` without the owner's permission**: that
-  includes docs-only changes. Work moves from `alpha` to `test` only when the owner says so, and
-  from `test` to `main` only after the owner has confirmed it on real hardware and says to merge.
-- **Every change to `alpha` goes on the owner's SD card** when it's connected (the `alpha-dev`
-  build, below).
-- `alpha` and `test` have separate histories: to bring `alpha` up to `test`, commit `test`'s tree
-  on `alpha` (`git rm -r . && git checkout origin/test -- .`), no force push. CI publishes each alpha build as the `alpha-dev`
-  pre-release, titled "DEVELOPMENT ONLY - do not use" (the owner's OK, 2026-10-28): run artifacts
-  can't be downloaded from this environment (their storage host is blocked), release assets can.
-  Fetch it through the REST API (as below, tag `alpha-dev`).
+- **All new work goes to the `alpha` branch**, unless the owner says otherwise for a change. **Never push to `test`
+  or `main` without the owner's permission**, docs-only changes included. Work moves from `alpha` to `test` only when
+  the owner says so, and from `test` to `main` only after the owner has confirmed it on real hardware and says to merge.
+- **Every change to `alpha` goes on the owner's SD card** when it's connected (the `alpha-dev` build, below).
+- `alpha` and `test` have separate histories: to bring `alpha` up to `test`, commit `test`'s tree on `alpha`
+  (`git rm -r . && git checkout origin/test -- .`), no force push.
 - **When unsure about a design decision, stop and ask** before building it.
 - **Anonymity:** no personal information (names, home paths, emails) in commits or files.
-- **Commits** are authored `Claude <noreply@anthropic.com>` and end with the attribution lines the
-  session gives. The owner's own README edits made in GitHub's web editor (e.g. 33b1e4b,
-  8a36095) are theirs: never rewrite or re-author them, even if a hook flags them as unverified.
-- **OCR changes are backtested** against every saved screenshot before they go to `test`
-  (see below), and the result is reported: how many screens changed, better or worse.
-- After a change is on `alpha` (or, with permission, `test`), put that build on the owner's SD card
-  when it's connected.
+- **Commits** are authored `Claude <noreply@anthropic.com>` and end with the attribution lines the session gives, if any.
+  The owner's own edits made in GitHub's web editor are theirs: never rewrite or re-author them, even if a hook flags them
+  as unverified.
+- **OCR changes are backtested** against every saved screenshot before they go to `test` (see Testing), and the
+  result is reported: how many screens changed, better or worse. Changes that must not change what is read (speed,
+  memory) are checked byte-identical instead. The OCR model files are off limits; the engine's code isn't.
+- **CHANGELOG.md is the owner's to write**, on `test`. No speed numbers in it.
+- Releases: a version bump (plgInfo + PluginMenu in main.cpp), a CHANGELOG entry, UPDATING.md steps when users must do
+  more than replace files; the owner reviews them before the merge to main.
+
+## Constraints the code lives under
+
+- **Memory:** the plugin has a 5 MiB block (plgInfo `MemorySize`; Luma takes 2 / 5 / 10 MiB only); the heap is ~3.5 MB
+  after code, and ~290-400 KB of it is free after the first read, often in pieces. So what every read needs is taken once at the
+  first read and kept: the model + the workers' block (564 KB with 3 workers, also lent to the spotter, the text-box
+  search and the socket service), the picture pool (`g_picPool`), the grey copies (`g_greyPool`), the glyph cache and font
+  metrics, the dictionary's caches, the entry layout's memory. No big allocations during a session; files are read in
+  pieces (`ForEachLine`).
+- **A failed allocation aborts the plugin** (`-fno-exceptions`, no operator new override). Anything sized by a file's contents
+  must be capped before it is allocated.
+- CTRPF's own tasks have **4 KB stacks**: big buffers only on threads the plugin makes (the screenshot writer has 32 KB).
+- 3DS file system: **renaming onto an existing file fails** (remove first); SD writes are slow (a session's first file can take
+  1-4 s). Even a small read costs 2.5-4 ms: read in big pieces, and count reads, not bytes. What nobody has to wait for
+  (log lines, changed settings) is written after the game goes on (`ResumeGame`).
+- **Showing a frame** waits for the screens' next refresh (`Present`, up to 17 ms). `Present(false)` doesn't: nothing may be drawn for
+  that long after it.
+- **The plugin is only built by CI** (no devkitPro here): main.cpp can't be compiled locally; everything in core/ is
+  built and tested natively. CTRPF is pinned (`CTRPF_COMMIT` in install-ctrpf.sh): a build whose size jumps without a code
+  change means a different toolchain.
+- **When the game closes**, the plugin's memory may already be going away: nothing is freed then (`Leaky()`), and
+  `OnGameExit` only waits for the screenshot writer (up to 8 s) and puts the commit limit back. It runs from
+  `OnProcessEvent`, because the pinned CTRPF never calls `OnProcessExit()`. That is CTRPF's event thread: what it shares with the
+  plugin's own (`g_shotThread`, `g_shotDeferred`) is guarded by `g_shotLock`, never held while waiting.
+- **Core 1 belongs to the game:** never put a thread or a `Task::SysCore` task there before the game has started (early games
+  then fail to start their sound thread, 0xE0A01839). `framework_fixes.cpp` moves CTRPF's idle worker to core 0 through linker
+  wraps (Makefile; CI checks they are linked).
+- **The link to Luma's plugin loader** (port `plg:ldr`) takes one connection at a time: `framework_fixes.cpp` retries for up to
+  2 s, and answers "no event" if it never came.
+- **Old 3DS** (one plugin file for every model; differences are decided at run time):
+  - Luma takes the block from the SYSTEM region there, but it still counts against the game's commit limit, so the game needs
+    `GiveGameItsMemory` too. `blockOutsideAppRegion` (mem_share.cpp) tells the two apart by measuring, not by model.
+  - The plugin stays in memory while the HOME Menu is open (`SwapNotNeeded: true` in plgInfo; CI checks it). Luma's swap to the SD
+    card can't work with `UsePrivateMemory: true`, which the sockets need (0xE0A01BF5). Cost: 5 MiB less for what opens over the
+    HOME Menu.
+  - Extended-memory games (APPMEMALLOC above 64 MB) need those 5 MiB for the HOME Menu itself (else 0xD8C3FBF3). There the plugin makes
+    `luma/plugins/<title ID>/Kotoba3DS-swap.3gx`, a copy of default.3gx with both flags cleared (`core/swap_version`,
+    `SetUpSwapVersion`), and restarts the console once per game. The copy refreshes itself when default.3gx differs (used from
+    the next start) and has no networking. A one-game install (any .3gx name: `LoadedPlugin`) has its own file changed in
+    place instead (`FlagSwapVersion`). On a New 3DS such games are left as they are.
+  - One core for reading: `OcrWorkers` = 1, and never call `RunOnCores` there (its first worker is core 2, which doesn't exist).
+  - No default hotkey (no ZL / ZR): the README says to set one.
 
 ## Branches, CI and releases
 
-- `.github/workflows/build.yml`: jobs `plugin` (devkitPro + CTRPF), `dictionary` (builds
-  `dict.bin`, ~7 min; also zips the OCR models: VOCR6 Normal + textspot8 from vita-vn-ocr v0.5.0, SHA-256
-  checked), `release` (on `main`: the **latest** release, titled with the version from
-  `plugin/Kotoba3DS.plgInfo`, with `Kotoba3DS.3gx`, `dict.bin`, `Kotoba3DS-ocr-model.zip`, `Kotoba3DS-SD.zip`; its
-  notes link CHANGELOG.md and UPDATING.md), `test-release` (on `test`: the **test-build** prerelease with the
-  plugin, `Kotoba3DS-ocr-model.zip` and `Kotoba3DS-SD.zip`; its notes are CHANGELOG.md's newest entry, links made
-  absolute), `alpha-release` (on `alpha`: `alpha-dev`).
-- `Kotoba3DS-SD.zip` (`.github/workflows/sd-zip.sh`): plugin as `luma/plugins/default.3gx`, `3ds/kotoba3ds/dict.bin`
-  (the same run's build) and the OCR zip's `3ds/kotoba3ds/ocr/`, for installing over Wi-Fi with 3dsDL (owner's
-  choice, 2026-10-30): Files → the zip → Extract → Here at `sdmc:/`. 3dsDL (checked in its source at 04f3c98): a zip
-  with several top-level folders offers Here / New Folder, makes missing folders, reads deflate, asks Overwrite /
-  Skip Them (Skip preselected) for existing files; its "Ask to Extract" after a download is off by default. The
-  QR codes in `docs/` (README, release notes) are fixed URLs: `releases/latest/download/…` and
-  `releases/download/test-build/…`; regenerate them only if the asset name or tags change.
-- The plugin is only built by CI (no devkitPro locally). Download assets through the REST API;
-  GraphQL (`gh release download`, `gh run watch` output) can be blocked:
-  `gh api repos/icebreaker2718/kotoba-3ds/releases/tags/test-build` → asset id →
-  `gh api -H "Accept: application/octet-stream" repos/icebreaker2718/kotoba-3ds/releases/assets/<id> > file`.
-- `test-release` waits for the `dictionary` job, so a test build appears ~10 min after a push.
+- `.github/workflows/build.yml`: `plugin`, `dictionary` (dictionary files, OCR model zip, all tests), then one of `release` (`main`: the
+  **latest** release), `test-release` (`test`: the **test-build** prerelease, its notes = CHANGELOG.md's newest entry, ~12 min
+  after a push) or `alpha-release` (`alpha`: the `alpha-dev` prerelease).
+- **Fast alpha builds** (alpha only): `alpha-release` publishes the plugin **before the tests have run**: put it on the card, then
+  still check that the run's `dictionary` job passed and tell the owner if it didn't. The release's notes hold the full commit
+  hash. The toolchain and the dictionaries are cached between builds; bump the `v1` in the key when the downloads or build commands in
+  build.yml change.
+- **`test`'s README.md and UPDATING.md point at the test build**: the `test-build` links, `docs/qr-sd-zip-test.png`, the
+  `kotoba-3ds-test` folder name, "This is the test version of ...". `alpha` keeps the release's wording. Moving `alpha` to `test`: first
+  bring `test`'s CHANGELOG.md back to `alpha`, then take `alpha`'s tree and keep or redo these links. Merging `test` to `main`:
+  take these two files from `alpha`, CHANGELOG.md from `test`
+  (`grep -n "test-build\|kotoba-3ds-test\|qr-sd-zip-test\|test version" README.md UPDATING.md` must find nothing on `main`).
+- `Kotoba3DS-SD.zip` is made by `.github/workflows/sd-zip.sh`. The QR codes in `docs/` are fixed URLs: regenerate them only if asset
+  names or tags change.
+- Notes-only commits: `[skip ci]`.
+- Run artifacts can't be downloaded from this environment; release assets can: `gh api repos/icebreaker2718/kotoba-3ds/releases/tags/alpha-dev`
+  → asset id → `gh api -H "Accept: application/octet-stream" .../releases/assets/<id>`, or `curl -L .../releases/download/alpha-dev/<file>`.
+  GraphQL (`gh release download`, `gh run watch`) can be blocked, and so is deleting branches (403).
 
-## The owner's SD card and laptop (when linked)
+## The owner's SD cards and laptop (when linked)
 
-- SD card (drive `E:` on the laptop): plugin at `/luma/plugins/default.3gx`; data in
-  `/3ds/kotoba3ds/` (`dict.bin`, `ocr/` (`VOCR6.2_N_w8g2.vocr`, `textspot8_t64n8c16_w8.vtsp`, `VOCR5_N_w8.vocr`), `areas.txt`, `mined.tsv`, `shots/`, `known.txt`,
-  `marked.txt`, `settings.txt`, `ocr_log.txt`); crash dumps in `/luma/dumps/arm11/`.
-- Writing to the card: stage the file under a **new, unique name** each time (reusing a staged
-  path can write stale content) and check the size on the card afterwards.
-- `ocr_log.txt` has a line per read (timings, boxes found, heap, text) and `boot:` lines with the
-  game's title ID and what the memory fix did. Read it first when a game misbehaves.
-- The laptop has a copy of `tools/` (ask the owner where); keep it in step with the repo when the
-  PC tools change, and leave its `config.json` and `imported.json` alone.
+- Two cards, both drive `E:`, one in the laptop at a time: **check which one before writing**, and say which. Only the New 3DS card has
+  `dict.bin` and `marked.txt` in `/3ds/kotoba3ds/`; only the Old 3DS XL card has Ultra Moon's folder `00040000001B5100` in `/luma/plugins/`
+  (its swap version, which refreshes itself: leave it).
+- The plugin goes to `/luma/plugins/default.3gx`; the data is in `/3ds/kotoba3ds/`. Crash dumps are in `/luma/dumps/arm11/` (ask for
+  the folder when needed).
+- Writing to the card: stage each file under a **new, unique name** (a reused staged path can write stale content),
+  pass the card file's mtime as the guard, and check the size on the card afterwards. A staged file can be at most
+  25 MB: a bigger one (jitendex.ktd) is sent with SendUserFile and written by the `file_uuid` that gives.
+- `ocr_log.txt`: a line per read, plus `boot:`, `known.txt:`, `meta:`, `dictionary:`, `net:`, `screenshot written/FAILED` and `exit:` lines.
+  Read it first when something misbehaves. Past 512 KB it becomes `ocr_log.old.txt` at the next game start.
+- The laptop's `tools/` that is used is in `kotoba-3ds-main` in the home folder: keep it in step with the repo when the PC tools change,
+  and leave its `config.json`, `imported.json`, `dictionaries/` and `waiting_cards/` alone.
+- The owner has dictionaries of their own, not built by CI (DOJG, NHK, Kanjium, BCCWJ): rebuild them from the owner's zips only when
+  a converter change matters to them (older files keep working).
 
 ## Code map
 
-- `plugin/Sources/main.cpp`: menus, hotkeys, `ReadScreens`, saving, screenshots (QOI, written on
-  their own thread), lid-close handling, known words, network to the PC, and at boot
-  `GiveGameItsMemory` (raises the game's commit limit by the plugin's 5 MiB, then patches the
-  game's memory system calls so the plugin's share is left out of their answers: `mem_hooks.s`
-  stand-ins reached through their own trampolines (not CTRPF hooks) + `core/mem_share.cpp`,
-  tested by `tests/test_memshare.cpp` and `tests/build_memhooks_arm.sh` under qemu).
-- `plugin/Sources/core/` (platform independent, also built natively for tests):
-  `textbox.cpp` (finds flat-colour text boxes; grows shaded ones), `local_ocr.cpp`
-  (`localReadScreen`: reads each box, dedupes overlapping boxes, whole-screen fallback),
-  `textlines.cpp` (lines → paragraphs, furigana and scraps dropped), `correct.cpp` (dictionary
-  picks among uncertain kanji), `search.cpp`/`deinflect.cpp`/`dict.cpp` (lookup),
-  `lookup_view.cpp` (the lookup screens), `known_words.cpp`, `bmp.cpp` (BMP/QOI).
-- `plugin/Sources/vocr/`: the VOCR runtime from bee-san/vita-vn-ocr (GPL; model weights
-  non-commercial).
-- `tools/`: `ocr_server.py` (the 3DS sends saved words; makes cards, serves known words),
-  `mine.py` (same over ftpd/SD; `setup`, `known`), `enrich.py`, `yomitan.py`, `build_dict.py`.
+- `plugin/Sources/main.cpp`: settings, menus, hotkeys, `ReadScreens`, the lookup loop, saving, screenshots, known / marked words, Make
+  Anki cards and the PC connection, opening dictionary files, safe file replacing (`ReplaceFile`, `RecoverFile`), and at boot
+  `GiveGameItsMemory`: raises the game's commit limit by the plugin's share and patches every memory-question system call in the
+  game's code (`mem_hooks.s` + `core/mem_share.cpp`; all calls or none).
+- `plugin/Sources/screen_ui.cpp`: drawing on the console's screens. `framework_fixes.cpp`: linker wraps around CTRPF.
+- `plugin/Sources/core/` (platform independent, built natively for the tests):
+  - reading: `text_spot.cpp` (the spotter), `local_ocr.cpp` (the recognizer), `textlines.cpp` (lines → paragraphs, furigana dropped),
+    `correct.cpp` (dictionary picks among uncertain kanji), `team.hpp` (cores sharing one job), `textbox.cpp` (the box reader, only for
+    when the spotter can't load);
+  - dictionaries: `dict.cpp` (dict.bin and `.ktd`), `search.cpp` (`scanWordAt`: the words at a place in the text), `deinflect.cpp`,
+    `meta_dict.cpp` (`.ktm` pitch / frequency files), `entry_layout.cpp`;
+  - screens: `lookup_view.cpp`, `menu_view.cpp`, `ui_text.cpp`, `hotkeys.cpp`; also `known_words.cpp` (known.txt searched on the SD
+    card), `net.cpp`, `bmp.cpp` (BMP / QOI).
+- `plugin/Sources/vocr/`: the VOCR runtime from bee-san/vita-vn-ocr (GPL; model weights non-commercial; credit
+  vita-vn-ocr wherever its components are mentioned in user-facing docs), with our ARM11 kernels.
+- `tools/`: `make_dicts.py` (the simple dictionary builder; never touches the SD card: owner's choice), `build_dict.py` + `yomitan.py`
+  (the converter), `ocr_server.py` (the PC side of Make Anki cards and "Get them from my PC"; it says "OK" to a word only once that word
+  is on disk in `waiting_cards/`, since the 3DS may then forget it), `mine.py` (the same over ftpd / SD), `enrich.py`, `picture.py`
+  (screenshots without Pillow, which is optional).
+- Formats (`tools/build_dict.py`'s header): `.ktd` version 4 = the keys in sorted 4 KB blocks (finding a word is one read), the entries (each a
+  machine line: forms, POS mask, rank; + display runs), a tag table and title. Version 3 files (dict.bin v2's layout for the keys) still open.
+  `.ktm` = sorted "expression TAB reading" → value records in 4 KB blocks, readings in hiragana. The plugin opens the first `.ktd` in
+  `dicts/` by name (else dict.bin); Select opens the next for that lookup only.
 
 ## Testing
 
-- Native tests: `make -C tests test_core test_ocr_core test_ui test_wrap`, then run each;
-  `test_core` and `test_ui` take the path of a real `dict.bin` (download it from the latest
-  release). Python: `tests/test_mine.py`, `tests/test_ocr.py`, `tests/test_builder.py`, ...
-- `tests/ocr_cli.cpp`: runs the whole screen reader on a BMP:
-  `ocr_cli <model.vocr> <screenshot.bmp> <dict.bin>`; prints `PARAGRAPH:` and `LINES:` lines.
-  Build it natively for backtests (-O2, no sanitizers, all of `plugin/Sources/core/*.cpp` plus the
-  `vocr/*.c` files); printing the boxes from `findTextBoxes` helps.
-- `tests/build_arm_cli.sh`: the same CLI for the 3DS's CPU, run with `qemu-arm`. Check OCR changes
-  give the same result there.
-- **Backtest:** stage every screenshot from the SD card's `/3ds/kotoba3ds/shots/` (BMPs, and QOI
-  files decoded with `tools/mine.py`'s `open_screenshot`), run the old and new CLI over all of
-  them, and diff the `PARAGRAPH`/`FAILED` lines. About 320 screens so far, mostly Mario & Luigi:
-  Dream Team, plus Pokémon Sun/Moon and Ace Attorney.
+- Native: `make -C tests test_core test_ui test_wrap test_ocr_core test_memshare test_display test_meta test_switch test_swapver`
+  (ASan / UBSan; `make clean` first after a change in `vocr/` or to the Makefile). `test_core` / `test_ui` / `test_wrap` take a dict.bin or .ktd;
+  `test_display` a dict.bin and the .ktd built with it (`build_dict.py ... -o dict.bin --dicts-out jitendex.ktd`); `test_meta` a .ktd and .ktm;
+  `test_switch` two .ktd. Locally `test_meta` / `test_switch` need `ASAN_OPTIONS=alloc_dealloc_mismatch=0` (as in CI).
+  The release / alpha-dev assets serve as inputs.
+- Python: `tests/test_*.py`, as build.yml runs them; **run them all before a push that touches `tools/`** (`test_mine.py` needs `pyftpdlib`).
+- `tests/build_memhooks_arm.sh`: the memory-hook stand-ins under qemu-arm (`apt-get install gcc-arm-linux-gnueabihf
+  g++-arm-linux-gnueabihf qemu-user` works here).
+- `tests/build_kernels_arm.sh`: every ARM11 assembly routine in `vocr/` against plain C, under qemu-arm. Run it after any change there;
+  then the backtest below, on the ARM build.
+- Converter changes: rebuild Jitendex and JMnedict with the old and new `tools/` (sources: the URLs in build.yml), one at a time
+  (memory), and compare; changes to Jitendex's output are reported entry by entry.
+- `tests/ocr_cli.cpp` / `bench_cli.cpp`: the whole screen reader on screenshots, natively; `tests/build_arm_cli.sh`: the same for
+  the 3DS's CPU under qemu-arm. `tests/bench_lookup.cpp`: lookups moved through word by word: SD card reads, and a trace of everything
+  shown to diff old against new.
+- **Backtest:** every screenshot in both cards' `shots/` (QOI decoded with `mine.py`'s `open_screenshot`; ~670 screens), old vs new CLI,
+  diff the `PARAGRAPH` / `FAILED` lines. The quickest way to get them here is one zip the owner makes of `shots/` on the card.
 
-## Status (2026-10-29)
+## Current state (2026-12-27)
 
-- `main` = **1.1.0**, released 2026-10-29 (merge of `test`, confirmed by the owner on hardware). `test` is
-  the same; new work starts there again. CHANGELOG.md / UPDATING.md are the user-facing record; what went
-  into 1.1.0, for whoever works on the code:
-  1. Shaded text boxes (Pokémon Sun/Moon bubbles fade top to bottom; only the first row was
-     read). Backtest: 4 other screens changed, all better.
-  2. The general memory fix (confirmed by the owner on `alpha`, 2026-10-26): the commit limit is
-     raised by the plugin's share, and every GetSystemInfo / GetProcessInfo / resource-limit call
-     in the game's code is patched to leave the share out of the answer (only answers measured
-     at boot to include it; all calls or none). Replaces the old SDK-formula patch. 大逆転裁判2
-     (00040000001AE200), Corpse Party BR (000400000015D500) and Mario & Luigi (0004000000060600)
-     each asked "in use" (resource-limit current value) once at start; 逆転裁判123
-     (0004000000108800) asks nothing and is covered by the raised limit alone. All four start.
-  3. Start on the lookup screen keeps the screenshot without saving a word (Start again takes it
-     back; undoing a word save keeps it), for collecting screens where reading goes wrong.
-  4. A speed pass over what changed since the last one (04d3b1e), tried on the console
-     (2026-10-27). The shaded-box growth (aeb83e1) had made the box search much slower; it now
-     grows as a flood fill from the box's edge (same boxes on all 661 saved screens: the plugin's
-     shots/ and luma/screenshots/). Console, median box search: Mii Plaza top 313 -> 116 ms,
-     Corpse Party 80 -> 42 ms, RE Revelations (0004000000053B00) 148 -> 158 ms, unchanged: its
-     screens mostly find no box, so the cost is elsewhere in findTextBoxes (next to look at; needs
-     its screenshots). Mario & Luigi not measured yet. Pictures painted/taken and glyphs on 16-bit
-     screens with the format chosen once per column (byte-identical, test_ocr_core): redraws
-     26 -> 22 ms (RGB565 screens). The read log line splits "box" into memory check / boxes /
-     pictures (the box search is nearly all of it) and keeps its end; the view line names the
-     screens' formats. The memory fix scans the game's code once.
-  5. From `alpha` (merged 2026-10-28, owner's request): **VOCR6 and the text spotter**, **fast mode**, **reading
-     areas**; the benchmark reads (`KT_READER_BENCH`, `BenchAllReaders`) and the "OCR model" setting removed (VOCR6
-     when on the SD card, else VOCR5; an old `ocr_model=` line is ignored); the 2 MiB test copy no longer built.
-     - VOCR6 (vita-vn-ocr v0.5.0, runtime at 205f47e): `VOCR6.2_N_w8g2.vocr`, head gate + two-level head. The
-       spotter `textspot8_t64n8c16_w8.vtsp` (core/text_spot.cpp, `readScreenSpot` in core/local_ocr.cpp) finds
-       every line with its kind; furigana lines dropped, boxes widened by 35% of their height, lines kept by
-       `keepLine`. Without the .vtsp: shaded box search + box reader, as before. Our ARM11 kernels carried into
-       vocr.c; the spotter's 1x1 layers through `vocr__k2x8` (242 -> 151 M ARM instructions per top screen).
-     - Fast mode (`fast=`): `findTextBoxes(..., shaded=false)` + box reader / whole-screen fallback, no spotter.
-     - Reading area: per game and screen in `/3ds/kotoba3ds/areas.txt`; editor on the paused game (D-Pad move,
-       L + D-Pad size, R bigger steps, stylus, X other screen, A save, Y clear). Read with the line finder (fast mode
-       or not), no box search. It was the spotter with fast mode off until 2026-10-28: on 38 saved screens of the
-       three games with areas, the same text on 35 (5 of them layout or ？/? only), 1 character worse (… -> べ), 1
-       better, 1 tie; 25% less PC time, ~70 ms a read less on the console (158 vs 228 ms median).
-     - Furigana rule in `textParagraphs` (textlines.cpp): a kana line over a line with kanji is dropped as its
-       reading only if it has no katakana (「クリスとジェシカが」 over RE's next subtitle row was dropped). Box
-       reader backtest, 405 saved screens: 4 changed, all better (RE x2, Mii Plaza ゴーストが, a ゴースト tag).
-     - PC backtest (171 hand-labelled screens; labels partly seeded from VOCR5): test build P 0.991 R 0.985, 154
-       fully right; spotter + VOCR6 0.987 / 0.995 / 156, 0 missed; VOCR6 + old finder 0.981 / 0.984 / 151; fast
-       mode 0.991 / 0.959 (VOCR5), 0.989 / 0.958 (VOCR6). ARM instructions over 8 screens: test build 3.2 G,
-       spotter + VOCR6 3.3 G, fast mode 2.8 G (VOCR5) / 2.2 G (VOCR6).
-     - Console benchmark (alpha bb3e00a, 2026-10-28; 38 reads over 大逆転裁判2, Corpse Party, Mario & Luigi,
-       Mii Plaza, RE Revelations; graded against the screenshots): VOCR6 ~21% faster than VOCR5 in recognition
-       (~45 ms a read, faster on every box/area read), accuracy about equal (slightly better on hard text).
-       Exact dialogue, VOCR6: area + line finder 20/22 (158 ms median), area + spotter 20/22 (228 ms), spotter
-       29/36 (434 ms, but extra UI text on half the reads), box readers 28/36 (fast 260 ms / shaded 317 ms; same
-       boxes and text either way on these games; weak on RE subtitles). Model swaps in place held up; heap before
-       a read settles ~1,000 KB. Open question (owner's call): the default for games with no area.
-     - Option 1 (`readScreenScored`) is still in core/, unused.
-  6. Pictures kept in one block for the session (`g_picPool`, 337 KB, `ReservePictures` after the model at the first
-     read): the game's picture behind the lookup / for X / for the screenshot, and first each read's colour copy for
-     the box search. Before, ~280 KB was malloc'd per read; after a long session that malloc failed every time (owner,
-     Mario & Luigi 2026-10-28, also 2 reads in the bench session: `pictures 0` ms in the read line, ~900 KB free),
-     so no game behind the lookup, X did nothing, words saved without a screenshot. Now: a failed picture logs
-     "picture: ... not kept" (falls back to malloc, 16-bit if 24 doesn't fit), X says why it can't hide, a save says
-     "no screenshot: out of memory". Peak per read (fast mode, all 405 screens, beyond the model): 672 -> 728 KB.
-- On `test` after 1.1.0 (not yet on hardware): `Kotoba3DS-SD.zip` (above); and the networking memory fix. A user
-  got "not enough memory for networking" after a long session: `netStart` (core/net.cpp) memaligned one 512 KB
-  page-aligned block for socInit from the plugin heap, which after a long session has ~1 MB free but in pieces (as
-  with the pictures, item 6 below). Now tries 512 / 256 / 128 KB; main.cpp's `NetStart` logs the size used and the
-  heap's free and largest block (`net:` lines in ocr_log.txt); Make Anki cards tells a memory failure apart from
-  "couldn't reach your PC". Leak check, 2026-11-01: the reader (box and spotter + dict paths) under ASan/LSan on 8
-  real screens: no reports, so fragmentation, not a leak. Unverified: that socInit and a card upload work with 128
-  KB (check on the console); if not, the fallback sizes need raising.
-- On `test` since 2026-11-01 (moved from `alpha` at the owner's request; not yet on hardware as a test build). The
-  speed pass (owner's request: "optimize as much as possible", nothing may read differently): a speed
-  pass, every change byte-identical on 94 saved screens x 4 modes (fast, shaded, spotter, whole screen) natively,
-  with VOCR_SIMD32_EMULATE on x86, and the ARM build under qemu-arm (3 workers and 1). Tooling: `tests/bench_cli.cpp`
-  (all modes, many screens, one process; KT_WORKERS, KT_READS); ARM instruction profiles from qemu-arm's
-  `-d in_asm,exec,nochain` log (no TCG plugins in Ubuntu's qemu; building qemu was refused) counted per address by
-  a small C program and mapped with nm/addr2line. Kept:
-  1. Box reader: all boxes' lines recognized in one parallel batch (`LocalOcr::readRegions`; `readBoxLines` decides
-     boxes in rounds: a box overlapping an earlier one waits for it). Before, one box after another: 43% of the
-     owner's fast-mode reads had 2+ boxes.
-  2. Box search: a filled pixel loses its colour bit (the start scan and the fill's row scans skip 4 at a time):
-     -23% instructions in findTextBoxes.
-  3. Table CRC-32 (`vocr__crc32_ieee`, shared with the spotter): the first read's model check 63 M -> 10 M.
-  4. Spotter: ARM routine `vocr__k3x8_s1/_s2` for the 3x3 layers with one input plane (8 sums in r4-r11);
-     requantization in 32-bit steps (`TS_RQ32`, every shipped channel: shift >= 33 and bias + sum in int32, USAT
-     for ReLU), 1x1 inputs packed with PKHBT/SXTB16. ~126 M -> ~107 M instructions per screen.
-  5. The two-level head runs both levels through `mm_i16_pairs` (quantised again in the plain layout for the escape).
-  6. main.cpp: the read's log lines held in a 2 KB static buffer and written after the lookup's first frame; no model
-     file check per read; the core-3 worker thread made once (LightEvent go/done) instead of per read.
-  7. Option A (owner's choice, 2026-11-01): the spotter on every core. Each 3x3 layer's output row is computed in
-     8-pixel blocks that are independent (they read the layer's input rows, write their own columns; scratch per
-     worker), so `produce()` hands them to a team (`vocr_textspot6_find_par`, `TextSpotter::setParallel`): the runner's
-     threads stay for the whole find(), member 0 runs the spotter, the rest spin on atomics and claim blocks by a CAS on
-     ticket = (job << 16) | block (a row's block is ~50 us: a LightEvent wake-up would cost as much). Same boxes on all
-     screens (3 workers, 1, 4 on 2 cores x3, qemu-arm); ThreadSanitizer clean. Console before: spotter 249-251 ms.
-  8. Option B (owner's choice, 2026-11-01): with fewer lines than workers, each line by the whole team in turn
-     (`lineTeamMember`, `vocr_set_par`): run_pw's quantisation (even position chunks) and output blocks, k_conv1/k_dw by
-     column, the two-level head's level 1, escape and level 2 by 4-frame chunks (each frame's updates in block order);
-     jobs under ~6000 multiply-accumulates stay on one thread (`par_on`). Shared spinning team in `core/team.hpp`
-     (the spotter uses it too). 3+ lines: a worker per line as before. Same text (2, 3, 4 workers, oversubscribed;
-     qemu-arm); ThreadSanitizer clean.
-  Tried and dropped: an SXTB16/SMLABB 3x3 kernel in C (no fewer instructions than LDRSB+SMLABB), bigger VOCR tiles
-  (weights reused more, but tile 8 = +130 KB per worker arena), a cheaper ReLU (results depend on the VFP's
-  flush-to-zero). The alpha-only per-worker timing in the read line
-  (`setWorkerClock`, `WorkerSummary`) was removed when it moved to `test`. Open question for the owner: all cores on each line (a team per
-  step_op / run_pw, ~96% of a line is parallel per column or position), worth it only if core 3 pulls its weight.
-- On `test` (2026-11-02, owner's request: the spotter's grouping too strict): `readScreenSpot` joins two blocks
-  next in reading order whatever their kinds (the spotter's `joins()` needs one tag, and a bubble's first row was often
-  tagged scene/name over dialogue): the next block's first line below the last line (gap <= the taller height, the
-  spotter's rule), heights within 3:2, left edges within 30% of the taller height (`g_spotJoinGapPct` /
-  `g_spotJoinLeftPct`; bench_cli takes KT_JOIN_GAP / KT_JOIN_LEFT, -1 off), both blocks with 3+ Japanese characters.
-  Backtest, 125 screens (shots/ + luma/screenshots/): 25 changed, 24 better; left 40-75% also joined M&L's "あらすじ"
-  heading (8 px off), 150% Pokémon's speaker names (24-33 px); gap 150-300% changed nothing. Log: "joined N".
-- On `alpha` (2026-11-03, owner's choice): **a 128 KB networking block reserved at game start** (`kt::netReserve`
-  in core/net.cpp, called in main() after the "start:" line; kept for the session; netStop no longer frees it; the
-  512/256/128 KB fallback only when the reservation failed). Why: after the first read the heap has ~620 KB free
-  (model ~1,160 KB, 3 worker contexts ~540 KB, picture pool 337 KB, glyph slab 96 KB, dict cache 96 KB, spotter
-  52 KB); a 512 KB socket block taken then left ~100 KB, and the card upload's `new char[16384]` (reply buffer in the
-  POST code) threw bad_alloc -> abort() (crash_dump_00000019, Mario & Luigi: Make Anki cards run twice; the first
-  got 256 KB and sent 16 of 17). Reads lose 128 KB of headroom. Log: "net: 128 KB reserved ...", "started with a
-  reserved 128 KB block". Unverified: socInit with 128 KB and a card upload (check on the console). Not done (owner
-  declined for now): a larger plugin memory block (plgInfo MemorySize 10MiB / extra block at runtime); allocations in
-  the upload path still abort on failure instead of reporting it.
-- On `alpha` (2026-11-04, owner's choice): **smaller dictionary caches** + an alpha diagnostic. A top-screen spotter
-  read failed ("not enough memory to look for text") after 36 reads in one M&L session: free before a read fell
-  564 -> 476 KB (no fragmentation: largest == free); the touchscreen still read (spotter arena 178 KB vs 208 KB top,
-  plus the grey copy 75 / 94 KB). Dictionary's recent-answer maps capped 512/512/4096 -> 128/128/1024
-  (`kExactMemoMax` etc. in dict.hpp) and emptied with swap (clear() kept the bucket arrays). Same output on 219
-  screens x 4 modes; dictionary SD reads +14% (0.3 a read). **Alpha-only diagnostic, remove before `test`:**
-  "memory before the spotter: ... heap free, largest; dictionary caches ..." (ReadOneScreen). On paper ~480 KB
-  should still have fitted the top screen's ~300 KB, so ~tens of KB used during a read are unaccounted for: that
-  line tells. Owner declined a fallback to the box reader when the spotter can't get its memory.
-  Console result (2026-11-07, two M&L sessions of 59 and 33 reads): no drift (before a read 543-576 KB, up when the
-  caches empty), no failure; that line showed 450-480 KB. But the arena is exactly 212,855 bytes top / 182,047
-  touchscreen (+ 1,684 for the result set; same on x86-64 and ARM), and the old build's log had top reads work at 404
-  KB free at that point and fail at 388 KB while 388 KB in one piece was mallocable right after: the spotter step
-  needs ~390-400 KB, ~190 KB more than it asks for. Nothing found in the read path (pictures in the pool, screenshot
-  thread joined first, core-3 thread made once). Margin now ~50 KB.
-- On `alpha` (2026-11-07, owner's OK): **more alpha-only diagnostics, remove before `test`**: `TextSpotter::setMemFail`
-  (core/text_spot.cpp) calls main.cpp's `SpotterMemFail` at the failure itself: "spotter memory: no block of N KB
-  (working memory got/FAILED, results ...); the same again now: ...; heap free, largest; malloc: from the system,
-  free in it, top piece, not taken yet" (mallinfo arena / fordblks / keepcost, fake_heap_end - sbrk(0)). MakeCards logs
-  "cards: N saved words, N new cards, N already in Anki, N failed[: error]; heap ..." and "cards: PC not reached: ...".
-  Both settled 2026-11-07: socInit with the reserved 128 KB block worked (3 uploads, no crash); whether the cards
-  arrived is what the new "cards:" line shows.
-  Console result (same evening, M&L, mostly both-screens reads): 16 reads failed, each time the 207 KB arena malloc
-  FAILED and the same malloc right after got it (heap free 380-386 KB in one piece; malloc: 224-230 KB free inside,
-  top piece 4-79 KB, 156 KB beyond sbrk). Not a shortage: a read failed at 548 KB before and the next one at 548
-  worked; reads worked with 374 KB left and failed with 386. The console's newlib malloc misses a big-enough free
-  chunk on the first large request (the results' small malloc/free in between seems to put it where the retry
-  finds it; newlib's source couldn't be fetched to confirm).
-- On `alpha` (2026-11-07, owner's choice of 3 options): **the spotter's working memory kept for the session**.
-  `TextSpotter::keepMemory(400, 240)` / `releaseMemory()` (core/text_spot.cpp): one 212,855-byte arena + the result set,
-  used by every find() on a screen that size or smaller (both screens of a read in turn), else find() mallocs as before.
-  main.cpp `KeepSpotterMemory(wanted)` in ReadScreens after LoadAreas: kept while the spotter is on and the game lacks a
-  reading area on at least one screen; given back in "Text boxes only" or with areas on both screens. Log once per
-  change: "spotter: N KB kept for its working memory ..." / "spotter: no N KB block to keep ... taken each read
-  instead" / "spotter: working memory given back". Heap free drops ~208 KB for the session (the large-known-list and
-  large-mined.tsv audit risks get closer). Check: 43 saved screens (39 top, 4 touchscreen) x 4 orders x 1 and 3
-  workers, kept vs fresh memory: same boxes, ASan/UBSan clean. The alpha diagnostics stay until the owner confirms.
-  Console result (2026-11-07, M&L, many both-screens reads): the kept arena worked ("207 KB kept", no spotter
-  failure), but after ~30 reads the top screen's grey copy (greyFromRGB, 96,000 bytes) was refused 17 reads in a row
-  with LargestFreeKB = 340 KB measured just before (nothing allocated in between) while the touchscreen's 76,800 worked;
-  "Read both screens" then silently showed the touchscreen alone. A consistent dlmalloc can't refuse 94 KB right after
-  granting 340 KB, and Ubuntu's arm-none-eabi newlib (same mallocr.c) under qemu-arm with a plugin-shaped heap refused
-  nothing in 400 random states: so the console's heap is probably inconsistent (a chunk header overwritten, or sbrk
-  moved by something other than malloc), not short. Recognition workers don't malloc (runLine writes preallocated
-  buffers). Owner declined, for now, reserving the grey copies too; offered: say so when one screen of a both-screens
-  read fails (not decided).
-- On `alpha` (2026-11-07, owner's choice): **heap diagnostic, alpha only, remove before `test`**. `heap_walk.c` /
-  `Includes/heap_walk.h` read newlib's malloc (dlmalloc 2.6.4 layout, 32-bit) through weak symbols (`__malloc_av_`,
-  `__malloc_sbrk_base`, `__malloc_top_pad`, ...; missing -> "malloc's variables not found"), under `__malloc_lock`:
-  malloc's top vs sbrk(0), a walk of every chunk from sbrk's base to top (stops at a fencepost, size 4 = a foreign sbrk,
-  or at a bad size = a header overwritten), free pieces, how many are big enough and whether they're on the bins, the
-  bins' totals, last remainder, bitmap, top pad / trim threshold / most sbrk'd. main.cpp `HeapReport(what, size)`: full
-  report ("heap: ...", "heap walk: ...", "heap bins: ...") for the session's first 4 refusals, one line after; called
-  for the grey copies (then greyFromRGB once more: "heap: the same again now: got/FAILED"), the spotter's fallback
-  memory (`SpotterMemFail`), the pictures' fallback and the reading area's crop. Tested under qemu-arm with Ubuntu's
-  newlib (scratch harness, not in the repo): totals equal mallinfo's; a foreign sbrk -> fencepost; an overwritten header
-  -> BROKEN at it; a fitting free chunk found on the bins.
-  Console result (2026-11-07, 68 reads, M&L, mostly both screens): the heap is consistent (walk start to top ok, sbrk at
-  top's end, no fencepost) but full: 3,276 of 3,520 KB in use, ~214 KB free inside in 470-540 pieces + 20 KB beyond
-  sbrk. From read 26 the touchscreen's grey copy (76,800) was refused on every both-screens read (the top's 96,000 had
-  taken the biggest area), retry too; single-screen reads worked. The largest free piece (~75 KB, same address each
-  time) counted as big enough by the walk (>= request + 8) yet malloc never used it: a few bytes short or misfiled, not
-  settled. So: tight and fragmented, not corrupt; the earlier "allocator quirk" reading was wrong.
-- On `alpha` (2026-11-07, owner's choice): **the grey copies kept for the session**. `g_greyPool` (172,800 bytes: top
-  400x240 then touchscreen 320x240), `ReserveGreys()` after `ReservePictures()` in ReadScreens (once; logs "grey copies:
-  N KB kept for them ..." or "no N KB block ... taken each read instead"); `ScreenGrey(i, boxes, owned, ...)` writes into
-  it with `kt::greyFromRGBInto` (core/local_ocr.cpp; greyFromRGB now uses it), malloc only without the pool, and
-  ReadScreens frees only owned copies. Peak during a read unchanged; free between reads ~340 -> ~170 KB. Offered next if
-  still tight: fixed storage for the dictionary caches (fewer small pieces); a larger plugin memory block (declined).
-  Console result (2026-11-08, owner: "can no longer get the plugin to run out of memory"): 48 reads in one M&L session
-  (39 both screens, 5 top, 4 touchscreen), all read, no heap reports, no memory errors, no crash dump; "grey copies: 168
-  KB kept" then "spotter: 207 KB kept" at the first read (heap free 258 KB); free before a read 158-186 KB the whole
-  session, no drift. Make Anki cards' networking started with 148-161 KB free, but the PC wasn't on, so an upload with
-  this little free memory is still untried on this build. The alpha diagnostics (memory before the spotter, spotter
-  memory, cards:, heap_walk/HeapReport) are still in: remove before `test`.
-  Console (2026-11-08, later): after switching to a reading area and Text boxes only and back, "spotter: working memory
-  given back", then "no 207 KB block to keep" (254 KB free in 727 pieces, largest 62 KB; top 89 + 32 beyond) and every
-  spotter read failed. (Oddity: LargestFreeKB said 376 KB and SpotterMemFail's retry of 207 KB succeeded although malloc's
-  own chunks/top/sbrk show no room; LargestFreeKB has always equalled HeapFree. Not explained; how sbrk grows on the
-  console may not match fake_heap_end.) The Anki send in that session ran at game start (2.6 MB free): an upload with
-  ~160 KB free is still untried.
-- On `alpha` (2026-11-08, owner's OK): **the spotter loaded and its memory kept from the first read in every mode**:
-  ReadScreens loads the spotter (`spotterHere = LoadSpotter()`) whatever the mode, `spot = !g_fastMode && spotterHere`,
-  `KeepSpotterMemory(spotterHere)`, never given back (the release branch removed). Areas and Text boxes only need ~10-20
-  KB of their own (line finder arena 400x240: 20,091 bytes; 304x112: 9,803).
-  Test list for the owner's SD (not in the repo): known.txt with their 2,494 words + JPDB v2.2 kana frequency's most
-  common terms, 40,000 words, 406 KB (their own list backed up as known_backup.txt on the card). LoadKnown takes it at
-  game start (file + 4 bytes a word), so expect less room for the model, pictures, grey copies and spotter.
-  Console result (2026-11-08): with the 40,000-word list loaded at start, the first read had 158 KB free: no room to
-  keep the grey copies or the spotter, every read "not enough memory for the picture" (52 KB free in 44 pieces), no
-  crash. Make Anki cards worked with 86 KB free (the low-memory upload is settled). With the owner's normal list 522 KB
-  was free at that point: room for only ~50 KB more of list (~7,000 words in all) before reads fail.
-- On `alpha` (2026-11-08, owner's choice): **known.txt searched on the SD card**, not loaded. `KnownWords::openFile(Reader*,
-  blockBytes = 2048)` (core/known_words.cpp) reads the file once in 4 KB chunks: words in UTF-8 byte order (as mine.py /
-  ocr_server.py write them) are indexed by block (the first word of each ~2 KB block: offsets + keys), a word out of
-  order (Make Anki cards appends its cards' words) goes to `spill_` in memory (at most kMaxSpill 4096; the rest
-  `spillDropped()`), duplicates skipped, '#' / blank lines and '\r' / spaces trimmed as before. has(): in-memory list (load/
-  adopt, still there for tests), extra_ (saved / marked), spill_, then one block read (the last block kept). main.cpp:
-  `g_knownFile` (SdReader, now with close()) kept open; `CloseKnown()` before known.txt is appended (MakeCards), removed
-  or rewritten (Known words menu); LoadKnown logs "known.txt: N words (K KB), searched on the SD card: B blocks indexed in
-  T ms, M out of order kept in memory ...". 40,000 words: 203 blocks, ~5 KB in memory (was ~570 KB). Checked: every word
-  of the 40k list (+3 appended) and twice as many near-misses give the in-memory list's answers (ASan/UBSan); 1,000
-  scattered checks = 1,000 block reads; test_ui gains an on-card case, test_ui / test_core pass. Still open (audit 1):
-  "Get them from my PC" holds the whole reply in memory (up to kKnownMax + 64) before writing known.txt.
-  Console result (2026-11-08, 40k list): "known.txt: 40000 words (406 KB), searched on the SD card: 203 blocks indexed in
-  250 ms", ~25 reads in every mode, no memory failure, Make Anki cards fine (the failed_ shots of that session are "no
-  text found" reads).
-- **Shelved on branch `alpha-10mib`** (bb7d6d9; owner, 2026-11-08: "shelve this for now on a 2nd alpha branch ... continue
-  trying to make the plugin work on 5MiB"); reverted on `alpha`, so alpha is 5 MiB again with the small dictionary caches,
-  tiles of 4 and known.txt on the SD card. CI publishes alpha-dev from `alpha` only: the shelved build is that branch's
-  plugin. Console result before shelving (2026-11-08, M&L, RE Revelations, Corpse Party): "gave the game back 10240 KB",
-  all three started, 35 reads, free before a read >= 4,315 KB, no memory errors, no crash dump, Make Anki cards fine;
-  mean read: top 469 ms, both 537 ms, touchscreen 348 ms. What it was:
-  (2026-11-08, owner's request: "try making the change for more memory" and "revert any changes we had to make
-  for memory constraints to their faster variants"): **plugin memory 10 MiB** (plgInfo `MemorySize: 10MiB`; Luma's
-  loader takes 2 / 5 / 10 MiB only, file_loader.c memRegionSizes; the heap is that minus the 3gx's code, ~8.6 MB).
-  GiveGameItsMemory reads the block's size from Luma's header (heapSize + exeSize), so the commit-limit raise and the
-  hidden share follow it: the boot line should say "gave the game back 10240 KB". Untried on the console: games that use
-  the New 3DS's bigger memory modes (less slack in the 124 MB app region). Reverted / made faster with the room:
-  1. VOCR tiles of 8 CTC frames (`g_localOcr.setOptions(8, 0)` before the model loads; VOCR's default 4): worker arena
-     180 -> 307 KB (x3), same text on all 180 saved screens (163 top, 17 touchscreen, from shots/) x 4 modes natively and
-     on 30 of them under qemu-arm (which also matches the native text); ~4% less time natively, ~6% under qemu (no cache
-     model: the gain on the ARM11's small L1 should be larger; tile 16 = 560 KB/worker, same text, ~6% native). bench_cli
-     takes KT_TILE.
-  2. Dictionary recent-answer caches back to 512 / 512 / 4096: same output, dictionary reads over the 180 screens x 4
-     modes 2108 -> 1875.
-  3. known.txt in memory when it is up to kKnownMax (1 MB) and the memory is there ("known.txt: N words (K KB), in
-     memory"), else searched on the SD card as above.
-  Kept as they are (faster or not a speed trade): the picture pool, kept grey copies and spotter arena, the 128 KB
-  networking block, the dictionary's 48-block cache (unchanged since the first version). The alpha diagnostics stay.
-- On `alpha` (2026-11-08, owner's choice of the 5 MiB options 1, 2, 6, 7): **memory shared and steadied, nothing reads
-  differently**.
-  1. `LocalOcr` takes the workers' arenas as one block at the first load (`workBlock_`, `workSlots_` arenas of
-     `arenaBytes_`, now rounded to 16; one by one as before if it can't be had) and offers it as `scratch(p, bytes)`:
-     vocr_init only plans, nothing stays in an arena between recognitions. `TextSpotter::lendMemory(p, bytes, w, h)` runs
-     find() in it (`memoryLent()`; releaseMemory doesn't free it); main.cpp `KeepSpotterMemory` lends first ("spotter:
-     works in the recognizer's memory (N KB, needs N KB)"), else keeps its own block as before. Saves the 207 KB kept
-     arena. 3 workers: ~564 KB block; 2: ~376; 1 worker (188 KB) is too small: own block.
-  2. `kt::netLend(p, bytes)` (core/net.cpp): the largest page-aligned 512 / 256 / 128 KB inside the same block is the
-     socket service's buffer from then on (`netInLentMemory()`); main.cpp `LendReaderMemory()` after the model loads
-     ("net: will use N KB of the recognizer's memory"); the 128 KB block reserved at game start is gone (before the first
-     read netStart takes a block of the moment and frees it). The service owns that memory between netStart and netStop,
-     so ReadScreens stops it first if it were ever up (`kt::netUp()`); every netStart path calls netStop before returning.
-  6. Dictionary recent-answer caches in fixed blocks (`MemoArena` + `MemoAlloc` in dict.hpp): the same unordered_maps
-     and the same emptying (what is remembered changes posMask's answers, so semantics kept exactly), keys as
-     string_views of bytes copied into the block, tables reserved at full size after each emptying, a bump block reset
-     when the cache is emptied, overflow from malloc (listed, freed at reset). 12 / 8 / 22 KB (ARM peaks over the 180
-     screens' lookups: 7.9 / 5.1 / 20.5 KB, mask full at 1024). Dictionary is now non-copyable. `memoArenaStats()`.
-  7. "Get them from my PC" streamed: `kt::netPostToSink(..., ReplySink&, ..., maxReply)` (readReplyTo: header in memory,
-     body to the sink; non-200 read into the error); main.cpp `KnownFileSink` checks "KNOWN1\n", writes known.tmp through
-     a 16 KB buffer, then known.txt is removed and known.tmp renamed (File::Rename); a failed or cut-short download
-     removes known.tmp and the old list stays. Log "known: from the PC done/failed, N KB written to the card".
-  Checks: OCR output identical on all 180 saved screens x 4 modes (lent spotter memory, junk written into the block
-  before every mode, 2 and 3 workers; 1 worker falls back), ASan/UBSan and ThreadSanitizer clean; every lookup
-  (1,204 words, 33,228 results with all pages) identical to the old caches under qemu-arm and natively (where 2,227
-  pieces overflowed to malloc; ASan/LSan clean); netPostToSink against a local server (720 KB list byte-exact, error
-  reply, cut short, no Content-Length); test_ui / test_core / test_ocr_core / test_wrap pass. bench_cli: KT_LEND
-  (default 1), KT_POISON. Expected on the console: free between reads ~190 KB -> ~500 KB (207 + 128 back, ~42 KB fixed
-  for the caches instead of ~25 KB that came and went). Untried: socInit in the lent block (page-aligned, inside the
-  workers' block) and the streamed download on the console.
-  Console result (2026-11-08, 8f424f4, M&L with the 40k known list on the SD card): "net: will use 512 KB of the
-  recognizer's memory", "spotter: works in the recognizer's memory (564 KB, needs 207 KB)"; 45 reads (26 both screens,
-  10 top, 9 touchscreen; 14 of them Text boxes only / reading area), no failure, no heap report, no crash dump; free
-  before a read 567 KB at the first, then 502 KB on every read after (flat: no drift at all); Make Anki cards 3 times
-  "started with a 512 KB block in the recognizer's memory", all fine. Mean read: top 275 ms, both 565 ms, touchscreen
-  362 ms. Streamed "Get them from my PC" confirmed the same day: "known: from the PC done, 19 KB written to the card",
-  then "known.txt: 2510 words (19 KB), searched on the SD card: 10 blocks indexed in 21 ms" (the 40k test list replaced
-  by the owner's real one; known_backup.txt still on the card), no crash; Make Anki cards fine after it.
-- On `alpha` (2026-11-08, owner's choice of 1 and 2 after the 5 MiB result): **some speed back from the headroom**,
-  nothing reads differently.
-  1. Dictionary recent-answer caches back to 512 / 512 / 4096 in fixed blocks of 36 / 24 / 84 KB (144 KB, was 42 KB).
-     ARM peaks (qemu) over 705 reads' lookups of every mode: 29.8 / 20.5 / 81.0 KB, nothing overflowed; every lookup
-     (6,954 steps, all pages) identical to alpha-10mib's malloc'd caches under qemu-arm and natively (ASan/UBSan).
-  2. VOCR tiles of 6 CTC frames (`g_localOcr.setOptions(6, 0)`): the workers' block 577,920 -> 772,464 bytes (3
-     workers; tiles of 8 would be 966,768). Same text on all 180 saved screens x 4 modes natively (junk written into the
-     block first) and on 30 under qemu-arm, which match the native text. ~2% less time natively (tiles of 8: ~7%).
-  Expected on the console: free before a read ~502 -> ~210 KB. bench_cli takes KT_TILE again and prints the block's size.
-  Test list on the owner's SD (not in the repo): known.txt = their 2,510 words + JPDB v2.2, wordfreq 3.1 (ja) and
-  OpenSubtitles 2018 (hermitdave/FrequencyWords) taken in turn by rank, Japanese-script only, 30,000 words, 282 KB;
-  their real list backed up as known_backup.txt on the card.
-  Console result (2026-11-08, 916d3f0, M&L, two sessions: 19 reads with the 30k list, 36 after "Get them from my PC"
-  put the owner's 2,510 words back): no failure, no heap report, no crash dump; "spotter: works in the recognizer's
-  memory (754 KB ...)"; free before a read 276-278 KB at the first, then 210-214 KB flat (as expected). Make Anki
-  cards started in the lent 512 KB block with 194 KB free; one card timed out on the PC side (network, not memory).
-  Speed: no clear gain from tiles of 6 in the log (recognition ms per line 34 on 8f424f4 vs 42 here, but different
-  screens and line counts, and lines share 3 workers): a same-screen comparison would settle it.
-  Owner's choice (2026-11-08): tiles back to VOCR's default 4 (no setOptions call; the workers' block 564 KB again), the
-  full caches kept: free before a read expected ~400 KB.
-  Console result (2026-11-09, bf4db3e, M&L, one long session: 104 reads, 102 top + 2 both screens, all spotter): no
-  failure, no heap report, no crash dump; free before a read 468 KB at the first, 404 for 22 reads, then 401-402 to the
-  end (settled, no drift); 63 words saved, 50 screenshots; top read mean 247 ms (median 244). Make Anki cards in the lent
-  512 KB block with 377 KB free: 57 saved words, 18 new cards, 0 failed; next session at game start: 42 new cards, 0
-  failed. known.txt now 2,607 words with 97 out of order (cards' words appended) kept in memory.
-- **Moved to `test` (2026-11-09, owner's request)** with the alpha-only diagnostics removed: "memory before the spotter",
-  `TextSpotter::setMemFail` / `SpotterMemFail`, the "cards:" lines, `heap_walk.c` / `heap_walk.h` / `HeapReport` (and the
-  grey copy's retry that went with it). Kept: the "net:", "known.txt:", "known: from the PC", "grey copies:", "spotter:"
-  lines. OCR output identical on the 180 saved screens x 4 modes after the removal; test_ui / test_core / test_ocr_core /
-  test_wrap pass. CHANGELOG's next-release entry gained the memory fixes (long sessions, Make Anki cards, long known
-  lists). So everything listed above as on `alpha` up to here is on `test` too.
-- **1.2.0** (2026-11-14, owner's request): version set (plgInfo 1.2.0 + PluginMenu), plgInfo description brought up to
-  date; README rewritten (quick start, SD zip install, reading modes, step-by-step Anki setup, New 3DS models only),
-  UPDATING.md reduced to "extract Kotoba3DS-SD.zip from any version", CHANGELOG 1.2.0 entry (owner's edits in
-  01d637b / 590b87a are theirs) and 1.1.0 marked as superseded. alpha -> test -> main (merge). Releases still all go
-  out under the one tag `latest`, so 1.1.0's files are replaced (offered: a tag per version, not decided). Found while
-  rewriting the README, not fixed: `mine.py setup` with note_type "Kotoba3DS" creates the note type but doesn't save
-  KOTOBA_FIELDS to config.json, so cards would then fail (offered a fix); ocr_log.txt has no size cap (offered).
-- **1.2.0 as released (f7bcd2a) is broken; fixed build on `alpha` (2026-11-14).** Owner installed it by QR code: the
-  plugin logs "start:" and then nothing (no known.txt line, no menu, no reads; no crash dump). Cause: not the code.
-  `install-ctrpf.sh` cloned CTRPF's newest commit; upstream (gitlab thepixellizeross, develop) got commits on 2026-11-10
-  (packed icons / event fixes / compile-time toggles) that removed the "size = 0x100000; ///< Mostly used for Search"
-  line the script shrinks, so the script fell through, with only a warning, to the Tekito-256 fork, and every build of
-  2026-11-14 (alpha, test, main: 1,147,093 bytes instead of ~1,161,000) was linked against that fork. Fix: one source
-  only, pinned: `CTRPF_COMMIT=96fd3d940be85f014fad21dc16c4fd305fa798ce` (2026-10-26, what 1.1.0 and the 2026-11-09 test
-  build were built on); any failure there is an error, no other forks. The owner's card was put back on the 2026-11-09
-  test build (09b465e, 1,161,027 bytes) meanwhile. Lesson: a build whose size jumps without a code change is a
-  different toolchain: check "libctrpf built from" in the plugin job's log before it goes anywhere. Moving to newer
-  CTRPF is its own piece of work (needs the heap shrink redone and a console test).
-  Console result (2026-11-14, alpha ba8f567 = 1.2.0 on the pinned CTRPF, 1,161,027 bytes, M&L): starts as before
-  (known.txt line, heap 3512 KB), 9 reads (top and touchscreen) with 404 KB free before each, Make Anki cards in the
-  lent 512 KB block (7 words became cards), no crash dump. Moved to `test` and merged to `main` the same day at the
-  owner's request: the release's files are replaced by this build.
-- Known issue (owner, 2026-11-01; not new): game audio is sometimes silent after a lookup closes, for a few seconds or
-  until the game gets input. Likely the game's sound engine after CTRPF's pause froze all its threads (the DSP plays out
-  its queued buffers meanwhile); the screenshot write right after resume (75-400 ms of SD writes) is a smaller suspect.
-  Not fixed.
-- Releases: a version bump (plgInfo + PluginMenu) and a CHANGELOG entry, plus UPDATING.md steps when users
-  must do more than replace the plugin; the owner reviews them before the merge to main. The old
-  `release-1.1.0` branch (drafted on items 1-2 only) is superseded and can be deleted.
-- Ideas the owner was offered but hasn't decided on: an easier dictionary builder or prebuilt
-  dictionaries in releases; switching dictionaries on the console; a workflow diagram in the
-  README.
+- `main` = **1.3.0** (released 2026-12-27; the plugin's code is 3d5f156's: the speed pass and `.ktd` version 4). `test` and `alpha` have
+  the same code.
+- Both cards: 3d5f156 with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
+
+## Open
+
+- **Luma's loader stops (0xD86007F3) starting a game**, sometimes, after closing one and opening it again at once: the plugin was
+  never told the first one closed (no "exit:" line). Fix options, for the owner to choose: `docs/dev-history.md`, 2026-12-18.
+- "Get them from my PC" in a game without a Wi-Fi connection says "could not open a socket (error -115)": it should say so plainly.
+- Game audio is sometimes silent for a few seconds after a lookup closes (likely the game's sound engine after CTRPF's pause).
+- One screen of a both-screens read can fail without a message when the other one read (rare).
+- To see on the console: with 3d5f156, saving a word and settings kept after the game is closed; a card made without Pillow, with the real 3DS; Make Anki cards with
+  Anki closed; a screenshot after a lid close; Y / A after L/R; saving the same word from a second dictionary; Select early in a
+  lookup; saving from DOJG. Old 3DS only: HOME and back into the same game, and from one game to another (no 0xE0A01BF5); System
+  Settings; Dragon Quest XI (a tester).
+
+## Decided against (don't offer again)
+
+- On an Old 3DS, opening the web browser over a game freezes the console: won't fix. Closing an extended-memory game shows Luma's own
+  error and restarts: not ours.
+- Checking free memory before a dictionary is opened; the five further speed-ups at the end of `docs/dev-history.md`'s notes for
+  2026-12-22.
+
+## Owner decisions pending
+
+One release tag per version (all releases use `latest` now); saying so when one screen of a both-screens read fails; splitting NHK's
+combined terms such as 「聞く，聴く」 (~60 more common words with pitch); every core on each line; prebuilt dictionaries in releases; a
+workflow diagram in the README; drawing the entry before its pitch / frequency lines (the first frame sooner).

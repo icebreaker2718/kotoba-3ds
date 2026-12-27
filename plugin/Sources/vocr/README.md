@@ -7,10 +7,14 @@ The on-console Japanese OCR from [bee-san/vita-vn-ocr](https://github.com/bee-sa
 
 Kotoba3DS changes (the 3DS's ARM11 has no NEON, so the upstream speed-ups for the Vita don't apply):
 - `vocr.c`: ARMv6 SIMD kernels (SMLAD; `vocr_pack_simd32` reorders the weights at load), two positions per
-  multiply pass (`vocr__k2x8`), VFP assembly for the depthwise and first-layer taps, the head's per-class
-  compares by the floats' bits, ReLU without compares. The same text as upstream, bit for bit.
+  multiply pass (`vocr__k2x8`) and one (`vocr__k1x8`), VFP assembly for the depthwise layers and the first one, the
+  input's quantisation and a layer's outputs, the head's per-class compares by the floats' bits, ReLU without
+  compares, a table CRC-32. The same text as upstream, bit for bit.
 - `vocr_textspot6.c`: the spotter's 1x1 layers through `vocr__k2x8` (`vocr_textspot6_pack_simd32` reorders
-  their weights at load) and its requantisation with SMLAL and SSAT. The same boxes as upstream, bit for bit.
+  their weights at load), its 3x3 layers and requantisation in ARMv6 assembly (`vocr__k3_*`, `vocr__rq8`). The same
+  boxes as upstream, bit for bit.
+- The assembly's instruction order is chosen for the ARM11's pipeline (which result is ready when), so it matters for
+  speed but not for the result. `tests/build_kernels_arm.sh` checks every routine against plain C on random numbers.
 
 The model files are not in this repository; see the README ("On-device OCR"). The recognizer weights
 (`VOCR6.2_N_w8g2.vocr`, `VOCR5_*_w8.vocr`) and the spotter (`textspot8_t64n8c16_w8.vtsp`) are for

@@ -14,36 +14,7 @@
 #include "vocr_lines.h"
 #include "vocr_lines_refine.h"
 
-// VOCR's phase marks (vocr.c is built with -DVOCR_PROF=kt_vocr_prof): free unless profiling.
-static bool g_prof = false;
-static uint64_t (*g_profClock)() = nullptr;
-static uint64_t g_profTicks[64], g_profT = 0;
-static unsigned g_profLast = 63;
-extern "C" void kt_vocr_prof(unsigned id) {
-    if (!g_prof) return;
-    uint64_t t = g_profClock();
-    g_profTicks[g_profLast] += t - g_profT;
-    g_profT = t;
-    g_profLast = id < 62 ? id : (id == 101 ? 62 : 63);
-}
-
 namespace kt {
-
-void ocrProfile(bool on, uint64_t (*clock)()) {
-    if (on) {
-        memset(g_profTicks, 0, sizeof(g_profTicks));
-        g_profClock = clock;
-        g_profT = clock();
-        g_profLast = kProfOther;
-    } else if (g_prof) {
-        kt_vocr_prof(100);  // close the last phase
-    }
-    g_prof = on && clock;
-}
-
-const uint64_t *ocrProfileTicks() { return g_profTicks; }
-
-void ocrUsePairKernel(bool on) { vocr_use_pairs = on ? 1 : 0; }
 
 void *LocalOcr::alignedAlloc(size_t bytes) {  // 16-byte aligned; freed by the destructor (the plugin never runs it)
     void *raw = malloc(bytes + 16);
@@ -63,7 +34,6 @@ void LocalOcr::unload() {
     arenas_.clear();
     blobCap_ = arenaBytes_ = 0;
     topk_.clear();
-    info_.clear();
 }
 
 LocalOcr::~LocalOcr() { unload(); }
@@ -147,10 +117,8 @@ bool LocalOcr::setUp(uint32_t n, std::string &error) {
     vocr_opts o;
     memset(&o, 0, sizeof(o));
     o.mode = m->int8 ? VOCR_MODE_W8I : VOCR_MODE_F32;
-    o.tile_frames = tileFrames_;
-    o.head_frames = headFrames_;
-    gate_ = speed_ && vocr_has_gate(m);
-    twoLevel_ = speed_ && o.mode == VOCR_MODE_W8I && vocr_has_two_level(m);
+    gate_ = vocr_has_gate(m);
+    twoLevel_ = o.mode == VOCR_MODE_W8I && vocr_has_two_level(m);
     o.head_gate = gate_ ? VOCR_HEAD_GATE_ON : VOCR_HEAD_GATE_OFF;
     o.two_level = twoLevel_ ? 1 : 0;
     const size_t need = vocr_arena_bytes(m, &o);
@@ -179,10 +147,6 @@ bool LocalOcr::setUp(uint32_t n, std::string &error) {
             break;
         }
     mode_ = o.mode;
-    char b[96];
-    snprintf(b, sizeof(b), "%u characters, %u KB%s%s", m->n_classes, (unsigned)(n / 1024), gate_ ? ", head gate" : "",
-             twoLevel_ ? ", two-level head" : "");
-    info_ = b;
     return true;
 }
 
@@ -199,8 +163,6 @@ void LocalOcr::ensureWorkers(unsigned n) {
         vocr_opts o;
         memset(&o, 0, sizeof(o));
         o.mode = mode_;
-        o.tile_frames = tileFrames_;
-        o.head_frames = headFrames_;
         o.head_gate = gate_ ? VOCR_HEAD_GATE_ON : VOCR_HEAD_GATE_OFF;
         o.two_level = twoLevel_ ? 1 : 0;
         if (!c2 || !a2 || vocr_init(c2, m, &o, a2, arenaBytes_) != VOCR_OK) break;  // fewer workers then
@@ -436,36 +398,6 @@ bool LocalOcr::readRegions(const uint8_t *grey, unsigned w, unsigned h, const st
     return true;
 }
 
-bool LocalOcr::findLines(const uint8_t *grey, unsigned w, unsigned h, unsigned rx, unsigned ry, unsigned rw,
-                         unsigned rh, std::vector<LineBox> &out) {
-    out.clear();
-    if (!grey || !rw || !rh || rx + rw > w || ry + rh > h) return false;
-    VocrLinesImage im;
-    im.pixels = grey + (size_t)ry * w + rx;
-    im.width = rw;
-    im.height = rh;
-    im.stride = w;
-    im.bpp = VOCR_LINES_GREY;
-    size_t la = vocr_lines_arena_bytes(rw, rh);
-    void *larena = malloc(la);
-    if (!larena) return false;
-    VocrLineSet set;
-    int r = vocr_find_lines(&im, VOCR_LINES_GRAD, larena, la, &set);
-    if (r == VOCR_LINES_OK) vocr_refine_lines(&im, VOCR_REFINE_DEFAULT, larena, la, &set, nullptr);
-    free(larena);
-    if (r != VOCR_LINES_OK) return false;
-    for (unsigned i = 0; i < set.count; i++) {
-        LineBox b;
-        b.x = set.lines[i].x + rx;
-        b.y = set.lines[i].y + ry;
-        b.w = set.lines[i].w;
-        b.h = set.lines[i].h;
-        b.dark = set.lines[i].dark != 0;
-        out.push_back(b);
-    }
-    return true;
-}
-
 bool LocalOcr::readLines(const uint8_t *grey, unsigned w, unsigned h, const std::vector<LineBox> &boxes,
                          std::vector<TextLine> &lines, std::string &error, void (*progress)(unsigned, unsigned)) {
     lines.clear();
@@ -526,8 +458,9 @@ bool LocalOcr::recognize(const uint8_t *grey, unsigned w, unsigned h, const void
     std::stable_sort(order.begin(), order.begin() + n,
                      [&](unsigned a, unsigned b) { return todoLines[a].w * todoLines[b].h > todoLines[b].w * todoLines[a].h; });
     job.order = order.data();
+    // with every core at work there is no "line k of n" to show: the "Reading the screen..." box already up stays
+    // (drawing and showing it again cost ~9 ms a read on a New 3DS); one at a time, each line is shown
     if (team) {
-        if (progress) progress(0, 1);
         LineTeam lt;
         lt.job = &job;
         lt.workers = workers_;
@@ -536,7 +469,6 @@ bool LocalOcr::recognize(const uint8_t *grey, unsigned w, unsigned h, const void
         lt.par.workers = workers_;
         runner_(workers_, lineTeamMember, &lt);
     } else if (workers > 1) {
-        if (progress) progress(0, 1);
         runner_(workers, lineWorker, &job);
     } else {
         for (unsigned k = 0; k < n; k++) {  // one at a time, with progress
@@ -602,50 +534,6 @@ void greyFromRGBInto(const uint8_t *rgb, unsigned w, unsigned h, uint8_t *grey) 
 uint8_t *greyFromRGB(const uint8_t *rgb, unsigned w, unsigned h) {
     uint8_t *grey = (uint8_t *)malloc((size_t)w * h);
     if (grey) greyFromRGBInto(rgb, w, h, grey);
-    return grey;
-}
-
-uint8_t *topScreenGrey(Reader &bmp, unsigned &outW, unsigned &outH, std::string &error) {
-    uint8_t hd[54];
-    if (bmp.size() < sizeof(hd) || !bmp.read(0, hd, sizeof(hd)) || hd[0] != 'B' || hd[1] != 'M') {
-        error = "the screenshot is not a BMP file";
-        return nullptr;
-    }
-    auto rd32 = [](const uint8_t *p) { return (uint32_t)(p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24)); };
-    uint32_t dataOff = rd32(hd + 10);
-    int32_t width = (int32_t)rd32(hd + 18), height = (int32_t)rd32(hd + 22);
-    unsigned bpp = hd[28] | (hd[29] << 8);
-    if (rd32(hd + 30) != 0 || (bpp != 24 && bpp != 32) || width <= 0 || height == 0) {
-        error = "unsupported screenshot format";
-        return nullptr;
-    }
-    bool bottomUp = height > 0;
-    uint32_t H = bottomUp ? (uint32_t)height : (uint32_t)(-height), W = (uint32_t)width;
-    outW = W < 400 ? W : 400;
-    outH = H < 240 ? H : 240;
-    uint32_t bytesPP = bpp / 8, stride = (W * bytesPP + 3) & ~3u;
-    uint8_t *grey = (uint8_t *)malloc((size_t)outW * outH);
-    uint8_t *row = (uint8_t *)malloc(stride);
-    if (!grey || !row) {
-        free(grey);
-        free(row);
-        error = "not enough memory for the picture";
-        return nullptr;
-    }
-    for (uint32_t y = 0; y < outH; y++) {
-        uint32_t fileRow = bottomUp ? (H - 1 - y) : y;
-        if (!bmp.read(dataOff + fileRow * stride, row, stride)) {
-            free(grey);
-            free(row);
-            error = "could not read the screenshot";
-            return nullptr;
-        }
-        for (uint32_t x = 0; x < outW; x++) {
-            const uint8_t *p = row + x * bytesPP;  // B, G, R
-            grey[y * outW + x] = (uint8_t)((77u * p[2] + 150u * p[1] + 29u * p[0]) >> 8);
-        }
-    }
-    free(row);
     return grey;
 }
 
@@ -844,26 +732,30 @@ unsigned japaneseIn(const std::string &t) {
     return n;
 }
 
-// Japanese characters of t that are part of a dictionary word of two characters or more (greedy
-// longest match, as the lookup screen splits text).
-unsigned dictCovered(Dictionary &dict, const std::string &t) {
-    unsigned covered = 0;
-    for (const std::string &c : chunkText(dict, t)) {
-        unsigned n = 0, jp = 0;
-        for (size_t i = 0; i < c.size();) {
-            uint32_t cp = utf8Next(c, i);
+// Whether at least 30% of t's Japanese characters (jp of them) are part of dictionary words of two characters or
+// more (greedy longest match, as the lookup screen splits text). Word by word, only until that is settled either way:
+// each word is several reads from the SD card (a whole line took 40-120 ms on an Old 3DS).
+bool dictCovers(Dictionary &dict, const std::string &t, unsigned jp) {
+    unsigned covered = 0, left = jp;  // left: Japanese characters after the words looked at
+    for (size_t i = 0; covered * 10 < jp * 3; ) {
+        if (i >= t.size() || (covered + left) * 10 < jp * 3) return false;
+        const size_t end = chunkEnd(dict, t, i);
+        unsigned n = 0, here = 0;
+        while (i < end) {
+            uint32_t cp = utf8Next(t, i);
             n++;
-            jp += (cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0x3400 && cp <= 0x9FFF);
+            here += (cp >= 0x3040 && cp <= 0x30FF) || (cp >= 0x3400 && cp <= 0x9FFF);
         }
-        if (n >= 2) covered += jp;
+        i = end;
+        if (n >= 2) covered += here;
+        left -= here;
     }
-    return covered;
+    return true;
 }
 
-// At least 30% of the line's Japanese is in dictionary words of two characters or more.
 bool checkDict(Dictionary &dict, const std::string &t, unsigned jp, ScoredReadStats *st) {
     const uint64_t t0 = st && st->clock ? st->clock() : 0;
-    const bool ok = dictCovered(dict, t) * 10 >= jp * 3;
+    const bool ok = dictCovers(dict, t, jp);
     if (st) {
         st->dictChecks++;
         if (st->clock) st->dictMs += (uint32_t)(st->clock() - t0);
@@ -890,279 +782,7 @@ bool keepLine(const TextLine &l, Dictionary *dict, bool fromBox, ScoredReadStats
     return checkDict(*dict, l.text, jp, st);
 }
 
-bool boxesOverlap(const LocalOcr::LineBox &a, const LocalOcr::LineBox &b, float frac) {
-    const int ix = std::min<int>(a.x + a.w, b.x + b.w) - std::max<int>(a.x, b.x);
-    const int iy = std::min<int>(a.y + a.h, b.y + b.h) - std::max<int>(a.y, b.y);
-    if (ix <= 0 || iy <= 0) return false;
-    return (float)ix * iy > frac * std::min(a.w * a.h, b.w * b.h);
-}
-
-bool lineOverlaps(const TextLine &l, const LocalOcr::LineBox &b, unsigned w, unsigned h) {
-    LocalOcr::LineBox a;
-    a.x = (unsigned)std::max(0.0f, (l.centerX - l.width / 2) * w);
-    a.y = (unsigned)std::max(0.0f, (l.centerY - l.height / 2) * h);
-    a.w = (unsigned)(l.width * w) + 1;
-    a.h = (unsigned)(l.height * h) + 1;
-    return boxesOverlap(a, b, 0.5f);
-}
-
 }  // namespace
-
-float textLikeness(const uint8_t *grey, unsigned w, unsigned h, const LocalOcr::LineBox &b) {
-    if (!b.w || !b.h || b.x + b.w > w || b.y + b.h > h) return -100;
-    // Otsu threshold over a 64-bin histogram (4 grey levels a bin)
-    unsigned hist[64] = {0}, h256[256] = {0};
-    for (unsigned y = 0; y < b.h; y++) {
-        const uint8_t *row = grey + (size_t)(b.y + y) * w + b.x;
-        for (unsigned x = 0; x < b.w; x++) { hist[row[x] >> 2]++; h256[row[x]]++; }
-    }
-    const float total = (float)b.w * b.h;
-    float best = -1, sumAll = 0;
-    unsigned thr = 128;
-    for (unsigned i = 0; i < 64; i++) sumAll += i * (float)hist[i];
-    float w0 = 0, sum0 = 0;
-    for (unsigned t = 1; t < 64; t++) {
-        w0 += hist[t - 1];
-        sum0 += (t - 1) * (float)hist[t - 1];
-        const float w1 = total - w0;
-        if (w0 < 1 || w1 < 1) continue;
-        const float m0 = sum0 / w0, m1 = (sumAll - sum0) / w1;
-        const float sc = w0 * w1 * (m0 - m1) * (m0 - m1);
-        if (sc > best) { best = sc; thr = t * 4; }
-    }
-    // ink on the text's side of the threshold; columns with ink and their runs; rows with ink
-    unsigned ink = 0, runs = 0, inkRows = 0, edges = 0;
-    std::vector<uint8_t> colInk(b.w, 0);
-    for (unsigned y = 0; y < b.h; y++) {
-        const uint8_t *row = grey + (size_t)(b.y + y) * w + b.x;
-        unsigned rowInk = 0;
-        for (unsigned x = 0; x < b.w; x++) {
-            const bool on = b.dark ? row[x] < thr : row[x] > thr;
-            rowInk += on;
-            if (on) colInk[x] = 1;
-            if (x && abs((int)row[x] - (int)row[x - 1]) > 40) edges++;
-        }
-        ink += rowInk;
-        inkRows += rowInk * 50 > b.w;  // more than 2% of the row
-    }
-    for (unsigned x = 0; x < b.w; x++) runs += colInk[x] && (x == 0 || !colInk[x - 1]);
-    // contrast: 95th minus 5th percentile
-    unsigned acc = 0, p5 = 0, p95 = 255;
-    bool got5 = false;
-    for (unsigned v = 0; v < 256; v++) {
-        acc += h256[v];
-        if (!got5 && acc >= total * 0.05f) { p5 = v; got5 = true; }
-        if (acc >= total * 0.95f) { p95 = v; break; }
-    }
-    const float inkf = ink / total, runsPerH = (float)runs * b.h / b.w, rowBand = (float)inkRows / b.h;
-    const float edge = b.w > 1 ? (float)edges / ((b.w - 1) * (float)b.h) : 0, contrast = (float)(p95 - p5);
-    const float aspect = (float)b.w / b.h;
-    // weights fitted on 1,534 candidate lines from 170 labelled screens (logistic regression)
-    return -1.121f + 1.3619f * runsPerH + 5.4859f * edge + 0.0065f * contrast - 1.075f * inkf - 2.7452f * rowBand +
-           0.0088f * aspect;
-}
-
-bool readScreenScored(LocalOcr &ocr, Dictionary *dict, const uint8_t *grey, unsigned w, unsigned h,
-                      const std::vector<TextBox> &boxes, std::vector<std::string> &paragraphs, std::string &error,
-                      void (*progress)(unsigned, unsigned), ScoredReadStats *stats) {
-    ScoredReadStats local;
-    ScoredReadStats &st = stats ? *stats : local;
-    uint64_t (*clock)() = st.clock;
-    st = ScoredReadStats();
-    st.clock = clock;
-    auto now = [clock]() -> uint64_t { return clock ? clock() : 0; };
-    const uint64_t tBox = now();
-    paragraphs.clear();
-    if (dict && !dict->isOpen()) dict = nullptr;
-    // 1. the text boxes, each line scored; a line the recognizer was unsure of is "weak": it gives
-    //    way to a line the bands read in the same place
-    std::vector<BoxRead> reads;
-    readBoxLines(ocr, grey, w, h, boxes, progress, reads);
-    st.boxMs = (uint32_t)(now() - tBox);
-    struct Block { float y, x; std::vector<std::string> paras; };
-    std::vector<Block> blocks;
-    auto strong = [](const TextLine &l) { return l.confidence < 0 || l.confidence >= 0.85f; };
-    std::vector<std::vector<TextLine>> boxKept(reads.size());
-    std::vector<TextLine> strongBoxLines;
-    unsigned goodChars = 0;
-    for (size_t r = 0; r < reads.size(); r++)
-        for (const TextLine &l : reads[r].lines) {
-            st.boxLines++;
-            if (!keepLine(l, dict, true, &st)) { st.boxDropped++; continue; }
-            boxKept[r].push_back(l);
-            if (strong(l)) {
-                goodChars += japaneseIn(l.text);
-                strongBoxLines.push_back(l);
-            }
-        }
-    std::vector<TextLine> bandKept;
-    // 2. no text a reader would want from the boxes: search the screen in bands
-    if (goodChars < 4) {
-        st.usedBands = true;
-        const uint64_t tFind = now();
-        const unsigned bandH = std::min(60u, h), step = 30;
-        std::vector<LocalOcr::LineBox> cands, found;
-        std::vector<char> cut;  // the line touches the edge of its band: the band may have cut it
-        for (unsigned y0 = 0;; y0 += step) {
-            if (y0 + bandH > h) y0 = h - bandH;
-            LocalOcr::findLines(grey, w, h, 0, y0, w, bandH, found);
-            for (const LocalOcr::LineBox &b : found) {
-                // a line, not a block of scenery: text-sized, wider than tall
-                if (b.h < 9 || b.h > 48 || b.w < 16 || b.w * 2 < b.h * 3) continue;
-                const bool bCut = (b.y <= y0 && y0 > 0) || (b.y + b.h >= y0 + bandH && y0 + bandH < h);
-                bool dup = false;
-                for (size_t k = 0; k < cands.size(); k++)
-                    if (boxesOverlap(b, cands[k], 0.6f)) {
-                        const unsigned lo = std::min(b.h, cands[k].h), hi = std::max(b.h, cands[k].h);
-                        if (hi * 4 > lo * 5) continue;  // much taller or shorter: both are read, the surer kept
-                        // the same line from two bands: the one its band didn't cut, else the tighter
-                        if ((cut[k] && !bCut) || (cut[k] == bCut && b.h < cands[k].h)) {
-                            cands[k] = b;
-                            cut[k] = bCut;
-                        }
-                        dup = true;
-                        break;
-                    }
-                if (!dup) {
-                    cands.push_back(b);
-                    cut.push_back(bCut);
-                }
-            }
-            if (y0 + bandH >= h) break;
-        }
-        // furigana: a line much shorter than one right below it, over it (the reading of its kanji)
-        std::vector<char> ruby(cands.size(), 0);
-        for (size_t i = 0; i < cands.size(); i++)
-            for (size_t j = 0; j < cands.size() && !ruby[i]; j++) {
-                const LocalOcr::LineBox &r = cands[i], &t = cands[j];
-                if (i == j || r.h * 16 > t.h * 10) continue;  // not under 5/8 of its height
-                const int gap = (int)t.y - (int)(r.y + r.h);
-                const bool above = gap >= -(int)r.h / 2 && gap <= (int)t.h / 2;
-                const bool overX = r.x + r.w > t.x && t.x + t.w > r.x;
-                ruby[i] = above && overX;
-            }
-        {
-            size_t k = 0;
-            for (size_t i = 0; i < cands.size(); i++)
-                if (!ruby[i]) cands[k++] = cands[i];
-            cands.resize(k);
-        }
-        st.bandCandidates = (unsigned)cands.size();
-        // not what a box already read well
-        cands.erase(std::remove_if(cands.begin(), cands.end(), [&](const LocalOcr::LineBox &b) {
-                        for (const TextLine &l : strongBoxLines)
-                            if (lineOverlaps(l, b, w, h)) return true;
-                        return false;
-                    }), cands.end());
-        // the likeliest first, a few of them
-        std::vector<std::pair<float, LocalOcr::LineBox>> ranked;
-        for (const LocalOcr::LineBox &b : cands) {
-            const float s = textLikeness(grey, w, h, b);
-            if (s > -3.0f) ranked.push_back({s, b});
-        }
-        std::stable_sort(ranked.begin(), ranked.end(),
-                         [](const std::pair<float, LocalOcr::LineBox> &a, const std::pair<float, LocalOcr::LineBox> &b) {
-                             return a.first > b.first;
-                         });
-        const size_t kMaxRead = 8;
-        std::vector<LocalOcr::LineBox> toRead;
-        for (size_t i = 0; i < ranked.size() && i < kMaxRead; i++) toRead.push_back(ranked[i].second);
-        std::vector<TextLine> lines, kept;
-        std::string e;
-        const uint64_t tRead = now();
-        st.bandFindMs = (uint32_t)(tRead - tFind);
-        // a line found twice at different heights (a tight box and a taller one): the likelier box
-        // first; the other only if that one didn't read clearly
-        std::vector<LocalOcr::LineBox> first, second;
-        for (size_t i = 0; i < toRead.size(); i++) {
-            bool dup = false;
-            for (size_t j = 0; j < i && !dup; j++) dup = boxesOverlap(toRead[i], toRead[j], 0.6f);
-            (dup ? second : first).push_back(toRead[i]);
-        }
-        auto readKept = [&](const std::vector<LocalOcr::LineBox> &boxes) {
-            if (boxes.empty() || !ocr.readLines(grey, w, h, boxes, lines, e, progress)) return;
-            for (const TextLine &l : lines)
-                if (keepLine(l, dict, false, &st)) kept.push_back(l);
-        };
-        readKept(first);
-        second.erase(std::remove_if(second.begin(), second.end(), [&](const LocalOcr::LineBox &b) {
-                         for (const TextLine &l : kept)
-                             if (l.confidence >= 0.93f && lineOverlaps(l, b, w, h)) return true;
-                         return false;
-                     }), second.end());
-        readKept(second);
-        st.bandRead = (unsigned)(first.size() + second.size());
-        st.bandReadMs = (uint32_t)(now() - tRead);
-        // two readings of one line (a tight box and a taller one): the one the recognizer was surer of
-        {
-            auto box = [w, h](const TextLine &l) {
-                LocalOcr::LineBox b;
-                b.x = (unsigned)std::max(0.0f, (l.centerX - l.width / 2) * w);
-                b.y = (unsigned)std::max(0.0f, (l.centerY - l.height / 2) * h);
-                b.w = (unsigned)(l.width * w) + 1;
-                b.h = (unsigned)(l.height * h) + 1;
-                return b;
-            };
-            std::vector<char> drop(kept.size(), 0);
-            for (size_t i = 0; i < kept.size(); i++)
-                for (size_t j = 0; j < kept.size(); j++)
-                    if (i != j && !drop[j] && boxesOverlap(box(kept[i]), box(kept[j]), 0.6f) &&
-                        (kept[j].confidence > kept[i].confidence ||
-                         (kept[j].confidence == kept[i].confidence && j < i)))
-                        drop[i] = 1;
-            size_t k = 0;
-            for (size_t i = 0; i < kept.size(); i++)
-                if (!drop[i]) kept[k++] = kept[i];
-            kept.resize(k);
-        }
-        st.bandKept = (unsigned)kept.size();
-        bandKept = kept;
-        // top to bottom, then left to right, so lines of one block come together
-        std::stable_sort(kept.begin(), kept.end(), [](const TextLine &a, const TextLine &b) {
-            if (fabsf(a.centerY - b.centerY) > 0.5f * std::min(a.height, b.height)) return a.centerY < b.centerY;
-            return a.centerX < b.centerX;
-        });
-        for (size_t i = 0; i < kept.size(); i++) kept[i].paragraph = (int)i;
-        std::vector<std::string> ps = textParagraphs(kept, true);
-        cleanParagraphs(ps);
-        if (!ps.empty() && japaneseChars(ps) >= 2) {
-            float y = kept.empty() ? 0 : kept[0].centerY * h, x = kept.empty() ? 0 : kept[0].centerX * w;
-            blocks.push_back({y, x, ps});
-        }
-    }
-    // the boxes' text, less weak lines the bands read better
-    for (size_t r = 0; r < reads.size(); r++) {
-        std::vector<TextLine> kept;
-        for (const TextLine &l : boxKept[r]) {
-            bool replaced = false;
-            if (!strong(l))
-                for (const TextLine &b : bandKept) {
-                    LocalOcr::LineBox bb;
-                    bb.x = (unsigned)std::max(0.0f, (b.centerX - b.width / 2) * w);
-                    bb.y = (unsigned)std::max(0.0f, (b.centerY - b.height / 2) * h);
-                    bb.w = (unsigned)(b.width * w) + 1;
-                    bb.h = (unsigned)(b.height * h) + 1;
-                    replaced = replaced || lineOverlaps(l, bb, w, h);
-                }
-            if (!replaced) kept.push_back(l);
-        }
-        std::vector<std::string> ps = textParagraphs(kept, true);
-        cleanParagraphs(ps);
-        if (japaneseChars(ps) >= 2) blocks.push_back({(float)reads[r].box->y, (float)reads[r].box->x, ps});
-    }
-    std::stable_sort(blocks.begin(), blocks.end(), [](const Block &a, const Block &b) { return a.y < b.y; });
-    for (const Block &b : blocks) paragraphs.insert(paragraphs.end(), b.paras.begin(), b.paras.end());
-    // a scrap (「こー」) goes when there is real text
-    unsigned best = 0;
-    for (const std::string &p : paragraphs) best = std::max(best, japaneseChars({p}));
-    if (best >= 6)
-        paragraphs.erase(std::remove_if(paragraphs.begin(), paragraphs.end(),
-                                        [](const std::string &p) { return japaneseChars({p}) < 3; }),
-                         paragraphs.end());
-    if (paragraphs.empty()) { error = "no text found on the screen"; return false; }
-    return true;
-}
-
 
 // ---------------------------------------------------------------------------
 // The text spotter's reader
