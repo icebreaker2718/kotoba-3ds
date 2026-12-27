@@ -122,6 +122,19 @@ void ScreenCanvas::fill(int x, int y, int w, int h, kt::Rgb c) {
         }
         return;
     }
+    if (bpp_ == 3) {  // BGR8: four pixels in three words
+        const u32 b = px[0], g = px[1], r = px[2];
+        const u32 w0 = b | g << 8 | r << 16 | b << 24, w1 = g | r << 8 | b << 16 | g << 24, w2 = r | b << 8 | g << 16 | r << 24;
+        for (int xx = x; xx < x + w; xx++) {
+            u8 *p = at(xx, y + h - 1);
+            int k = 0;
+            for (; k < h && ((uintptr_t)p & 3); k++, p += 3) p[0] = px[0], p[1] = px[1], p[2] = px[2];
+            u32 *d = (u32 *)(void *)p;
+            for (; k + 8 <= h; k += 8, d += 6) d[0] = w0, d[1] = w1, d[2] = w2, d[3] = w0, d[4] = w1, d[5] = w2;
+            for (p = (u8 *)d; k < h; k++, p += 3) p[0] = px[0], p[1] = px[1], p[2] = px[2];
+        }
+        return;
+    }
     for (int xx = x; xx < x + w; xx++) {
         u8 *p = at(xx, y + h - 1);  // the column runs upwards in memory
         for (int k = 0; k < h; k++, p += bpp_)
@@ -169,6 +182,24 @@ void ScreenCanvas::blendBlock(int x, int y, int w, int h, const uint8_t *alpha, 
     }
     const unsigned R = bpp_ - 1, G = bpp_ - 2, B = bpp_ - 3;  // RGBA8: A B G R, BGR8: B G R
     const bool words = bpp_ == 4 && !((uintptr_t)base_ & 3);   // RGBA8 pixels start word-aligned
+    if (bpp_ == 3) {  // BGR8: red and blue in one multiply, as blendColumn16
+        const u32 rb = (u32)c.r << 16 | c.b, cg = c.g;
+        for (int dx = x0; dx < x1; dx++) {
+            u8 *p = at(x + dx, y + y0);
+            const uint8_t *a = alpha + (size_t)y0 * w + dx;
+            for (int dy = y0; dy < y1; dy++, p -= 3, a += w) {
+                const unsigned v = *a;
+                if (!v) continue;
+                if (v == 255) { p[0] = full[0], p[1] = full[1], p[2] = full[2]; continue; }
+                const unsigned k = 255 - v;
+                u32 q = rb * v + ((u32)p[2] << 16 | p[0]) * k;
+                q = ((q + 0x00010001u + ((q >> 8) & 0x00FF00FFu)) >> 8) & 0x00FF00FFu;
+                const unsigned g = Div255(cg * v + p[1] * k);
+                p[0] = (u8)q, p[1] = (u8)g, p[2] = (u8)(q >> 16);
+            }
+        }
+        return;
+    }
     for (int dx = x0; dx < x1; dx++) {
         u8 *p = at(x + dx, y + y0);
         const uint8_t *a = alpha + (size_t)y0 * w + dx;

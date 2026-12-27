@@ -140,8 +140,12 @@ private:
     std::vector<Cell> cells_;
     std::vector<Row> rows_;
     mutable std::vector<std::vector<size_t>> stops_;  // per block: byte offsets where words start
-    mutable std::vector<char> stopsReady_;            // per block: stops_ worked out yet
-    const std::vector<size_t> &stops(size_t block) const;
+    mutable std::vector<char> stopsReady_;            // per block: stops_ worked out to the end
+    // How far a block is split: a word at a time (splitWord), so that no step between two looks at the buttons takes long
+    struct Split { size_t at = 0; std::vector<size_t> ahead, lens; };  // ahead: ends of the pieces after `at` known already
+    mutable std::vector<Split> split_;
+    void splitWord(size_t block) const;
+    const std::vector<size_t> &stops(size_t block) const;  // all of them: the rest of the block split now
     int contentH_ = 0, scrollY_ = 0;
     int textSize_ = 27, rowH_ = 34;
     // selection
@@ -203,7 +207,8 @@ private:
     static void trimResults(SearchOutput &so);
     SearchOutput lookup(int block, size_t byte);
     bool isCached(int block, size_t byte) const;
-    bool wordTarget(int dir, int &block, size_t &byte) const;
+    // more: split at most one word towards the answer; set (and no answer yet) when it did
+    bool wordTarget(int dir, int &block, size_t &byte, bool *more = nullptr) const;
     bool rowTarget(int dir, int &block, size_t &byte) const;
     bool selectAt(int block, size_t byte);
     void buildEntry();

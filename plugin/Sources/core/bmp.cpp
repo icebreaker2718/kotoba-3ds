@@ -369,6 +369,26 @@ void paintRun(const uint8_t *__restrict pic, unsigned n, const uint32_t *__restr
             o[1] = b | low;
         }
     }
+    if (F == 1 && bpp == 3) {
+        // 24-bit screens the same way: 4 pixels a round, three words of the screen (B G R B | G R B G | R B G R)
+        for (; n && (((uintptr_t)pic | (uintptr_t)fb) & 3); n--, pic += PB, fb += 3) paintPixel<PB, F>(pic, tr, tg, tb, fb);
+        for (; n >= 4; n -= 4, pic += 4 * PB, fb += 12) {
+            const uint32_t *w = (const uint32_t *)(const void *)pic;
+            __builtin_prefetch(pic + 72);
+            const uint32_t w0 = w[0], w1 = w[1];
+            uint32_t *o = (uint32_t *)(void *)fb;
+            if (PB == 3) {
+                const uint32_t w2 = w[2];
+                o[0] = tb[(w0 >> 16) & 0xFF] | tg[(w0 >> 8) & 0xFF] << 8 | tr[w0 & 0xFF] << 16 | tb[(w1 >> 8) & 0xFF] << 24;
+                o[1] = tg[w1 & 0xFF] | tr[w0 >> 24] << 8 | tb[w2 & 0xFF] << 16 | tg[w1 >> 24] << 24;
+                o[2] = tr[(w1 >> 16) & 0xFF] | tb[w2 >> 24] << 8 | tg[(w2 >> 16) & 0xFF] << 16 | tr[(w2 >> 8) & 0xFF] << 24;
+            } else {
+                o[0] = tb[w0 & 31] | tg[(w0 >> 5) & 63] << 8 | tr[(w0 >> 11) & 31] << 16 | tb[(w0 >> 16) & 31] << 24;
+                o[1] = tg[(w0 >> 21) & 63] | tr[w0 >> 27] << 8 | tb[w1 & 31] << 16 | tg[(w1 >> 5) & 63] << 24;
+                o[2] = tr[(w1 >> 11) & 31] | tb[(w1 >> 16) & 31] << 8 | tg[(w1 >> 21) & 63] << 16 | tr[w1 >> 27] << 24;
+            }
+        }
+    }
     for (; n; n--, pic += PB, fb += bpp) paintPixel<PB, F>(pic, tr, tg, tb, fb);
 }
 

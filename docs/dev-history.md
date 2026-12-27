@@ -1167,3 +1167,47 @@ Its two status sections, as they stood, are below; what is still open is in CLAU
 - Known, not fixed: game audio is sometimes silent for a few seconds after a lookup closes (likely the game's sound
   engine after CTRPF's pause; the screenshot write is a smaller suspect). One screen of a both-screens read can fail
   without a message when the other one read (rare since the grey copies are kept).
+
+## 2026-12-27: speed pass over the whole plugin
+
+The owner asked for a list first (20 proposals, a Claude Doc), then for the recommended ones (1-11) and 12, the new dictionary layout. Not
+chosen: remembering what the last read found (13), drawing only what changed on a move (14), loading at the first read on a second
+thread (15), fewer connections for Make Anki cards (16), a stored dimmed picture (17), the screenshot writer's buffer (18), a prefetch in
+the boot scan (19), asking for the lid less often (20).
+
+What changed, and what it was before:
+- **First read of a session:** `KnownWords::add` asked the file whether it had the word, a read of known.txt for each saved and marked word
+  (200 words: 187 reads, ~0.5 s; nothing in the log showed it). The words are kept in memory whatever the file has.
+- **Frames:** CTRPF's `OSD::SwapBuffers` always waits for the next refresh of both screens (read in the build's code: `GSP::WaitBufferSwapped`).
+  "Reading the screen..." doesn't wait any more (a linker wrap, `g_showWithoutWaiting`), and later boxes of a read copy only the box. One
+  frame less at a lookup's opening (an extra swap "to let CTRPF finish") and one at its close (the game's picture was drawn twice).
+- **Log and settings:** a read's lines are written when the lookup's idle work is done, the close's lines and changed settings once the
+  game runs again. The saved-word count is kept (it was a pass over mined.tsv for every save and menu step), Saved words' list is made
+  again only after a deletion.
+- **The OCR's inner loop** (`vocr__k2x8`): LDRD for the inputs and the weights, 15 cycles a pair of k, was 17. The depthwise layers go 32
+  channels at a time, so their weights stay in the L1 cache.
+- **Kanji check** (`wordCover`): the longest match only, none that ends before the kanji, and no more places once one word of two characters
+  covers it.
+- **24-bit screens** (BGR8): filled, painted and written on in words, as the other formats were.
+- **Opening a dictionary:** the fences and the tag table in one read each: 4 reads, was 23. In one malloc'd block, so a file whose index doesn't fit
+  in memory is refused with a message (it aborted the plugin).
+- **Idle work** (`splitWord`): the text is split into words one at a time, and only as far as the next press needs. The longest step between two
+  looks at the buttons: 7-13 reads, was 99 (~0.3 s, in which a quick tap was missed). The masks' cache and the answers' cache are emptied
+  together: an answer remembered without its masks cost a read for each entry (し: 147 in one step).
+- **.ktd version 4:** the keys in sorted 4 KB blocks, each key written as what it adds to the one before (`build_dict.py`, KEY BLOCK). Jitendex:
+  1,759 blocks for 594,424 keys, 22 KB of fences read (was 73), 48.1 MB (was 56.7), 71 KB less of the heap. JMnedict 56.4 MB (was 65.7). Plain
+  blocks (no shared starts) were 2,943 and 60 KB. dict.bin unchanged, byte for byte. Plugins before this one say the file is newer than the plugin.
+
+Checked, old code and files against new:
+- 800 made-up screens (half of them blurred, scaled, JPEG or low contrast) on the ARM build under qemu: 3,578 boxes, 3,557 lines, 5,343 second
+  guesses, every confidence's bits and every paragraph the same. The same screens natively in all three reading modes: the same text. **The
+  owner's real screenshots weren't at hand: the backtest on them is still to do before this goes to `test`.**
+- 319 lookups moved through word by word (4,515 moves): everything shown and every pixel the same; 2,233 more with random presses in the middle of
+  the idle work: the same selections and entries.
+- Every key of dict.bin (594,424), 2.7 million starts of keys and 1.1 million near misses in the new file (in `test_display` now); every entry, tag and
+  key of Jitendex and JMnedict, version 3 against 4; 30,000 damaged files opened under ASan.
+- Drawing: the same pixels in all five screen formats.
+
+Estimated (an ARM11 simulator written for this, ~4% under the Old 3DS XL's log for the spotter; card reads counted): a top-screen read on an
+Old 3DS 1,329 -> 1,246 ms of CPU; dictionary reads during a read 11.2 -> 4.0 on average (90th percentile 37 -> 14); a lookup's idle work 420 ->
+304 reads, its opening 9.6 -> 7.4 (4 of them the frequency files'). **No console timings yet.**

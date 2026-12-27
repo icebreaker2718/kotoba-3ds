@@ -28,7 +28,7 @@ static bool isStopChar(uint32_t cp) {
 }
 
 SearchOutput scanAt(Dictionary &dict, const std::string &text, size_t start, uint32_t maxChars,
-                    uint32_t maxResults) {
+                    uint32_t maxResults, size_t minEnd) {
     SearchOutput so;
     if (!dict.isOpen() || start >= text.size()) return so;
     // collect up to maxChars code points (byte end offsets) before a stop character
@@ -54,7 +54,7 @@ SearchOutput scanAt(Dictionary &dict, const std::string &text, size_t start, uin
         }
     }
     auto impossible = [&](const std::string &c) { return !dead.empty() && c.compare(0, dead.size(), dead) == 0; };
-    for (size_t n = ends.size(); n > 0 && so.results.size() < maxResults; n--) {
+    for (size_t n = ends.size(); n > 0 && so.results.size() < maxResults && ends[n - 1] >= minEnd; n--) {
         std::string surface = text.substr(start, ends[n - 1] - start);
         std::string key = normalizeKey(surface);
         std::vector<Result> exactHits, deinflHits;
@@ -228,16 +228,6 @@ size_t chunkEnd(Dictionary &dict, const std::string &text, size_t i, uint32_t ma
         }
     }
     return len > 0 ? i + len : next;
-}
-
-std::vector<std::string> chunkText(Dictionary &dict, const std::string &text, uint32_t maxChars) {
-    std::vector<std::string> out;
-    for (size_t i = 0; i < text.size();) {
-        const size_t end = chunkEnd(dict, text, i, maxChars);
-        out.push_back(text.substr(i, end - i));
-        i = end;
-    }
-    return out;
 }
 
 std::string expressionFor(const Entry &e, const std::string &matchedKey) {

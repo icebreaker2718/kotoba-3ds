@@ -21,9 +21,10 @@ struct SearchOutput {
 };
 
 // Yomitan-style scan: words that start at byte offset `start` of `text` (e.g. an OCR'd line),
-// longest match first, conjugated forms included. Stops at punctuation.
+// longest match first, conjugated forms included. Stops at punctuation. minEnd: words that end before that byte of
+// `text` aren't looked for (each length costs reads from the SD card).
 SearchOutput scanAt(Dictionary &dict, const std::string &text, size_t start, uint32_t maxChars = 14,
-                    uint32_t maxResults = 40);
+                    uint32_t maxResults = 40, size_t minEnd = 0);
 
 // A number written in digits at byte `start` of text (ASCII or full-width digits; thousands may be set off by commas,
 // 1,000): sets bytes to its length and kanji to the number as kanji write it (2 -> 二, 20 -> 二十, 1000 -> 千,
@@ -37,10 +38,8 @@ bool kanjiNumberAt(const std::string &text, size_t start, size_t &bytes, std::st
 SearchOutput scanWordAt(Dictionary &dict, const std::string &text, size_t start, uint32_t maxChars = 14,
                         uint32_t maxResults = 40);
 
-// Splits text into words for the "tap a word" list: greedy longest dictionary
-// match from each position, one character where nothing matches. The pieces join back to `text`.
-std::vector<std::string> chunkText(Dictionary &dict, const std::string &text, uint32_t maxChars = 12);
-// The piece of chunkText's that starts at i: where it ends.
+// Splitting text into words (where the Circle Pad steps): where the word that starts at i ends. The longest
+// dictionary match there, one character where nothing matches.
 size_t chunkEnd(Dictionary &dict, const std::string &text, size_t i, uint32_t maxChars = 12);
 
 // Picks the spelling the player actually saw: if the matched key is one of the entry's
