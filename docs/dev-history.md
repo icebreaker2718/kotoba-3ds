@@ -1211,4 +1211,14 @@ Checked, old code and files against new:
 
 Estimated (an ARM11 simulator written for this, ~4% under the Old 3DS XL's log for the spotter; card reads counted): a top-screen read on an
 Old 3DS 1,329 -> 1,246 ms of CPU; dictionary reads during a read 11.2 -> 4.0 on average (90th percentile 37 -> 14); a lookup's idle work 420 ->
-304 reads, its opening 9.6 -> 7.4 (4 of them the frequency files'). **No console timings yet.**
+304 reads, its opening 9.6 -> 7.4 (4 of them the frequency files'). The console's:
+
+New 3DS, 3d5f156, the same day (ocr_log.txt: 25 reads in 4 sessions, 3 games, no error, clean exits), against the 11 reads since the 22 December
+pass (before that the spotter took 102 ms: don't compare with those):
+- spotter 62.8 -> 60.9 ms top, 49.3 -> 47.9 touchscreen (~3%, less than the single core's estimate). The same 17-line screen, whole read:
+  520, 521, 460 -> 474, 444, 474 ms.
+- a read's time outside the reader (the box's frame): ~11 -> 2-4 ms.
+- "opened in", later reads of a session: median 88 -> 50 ms; first reads 98-129 (one 1,568) -> 72-85. Part of it is only moved: the log's write
+  counted in it before, and comes after the idle work now.
+- Select between dictionaries 101-113 -> 27-41 ms. Heap free after a read 257-262 -> 324 KB.
+- Not in the log: the saved / marked words' part of a session's first read. Not tried yet: saving a word, a changed setting.

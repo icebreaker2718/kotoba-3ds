@@ -156,8 +156,8 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 
 ## Current state (2026-12-27)
 
-- `main` = **1.2.0**. `test` = **1.3.0**'s test build (ba2d165). `alpha` is ahead of it by the speed pass of 2026-12-27 (3d5f156, not run on a
-  console yet) and `.ktd` version 4. Backtested on the owner's 630 screenshots: nothing read differently. To `test` when the owner says so.
+- `main` = **1.2.0**. `test` = **1.3.0**'s test build (ba2d165). `alpha` is ahead of it by the speed pass of 2026-12-27 (3d5f156, run on the
+  New 3DS: fine) and `.ktd` version 4. Backtested on the owner's 630 screenshots: nothing read differently. To `test` when the owner says so.
 - Both cards: 3d5f156 with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it. Ultra Moon's own copy of the
   plugin is still 9def7a8: it updates itself at the game's first start and refuses the new `jitendex.ktd` until the second.
 - 1.3.0 to `main`: after the owner confirms it on hardware and says to merge.
@@ -169,8 +169,7 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 - "Get them from my PC" in a game without a Wi-Fi connection says "could not open a socket (error -115)": it should say so plainly.
 - Game audio is sometimes silent for a few seconds after a lookup closes (likely the game's sound engine after CTRPF's pause).
 - One screen of a both-screens read can fail without a message when the other one read (rare).
-- To see on the console: 3d5f156 on both (the first read's time with saved words; "Reading the screen..." appearing, no flicker; a lookup's
-  opening and close; quick presses right after it opens; settings kept after the game is closed; `ocr_log.txt` whole); a card made without Pillow, with the real 3DS; Make Anki cards with
+- To see on the console: 3d5f156 on the Old 3DS XL (all of it), and on the New 3DS saving a word and settings kept after the game is closed; a card made without Pillow, with the real 3DS; Make Anki cards with
   Anki closed; a screenshot after a lid close; Y / A after L/R; saving the same word from a second dictionary; Select early in a
   lookup; saving from DOJG. Old 3DS only: HOME and back into the same game, and from one game to another (no 0xE0A01BF5); System
   Settings; Dragon Quest XI (a tester).
