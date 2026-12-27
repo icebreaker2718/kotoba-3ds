@@ -330,7 +330,7 @@ jobs:
           fi
           NOTES="Kotoba3DS $VERSION, built from ${GITHUB_SHA::7} on $(date -u +%Y-%m-%d). What's new: [CHANGELOG.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/CHANGELOG.md). **Already using Kotoba3DS?** Follow [UPDATING.md](https://github.com/icebreaker2718/kotoba-3ds/blob/main/UPDATING.md) instead of the steps below.
 
-          **Over Wi-Fi, no SD card reader:** in [3dsDL](https://ankush.one/3dsDL/), scan the code below (or type \`https://github.com/$GH_REPO/releases/latest/download/Kotoba3DS-SD.zip\`), then in **Files** pick **Kotoba3DS-SD.zip** → **Extract** → **Here**. Details: [README](https://github.com/$GH_REPO#install-over-wi-fi-with-3dsdl).
+          **Over Wi-Fi, no SD card reader:** in [3dsDL](https://ankush.one/3dsDL/), scan the code below (or type \`https://github.com/$GH_REPO/releases/latest/download/Kotoba3DS-SD.zip\`), then in **Files** pick **Kotoba3DS-SD.zip** → **Extract** → **Here**. Details: [README](https://github.com/$GH_REPO#option-a-over-wi-fi-with-3dsdl-recommended).
 
           ![QR code for Kotoba3DS-SD.zip](https://raw.githubusercontent.com/$GH_REPO/$GITHUB_SHA/docs/qr-sd-zip.png)
 
