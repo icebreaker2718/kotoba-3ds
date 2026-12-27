@@ -1222,3 +1222,11 @@ pass (before that the spotter took 102 ms: don't compare with those):
   counted in it before, and comes after the idle work now.
 - Select between dictionaries 101-113 -> 27-41 ms. Heap free after a read 257-262 -> 324 KB.
 - Not in the log: the saved / marked words' part of a session's first read. Not tried yet: saving a word, a changed setting.
+
+Old 3DS XL, 3d5f156, the same day (20 reads, 4 sessions, no error), against the 13 reads since the 22 December pass, the same screens:
+- the lines' reading 7-12% faster (17 lines 4,039 -> 3,511-3,653 ms; 2 lines 743 -> 657, 789 -> 725). **The spotter is no faster** (491 ms top before
+  and after, touchscreen 373 -> 372), where the simulator said 4%: its figures for the spotter's gains aren't to be trusted.
+- whole reads: 4,540 -> 4,013, 1,175 -> 1,101, 838 -> 791, 710 -> 680 ms; outside the reader 4-20 -> 2-7 ms.
+- "opened in": first reads 176-239 -> 118-135 ms, later ones' median 134 -> 76 (part of it the log's write, moved). Heap free 466 -> 533 KB.
+- Ultra Moon: its copy updated itself at the first start and ran from the second; HOME and back into the game works. 4 screens without
+  Japanese text (two blank, two English) gave "no text found", in the old code too.
