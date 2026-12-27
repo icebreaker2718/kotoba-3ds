@@ -6,7 +6,7 @@
 
 **Support for multiple dictionaries** If there are multiple dictionaries, press Select during a read to switch dictionaries. If you have multiple frequency dictionaries they will be shown simultaneously.
 
-**Support for Pitch accent** If you want this for some reason. If you have multiple pitch accent dictionaries they will also be shown simultaneously. If multiple dictionaries agree it will only show once.
+**Support for Pitch accent** If you want this for some reason. Build them just like other yomitan dictionaries with the building tool If you have multiple pitch accent dictionaries they will also be shown simultaneously. If multiple dictionaries agree it will only show once.
 
 **Minor bug fixes/changes** 
 fixed a few edge cases that could result in a crash.
