@@ -1,30 +1,17 @@
 # Changelog
 
-### 1.3.0 Test Fix 2:
+**Support for the Old 3ds**: Installation and usage is the same as with the New 3ds. Note: certain games which require more memory will need to restart one time to setup.
 
-Fixed an issue where exiting to the home menu would crash Old 3ds devices on games that use extended memory mode. Games that use the extended memory mode will restart the device on their first open to change to a modified plugin. Networking (make Anki cards, get known words, etc) will not work in extended memory games. Nothing is changed on New 3ds devices. (Note: when closing games using extended memory mode, luma will throw an error and reboot the device, this is normal behavior)
+**Support for yomitan dictionaries** There is a tool for building them for the 3ds. The plugin now ships with the latest Jitendex already converted to the 3ds format. example sentences are there and the layout follows what you would see in the browser extension quite closely. If you would like you can continue to use the dict.bin the plugin originally shipped with.
 
-Made several changes to improve performance. Reading should be significantly faster. This is more noticeable on old 3ds devices.
-
-### 1.3.0 Test Fix 1:
-
-Fixed several issues with the plugin crashing on startup on old Nintendo 3ds models. 
-
-Fixed an issue where an error message could display when switching quickly between two games.
-
-I recommend downloading the new tools folder. keep your own config.json, imported.json, and dictionaries folder.
-
-## 1.3.0
-
-**Support for the Old 3ds**: I have not done extensive testing with this. But it now seems to work properly. I can make no promises that there won't be bugs, so please report them if you find them. Even bug free, reading is significantly slower since the processor is slower.
-
-**Support for yomitan dictionaries** There is a tool for building them for the 3ds. The plugin now ships with the latest Jitendex already converted to the 3ds format. example sentences are there and the layout follows what you would see in the browser extension quite closely.
-
-**Support for multiple dictionaries ** If there are multiple dictionaries, press Select during a read to switch dictionaries. If you have multiple frequency dictionaries they will be shown simultaneously
+**Support for multiple dictionaries ** If there are multiple dictionaries, press Select during a read to switch dictionaries. If you have multiple frequency dictionaries they will be shown simultaneously.
 
 **Support for Pitch accent** If you want this for some reason. If you have multiple pitch accent dictionaries they will also be shown simultaneously. If multiple dictionaries agree it will only show once.
 
-**Minor bug fixes/changes** fixed a few edge cases that could result in a crash, lookups that start with a number now lookup as if its a kanji form (10 -> 十、3つ->三つ, etc)
+**Minor bug fixes/changes** 
+fixed a few edge cases that could result in a crash.
+lookups that start with a number now lookup as if its a kanji form (10 -> 十、3つ->三つ, etc). 
+Improved performance on lookups.
 
 
 ## 1.2.0
