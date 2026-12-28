@@ -3045,12 +3045,21 @@ static void TellSwapNews() {
     ResumeGame();
 }
 
+#ifdef KT_ALPHA_DIAG
+static void DiagObjects();
+static void DiagCode();
+#endif
+
 static void Watcher(void) {
     // Not Controller::GetKeysPressed(): on the frame Select is pressed, CTRPF looks for its own menu key once more,
     // and nothing counts as just pressed any more.
     const u32 held = Controller::GetKeysDown(true), pressed = held & ~g_heldBefore;
     g_heldBefore = held;
     if (SleepRequested()) return;  // the console is going to sleep: not now
+#ifdef KT_ALPHA_DIAG
+    DiagObjects();
+    DiagCode();
+#endif
     StartScreenshotThread(true);  // one put off by a lid close
     if (g_swapNews != SwapNews::kNone) {
         TellSwapNews();
@@ -3313,6 +3322,87 @@ static void GiveGameItsMemory() {
     LogOcr("boot: memory answers: " + HookMemoryQuestions(plugin, committed));
 }
 
+// The same for address arbiters: a game may have two, the plugin's takes one of them (CTRPF makes room for its threads, not
+// for this), and a game that makes its second later gets none and stops with "invalid handle". Before the game's first
+// instruction, so what is in use now is the plugin's. Not put back at the exit: the next game starts with the same check,
+// and one without the plugin just has one to spare.
+static void GiveGameItsArbiters() {
+    Handle rl = 0;
+    if (R_FAILED(svcGetResourceLimit(&rl, CUR_PROCESS_HANDLE))) return;
+    ResourceLimitType t = RESLIMIT_ADDRESSARBITER;
+    s64 limit = -1, inUse = -1;
+    if (R_FAILED(svcGetResourceLimitLimitValues(&limit, rl, &t, 1))) limit = -1;
+    if (R_FAILED(svcGetResourceLimitCurrentValues(&inUse, rl, &t, 1))) inUse = -1;
+    s64 want = kt::memshare::arbiterLimit(limit, inUse);
+    const Result r = want < 0 ? 0 : svcSetResourceLimitValues(rl, &t, &want, 1);
+    svcCloseHandle(rl);
+    std::string line = Utils::Format("boot: address arbiters: %ld in use (the plugin's), limit %ld", (long)inUse, (long)limit);
+    if (want >= 0) line += R_SUCCEEDED(r) ? Utils::Format(" -> %ld", (long)want)
+                                          : Utils::Format(", could not be raised (%08lX)", (unsigned long)r);
+    LogOcr(line);
+}
+
+#ifdef KT_ALPHA_DIAG
+// ---------------------------------------------------------------------------
+// Built on the alpha branch only (build.yml), never on test or main. For the crash of Bowser's Inside Story DX at its first giant
+// battle (ErrDisp 0xD8E007F7, invalid handle, at 0x0050409C: code loaded after the start). Every frame:
+//   - the kernel objects in use against their limits, a line at each new high: does the game make another arbiter?
+//   - the code at that address, copied to the SD card each time other code is there, to see which call failed.
+// ---------------------------------------------------------------------------
+static void DiagObjects() {
+    static const char *const kNames[10] = {"", "", "threads", "events", "mutexes", "semaphores", "timers", "shared memory",
+                                           "arbiters", ""};
+    static Handle rl = 0;
+    static s64 highs[10];
+    static u64 startedAt = 0;
+    ResourceLimitType types[10];
+    for (int i = 0; i < 10; i++) types[i] = (ResourceLimitType)i;
+    if (!rl) {
+        if (R_FAILED(svcGetResourceLimit(&rl, CUR_PROCESS_HANDLE))) return;
+        for (int i = 0; i < 10; i++) highs[i] = -1;
+        startedAt = osGetTime();
+    }
+    s64 now[10], limits[10];
+    if (R_FAILED(svcGetResourceLimitCurrentValues(now, rl, types, 10))) return;
+    bool higher = false;
+    for (int i = 2; i <= 8; i++)
+        if (now[i] > highs[i]) {
+            highs[i] = now[i];
+            higher = true;
+        }
+    if (!higher || R_FAILED(svcGetResourceLimitLimitValues(limits, rl, types, 10))) return;
+    std::string line = Utils::Format("diag %lu s:", (unsigned long)((osGetTime() - startedAt) / 1000));
+    for (int i = 2; i <= 8; i++) line += Utils::Format(" %s %ld/%ld", kNames[i], (long)now[i], (long)limits[i]);
+    LogOcr(line);
+}
+
+static void DiagCode() {
+    constexpr u32 kAt = 0x0050409C, kBefore = 0x800, kAfter = 0x400;
+    static const bool ours = TitleIdHex() == "00040000001CA900";
+    static u32 seen[8] = {0};
+    static int copies = 0;
+    static u8 copy[kBefore + kAfter];
+    if (!ours || copies >= 12) return;
+    MemInfo mem;
+    PageInfo page;
+    if (R_FAILED(svcQueryMemory(&mem, &page, kAt)) || !(mem.perm & MEMPERM_EXECUTE)) return;
+    if (memcmp(seen, (const void *)(kAt - 16), sizeof(seen)) == 0) return;
+    memcpy(seen, (const void *)(kAt - 16), sizeof(seen));
+    const u32 from = std::max(mem.base_addr, kAt - kBefore), to = std::min(mem.base_addr + mem.size, kAt + kAfter);
+    memcpy(copy, (const void *)from, to - from);
+    const std::string path = Utils::Format("%s/code_0050409C_%d.bin", kRootDir, copies++);
+    File f;
+    bool ok = File::Open(f, path, File::WRITE | File::CREATE | File::TRUNCATE | File::SYNC) == File::SUCCESS;
+    if (ok) {
+        ok = f.Write(copy, to - from) == File::SUCCESS;
+        f.Close();
+    }
+    LogOcr(Utils::Format("diag: code at 0050409C is new (mapped %08lX-%08lX): %08lX-%08lX %s ",
+                         (unsigned long)mem.base_addr, (unsigned long)(mem.base_addr + mem.size), (unsigned long)from,
+                         (unsigned long)to, ok ? "copied to" : "NOT copied to") + path);
+}
+#endif
+
 // A screenshot still to write or being written (its thread runs below the game, which may have starved it): let it
 // finish at the game's priority rather than lose the picture mined.tsv names. Nothing freed here: when the game
 // exits, the plugin's memory may already be going away. Luma waits 10 s for the plugin's answer.
@@ -3411,6 +3501,7 @@ void PatchProcess(FwkSettings &settings) {
     if (g_loaderTries < 0) LogOcr("boot: no link to Luma's plugin loader: the plugin won't hear of HOME or the game's exit");
     else if (g_loaderTries > 1) LogOcr(Utils::Format("boot: linked to Luma's plugin loader at try %d", g_loaderTries));
     GiveGameItsMemory();
+    GiveGameItsArbiters();
     settings.AllowActionReplay = false;
     settings.AllowSearchEngine = false;
 }

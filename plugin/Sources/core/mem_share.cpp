@@ -109,5 +109,11 @@ void buildSitePatch(uint32_t site[2], uint32_t tAddr) {
     site[1] = tAddr;
 }
 
+int64_t arbiterLimit(int64_t limit, int64_t inUse) {
+    if (limit < 0 || inUse <= 0 || inUse > kGameArbiters) return -1;  // not read, none of ours, or not what we expect
+    const int64_t want = kGameArbiters + inUse;
+    return limit < want ? want : -1;
+}
+
 }  // namespace memshare
 }  // namespace kt

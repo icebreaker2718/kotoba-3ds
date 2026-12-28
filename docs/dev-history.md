@@ -1230,3 +1230,23 @@ Old 3DS XL, 3d5f156, the same day (20 reads, 4 sessions, no error), against the 
 - "opened in": first reads 176-239 -> 118-135 ms, later ones' median 134 -> 76 (part of it the log's write, moved). Heap free 466 -> 533 KB.
 - Ultra Moon: its copy updated itself at the first start and ran from the second; HOME and back into the game works. 4 screens without
   Japanese text (two blank, two English) gave "no text found", in the old code too.
+
+## 2026-12-28: Bowser's Inside Story DX at its first giant battle (New 3DS), taken up again
+
+- The crash: 00040000001CA900, New 3DS, the cutscene before the first giant battle, only with a plugin loaded. ErrDisp generic, 0xD8E007F7
+  (kernel: invalid handle), always at 0x0050409C, no dump. Eight times in errdisp.txt (2026-11-27, 2026-12-28 with 3d5f156).
+- What November found (commits 9b79a78, acdf33f, 575bcaf; the notes were taken out of CLAUDE.md in 74efc00): the game runs in the 124 MB
+  mode and commits all of it at the start (126976 of 126976 KB); Luma takes the plugin's block from the game's region there. The patched
+  memory answers didn't help. A stub plugin (CTRPF only, nothing of ours) stopped at the same place with a 5 MiB block, and also with 2 MiB.
+  The address is outside the exe (00100000-00389000): code loaded later. "Too little memory" was a theory, never shown.
+- What was missed: DiagWatch's line said **address arbiters 2/2 [NEAR A LIMIT]**. Luma's pm (as Nintendo's) gives an application 2. libctru
+  makes one for its locks (`__sync_init`, called by CTRPF's KeepThreadMain), counted as the game's; the SDK makes the game's first. A
+  third fails, and using the handle that wasn't made is "invalid handle". Fits both stubs (both have CTRPF) and the error code; the memory
+  theory fits neither well. CTRPF raises the thread limit for itself (`PatchMaxThreads`, +4), not this one.
+- Fix to try: `GiveGameItsArbiters`, before the game's first instruction: limit = 2 + those in use then. For every game.
+- What the log of the test says. "boot: address arbiters: 1 in use (the plugin's), limit 2 -> 3", then "diag ... arbiters 3/3" at the
+  cutscene and no crash: shown. No crash but never 3: something else changed, look again. Crash with arbiters still at 2: the theory is
+  wrong; code_0050409C_N.bin (the last one) holds the code that failed (arm-none-eabi-objdump -b binary -m arm --adjust-vma=<from>).
+- The other way, for memory: Luma reads `/luma/titles/00040000001CA900/exheader.bin` (game patching on); the game's own exheader with the
+  New 3DS mode set to 178 MB would give it more than it has without a plugin (178 - 5). Its running exheader can be had from Luma's Loader
+  (command 0x102). Not tried.

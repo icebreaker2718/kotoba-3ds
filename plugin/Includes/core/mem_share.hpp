@@ -53,6 +53,12 @@ bool blockOutsideAppRegion(const Budget &b);
 // nullptr when the commit limit can be raised to `want` (APPMEMALLOC + the plugin's share), else why not.
 const char *whyNotRaise(const Budget &b, int64_t &want);
 
+// Address arbiters (kernel objects that locks wait on): the system lets a game have two, and the plugin's own (libctru's)
+// counts as one of them. `inUse`: how many there are before the game's first instruction, so the plugin's. The limit
+// that leaves the game its two, or -1 when it needn't or can't be changed.
+constexpr int64_t kGameArbiters = 2;
+int64_t arbiterLimit(int64_t limit, int64_t inUse);
+
 // How many answers were changed, per call (the tests check them).
 struct Counts {
     uint32_t systemInfo = 0, processInfo = 0, limitValues = 0, currentValues = 0;
