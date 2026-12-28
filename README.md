@@ -119,7 +119,8 @@ Leave a small margin around the text so longer lines don't get clipped.
 Large titles like *Dragon Quest XI* and *Pokémon Ultra Moon* run in extended memory mode on Old 3DS/2DS models. The first time you launch one, Kotoba3DS configures a swap copy and reboots the console once for that game. Afterward:
 - Opening the HOME menu takes slightly longer while the plugin swaps to the SD card.
 - Wi-Fi features (*Make Anki cards* / *Known words*) are unavailable inside these games—use them from any standard game instead (your saved words are shared).
-- Save before exiting; if Luma prompts that a reboot is needed to close the game, press **B**.
+- Save before pressing **HOME**. On rare occasions the HOME menu crashes there and the console has to restart.
+- If Luma prompts that a reboot is needed to close the game, press **B**.
 
 ## Adding custom dictionaries
 
