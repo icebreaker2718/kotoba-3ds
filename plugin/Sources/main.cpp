@@ -3045,19 +3045,12 @@ static void TellSwapNews() {
     ResumeGame();
 }
 
-#ifdef KT_ALPHA_DIAG
-static void DiagThreads();
-#endif
-
 static void Watcher(void) {
     // Not Controller::GetKeysPressed(): on the frame Select is pressed, CTRPF looks for its own menu key once more,
     // and nothing counts as just pressed any more.
     const u32 held = Controller::GetKeysDown(true), pressed = held & ~g_heldBefore;
     g_heldBefore = held;
     if (SleepRequested()) return;  // the console is going to sleep: not now
-#ifdef KT_ALPHA_DIAG
-    DiagThreads();
-#endif
     StartScreenshotThread(true);  // one put off by a lid close
     if (g_swapNews != SwapNews::kNone) {
         TellSwapNews();
@@ -3338,26 +3331,6 @@ static void GiveGameItsThreads() {
     LogOcr(Utils::Format("boot: threads: %ld in use, limit %ld -> %ld", (long)inUse, (long)limit, (long)want) +
            (R_SUCCEEDED(r) ? "" : Utils::Format(" FAILED (%08lX)", (unsigned long)r)));
 }
-
-#ifdef KT_ALPHA_DIAG
-// Built on the alpha branch only (build.yml), never on test or main: the most threads there have been, a line at each new high. Above 36
-// is what the game couldn't have had before GiveGameItsThreads.
-static void DiagThreads() {
-    static Handle rl = 0;
-    static s64 high = 0;
-    static u64 startedAt = 0;
-    if (!rl) {
-        if (R_FAILED(svcGetResourceLimit(&rl, CUR_PROCESS_HANDLE))) return;
-        startedAt = osGetTime();
-    }
-    ResourceLimitType t = RESLIMIT_THREAD;
-    s64 now = 0, limit = 0;
-    if (R_FAILED(svcGetResourceLimitCurrentValues(&now, rl, &t, 1)) || now <= high) return;
-    high = now;
-    svcGetResourceLimitLimitValues(&limit, rl, &t, 1);
-    LogOcr(Utils::Format("diag %lu s: threads %ld/%ld", (unsigned long)((osGetTime() - startedAt) / 1000), (long)now, (long)limit));
-}
-#endif
 
 // A screenshot still to write or being written (its thread runs below the game, which may have starved it): let it
 // finish at the game's priority rather than lose the picture mined.tsv names. Nothing freed here: when the game

@@ -30,6 +30,8 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 
 ## Constraints the code lives under
 
+- **The plugin's kernel objects count as the game's.** A game may have 32 threads; `GiveGameItsThreads` sets the limit to 48 at boot, so the
+  plugin and CTRPF may have 16 between them (11 or so in use). A game that runs into it fails later, somewhere else.
 - **Memory:** the plugin has a 5 MiB block (plgInfo `MemorySize`; Luma takes 2 / 5 / 10 MiB only); the heap is ~3.5 MB
   after code, and ~290-400 KB of it is free after the first read, often in pieces. So what every read needs is taken once at the
   first read and kept: the model + the workers' block (564 KB with 3 workers, also lent to the spotter, the text-box
@@ -158,16 +160,13 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 
 - `main` = **1.3.0** (released 2026-12-27; the plugin's code is 3d5f156's: the speed pass and `.ktd` version 4). `alpha` and `test` have
   on top of it, not yet run on a console: the menu's own hotkey (`key_menu` in settings.txt; Select by default, never off), Select
-  allowed for reads, and `ReleaseWait` (first point under Open).
+  allowed for reads, and `ReleaseWait` (first point under Open). Only `alpha` has `GiveGameItsThreads` (run on the New 3DS, 2026-12-28: Bowser's
+  Inside Story DX no longer stops at its first giant battle).
 - The next version is **1.3.1** (owner, 2026-12-28); its CHANGELOG entry is still to be written by the owner.
 - Both cards: 3d5f156 with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
 
 ## Open
 
-- **Bowser's Inside Story DX (00040000001CA900) stops at its first giant battle on a New 3DS** (0xD8E007F7, at 0x0050409C). Cause, read from the
-  game's code: it runs into the 32-thread limit, which the plugin's threads count towards. Fix `GiveGameItsThreads` (limit 48), for every
-  game: `alpha` only, to confirm on the console. `DiagThreads` (KT_ALPHA_DIAG: compiled on `alpha` only) logs the most threads there were;
-  take it out once this is settled. How it was found: `docs/dev-history.md`, 2026-12-28.
 - **B that closes the menu reached the game**: a tester's report on 1.3.0 (2026-12-28); the owner couldn't reproduce it, and the menu and a lookup
   close through the same `WaitForRelease`. Suspects: a second B tapped while backing out of a submenu (the old wait didn't look again in
   its last 80 ms; `ReleaseWait` does, but a tap after that still gets through), the game acting on Select (it sees the press that opens
