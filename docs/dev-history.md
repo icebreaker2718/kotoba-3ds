@@ -1258,7 +1258,7 @@ Old 3DS XL, 3d5f156, the same day (20 reads, 4 sessions, no error), against the 
 - Fix: `GiveGameItsThreads`, limit 48 before the game's first instruction. CTRPF's 4 pile up from game to game until a restart, so the
   crash may not have come after several games in a row.
 - **Confirmed on the console** (2026-12-28, New 3DS, 281da2f, the first game after a restart: "threads: 6 in use, limit 36 -> 48"): past the
-  cutscene and into the battle, after ten stops at that address. The most threads at the end of a frame: 19 before it, 34 at the
+  cutscene and into the battle, after nine stops at that address (errdisp.txt). The most threads at the end of a frame: 19 before it, 34 at the
   battle's start; the peak inside the frame isn't known (the old limit was 36). The next start said "limit 52 -> 48": CTRPF's 4 do pile up.
 - In giant battles the picture is turned by 90 degrees (the console is held sideways): nothing is read there ("3 vertical" lines). The
   owner: not to be worried about.
