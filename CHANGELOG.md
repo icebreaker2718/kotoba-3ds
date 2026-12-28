@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1
+
+**Minor bug fixes/changes**
+- You can now rebind the button that opens the settings menu away from select.
+- Select can now be used as a reading hotkey.
+- Fixed an issue where games that use nearly all their threads could crash abruptly. 
+
 ## 1.3.0
 
 **Support for the Old 3ds**: Installation and usage is the same as with the New 3ds. Note: certain games which require more memory will need to restart one time to setup.
