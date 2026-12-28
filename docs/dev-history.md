@@ -1230,3 +1230,65 @@ Old 3DS XL, 3d5f156, the same day (20 reads, 4 sessions, no error), against the 
 - "opened in": first reads 176-239 -> 118-135 ms, later ones' median 134 -> 76 (part of it the log's write, moved). Heap free 466 -> 533 KB.
 - Ultra Moon: its copy updated itself at the first start and ran from the second; HOME and back into the game works. 4 screens without
   Japanese text (two blank, two English) gave "no text found", in the old code too.
+
+## 2026-12-28: Bowser's Inside Story DX at its first giant battle (New 3DS), taken up again
+
+- The crash: 00040000001CA900, New 3DS, the cutscene before the first giant battle, only with a plugin loaded. ErrDisp generic, 0xD8E007F7
+  (kernel: invalid handle), always at 0x0050409C, no dump. Eight times in errdisp.txt (2026-11-27, 2026-12-28 with 3d5f156).
+- What November found (commits 9b79a78, acdf33f, 575bcaf; the notes were taken out of CLAUDE.md in 74efc00): the game runs in the 124 MB
+  mode and commits all of it at the start (126976 of 126976 KB); Luma takes the plugin's block from the game's region there. The patched
+  memory answers didn't help. A stub plugin (CTRPF only, nothing of ours) stopped at the same place with a 5 MiB block, and also with 2 MiB.
+  The address is outside the exe (00100000-00389000): code loaded later. "Too little memory" was a theory, never shown.
+- What was missed: DiagWatch's line said **address arbiters 2/2 [NEAR A LIMIT]**. Luma's pm (as Nintendo's) gives an application 2. libctru
+  makes one for its locks (`__sync_init`, called by CTRPF's KeepThreadMain), counted as the game's; the SDK makes the game's first. A
+  third fails, and using the handle that wasn't made is "invalid handle". Fits both stubs (both have CTRPF) and the error code; the memory
+  theory fits neither well. CTRPF raises the thread limit for itself (`PatchMaxThreads`, +4), not this one.
+- Tried on the console (fcef617, limit raised to 3 before the game's first instruction): **not it**. The same crash, and the game never had more
+  than 2 arbiters in use (17-18 of 36 threads, 5 of 32 events, 3 of 16 shared memory: nothing near a limit). Taken out again.
+- The same run looked at 0x0050409C every frame for ~240 s and never found code there: the module is loaded and fails between two frames.
+- Against "too little memory" as well: the game runs on an Old 3DS with 64 MB in all; with the 2 MiB stub a New 3DS gave it 122.
+- **The cause**, from the game's own code (copied from the console once by an alpha build, aaa1e43; not kept in the repo). 0x0050409C is in the module
+  HugeBattle.cro, at 0x8A09C of the file (the only one of its 13 error reports at a ...09C): `CtrThread` waiting for its thread to
+  end, with a handle of 0. The module starts a thread of its own for every file it loads or unpacks (functions at 0xD17B0 and 0x129CB4,
+  used all over). Making one fails with a "status" level error when the limit of threads is reached (0xC860180C), and the SDK's
+  HandleInternalError lets that level pass; waiting for handle 0 is a "permanent" one, and stops the game.
+- The limit is 32 for a game. The plugin's threads count as the game's (17 in use in all at the first frame); CTRPF's
+  `PatchMaxThreads` adds 4, fewer than it makes. A log line per frame showed 18 of 36 at most: the burst and the stop come between two
+  frames. It also explains both stubs, and that the loader off is fine (owner, 2026-12-28: it gets past the cutscene).
+- Fix: `GiveGameItsThreads`, limit 48 before the game's first instruction. CTRPF's 4 pile up from game to game until a restart, so the
+  crash may not have come after several games in a row.
+- **Confirmed on the console** (2026-12-28, New 3DS, 281da2f, the first game after a restart: "threads: 6 in use, limit 36 -> 48"): past the
+  cutscene and into the battle, after nine stops at that address (errdisp.txt). The most threads at the end of a frame: 19 before it, 34 at the
+  battle's start; the peak inside the frame isn't known (the old limit was 36). The next start said "limit 52 -> 48": CTRPF's 4 do pile up.
+- In giant battles the picture is turned by 90 degrees (the console is held sideways): nothing is read there ("3 vertical" lines). The
+  owner: not to be worried about.
+- The alpha-only diagnostics are out again (KT_ALPHA_DIAG in build.yml and the Makefile, fcef617 .. 281da2f).
+- To read a game's code again: git show aaa1e43 has `CopyGameCode` and core/game_code.hpp.
+
+## 2026-12-28: b0ecc4f (1.3.1 with the thread limit) on the Old 3DS XL
+
+- Ultra Moon, Ocarina of Time 3D and 大逆転裁判, the last two without a restart between them: all start and read, no new crash dump. Threads: 5
+  in use at the start, limit 36 -> 48 in the first two, 52 -> 48 in the third. HOME and back in Ultra Moon with the new copy (11 s
+  away). The menu on L + R was kept. "Get them from my PC" worked in 大逆転裁判 (3591 words) and not in Ocarina (error -115, four times: known).
+- **The HOME Menu stopped once** (12:49:58, ErrDisp 0xD8C3FBF3, process "menu"), in Ultra Moon's first start of the day. That start ran the
+  copy of 3d5f156 (no "boot: threads" line; it had just updated itself for the next start), so 1.3.1's changes weren't in it. The
+  session's last line is "screenshot written", ~40 s after the console's restart for the game; no "swap: out". The owner: it stopped
+  right as HOME was pressed; the next start had the updated copy.
+- With the swap version the log has 13 Ultra Moon starts and 17 "swap: out": this is the first failure. Six of the starts that worked had
+  also just updated the copy, so that isn't it by itself.
+- From Luma's source (78d2a27): the kernel part tells the loader when the game gets APT's answer to going HOME (SendSyncRequest.c,
+  command 3), and only if the loader's state is "running"; the loader then asks the plugin and writes the 5 MB. If the HOME Menu wants its
+  memory first, or the notice doesn't come, it stops like this. Which of the two isn't known. Both are in Luma, not in the plugin.
+
+## 2026-12-28: b0ecc4f on the New 3DS
+
+- Nine starts one after another without restarting the console: 大逆転裁判, Bowser's Inside Story DX, Resident Evil Revelations, 逆転裁判123, Mario &
+  Luigi RPG 4, nintendogs + cats, Ultra Moon, A Link Between Worlds, Bowser's Inside Story DX. All closed with an "exit:" line; no new ErrDisp or crash
+  dump. Threads: 6 in use at every start, limit 36 -> 48 at the first and 52 -> 48 at the eight after it: CTRPF's 4 more are taken
+  back each time.
+- A read in each of the 8 games, lookups in 6. The failed reads looked at have no Japanese on them (Ultra Moon and nintendogs are in English, a film
+  scene without text).
+- A word saved and taken back (mined.tsv is its header only, no screenshot). "Get them from my PC" with Anki closed gives the PC's message.
+- The giant battle wasn't played again with this build as far as the log shows; `GiveGameItsThreads` is the same as in 281da2f, which was.
+- One screenshot took 16.4 s to write (3 KB, 大逆転裁判, during its opening; the next longest of 23 is 4.0 s). Nothing was lost: the writer has the
+  lowest priority on the game's core. `OnGameExit` waits 8 s for it at most.

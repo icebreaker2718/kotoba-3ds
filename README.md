@@ -1,6 +1,6 @@
-# Kotoba3DS
+# Kotoba3DS: Japanese OCR and dictionary plugin for Nintendo 3DS
 
-An on-device Japanese OCR and dictionary plugin for modded 3DS and 2DS consoles running Luma3DS. Press a hotkey mid-game to pause, read the text on screen, tap words for full dictionary lookups, and save them with their sentence and screenshot. Later, sync your saved words to a PC to generate Anki cards automatically.
+An on-device Japanese OCR and dictionary plugin for modded Nintendo 3DS and 2DS consoles running Luma3DS. Press a hotkey mid-game to pause, read the text on screen, tap words for full dictionary lookups, and save them with their sentence and screenshot. Later, sync your saved words to a PC to generate Anki cards automatically.
 
 [Demo Video](https://www.youtube.com/watch?v=9XYxbCiFU0c)
 
@@ -56,7 +56,7 @@ Download **Kotoba3DS-SD.zip** from the [latest release](../../releases/latest) a
 1. Open the Rosalina menu (**L + D-Pad Down + Select**) and set **Plugin loader: [Enabled]**.
 2. Launch a game and wait a few seconds for the plugin to initialize.
 3. Press **ZL + ZR** when text is on the top screen to run a lookup.
-   - **Old 3DS / 3DS XL / 2DS:** Since these models don't have ZL/ZR, press **Select** first, pick *Read the top screen*, and bind your own hotkey.
+   - **Old 3DS / 3DS XL / 2DS:** Since these models don't have ZL/ZR, press **Select** first to open the menu, pick *Read the top screen*, and bind your own hotkey.
 
 > Luma only loads one `.3gx` plugin at a time, so Kotoba3DS can't run alongside cheat plugins.
 
@@ -85,7 +85,7 @@ Press your lookup hotkey to pause the game and scan the screen. Detected text ap
 By default, Kotoba3DS scans the entire screen. For games with a fixed dialogue box or subtitles, setting a per-game **Reading area** (**Select → Reading area**) is faster and avoids picking up stray UI text—especially helpful on Old 3DS models.
 
 <details>
-<summary>Reading area controls &amp; Select menu reference</summary>
+<summary>Reading area controls &amp; menu reference</summary>
 
 **Reading area controls:**
 - **D-Pad:** Move box (`L + D-Pad` to resize, hold `R` for larger steps)
@@ -94,11 +94,12 @@ By default, Kotoba3DS scans the entire screen. For games with a fixed dialogue b
 
 Leave a small margin around the text so longer lines don't get clipped.
 
-**Select menu:**
+**Menu** (opens with **Select** by default; wherever this page says **Select → ...**, use your own hotkey if you changed it):
 
 | Option | Description |
 |---|---|
 | *Read the top screen / touchscreen / both* | Bind or disable hotkeys |
+| *Open this menu* | Change the menu's hotkey. To read with **Select**, change this one first |
 | *Touchscreen text shows on* | Show touchscreen OCR results on the touchscreen (tap) or top screen |
 | *Hide (X)* | Configure **X**: transparent, hidden, or cycle both |
 | *Known words in green* | Toggle green highlighting for known/saved/Anki words |
@@ -118,7 +119,8 @@ Leave a small margin around the text so longer lines don't get clipped.
 Large titles like *Dragon Quest XI* and *Pokémon Ultra Moon* run in extended memory mode on Old 3DS/2DS models. The first time you launch one, Kotoba3DS configures a swap copy and reboots the console once for that game. Afterward:
 - Opening the HOME menu takes slightly longer while the plugin swaps to the SD card.
 - Wi-Fi features (*Make Anki cards* / *Known words*) are unavailable inside these games—use them from any standard game instead (your saved words are shared).
-- Save before exiting; if Luma prompts that a reboot is needed to close the game, press **B**.
+- Save before pressing **HOME**. On rare occasions the HOME menu crashes there and the console has to restart.
+- If Luma prompts that a reboot is needed to close the game, press **B**.
 
 ## Adding custom dictionaries
 

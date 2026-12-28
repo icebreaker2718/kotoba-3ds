@@ -14,6 +14,12 @@ std::string keyComboName(uint32_t combo) {
     return s.empty() ? "Off" : s;
 }
 
+uint32_t menuCombo(uint32_t saved, bool hasZlZr) {
+    saved &= keys::Usable;
+    if (!saved || (!hasZlZr && (saved & (keys::ZL | keys::ZR)))) return keys::Select;
+    return saved;
+}
+
 bool HotkeyDispatcher::partOfLonger(int i) const {
     for (int j = 0; j < kMax; j++)
         if (j != i && combo_[j] && (combo_[j] & combo_[i]) == combo_[i] && combo_[j] != combo_[i]) return true;
