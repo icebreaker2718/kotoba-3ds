@@ -1264,3 +1264,17 @@ Old 3DS XL, 3d5f156, the same day (20 reads, 4 sessions, no error), against the 
   owner: not to be worried about.
 - The alpha-only diagnostics are out again (KT_ALPHA_DIAG in build.yml and the Makefile, fcef617 .. 281da2f).
 - To read a game's code again: git show aaa1e43 has `CopyGameCode` and core/game_code.hpp.
+
+## 2026-12-28: b0ecc4f (1.3.1 with the thread limit) on the Old 3DS XL
+
+- Ultra Moon, Ocarina of Time 3D and 大逆転裁判, the last two without a restart between them: all start and read, no new crash dump. Threads: 5
+  in use at the start, limit 36 -> 48 in the first two, 52 -> 48 in the third. HOME and back in Ultra Moon with the new copy (11 s
+  away). The menu on L + R was kept. "Get them from my PC" worked in 大逆転裁判 (3591 words) and not in Ocarina (error -115, four times: known).
+- **The HOME Menu stopped once** (12:49:58, ErrDisp 0xD8C3FBF3, process "menu"), in Ultra Moon's first start of the day. That start ran the
+  copy of 3d5f156 (no "boot: threads" line; it had just updated itself for the next start), so 1.3.1's changes weren't in it. The
+  session's last line is "screenshot written", ~40 s after the console's restart for the game; no "swap: out".
+- With the swap version the log has 13 Ultra Moon starts and 17 "swap: out": this is the first failure. Six of the starts that worked had
+  also just updated the copy, so that isn't it by itself.
+- From Luma's source (78d2a27): the kernel part tells the loader when the game gets APT's answer to going HOME (SendSyncRequest.c,
+  command 3), and only if the loader's state is "running"; the loader then asks the plugin and writes the 5 MB. If the HOME Menu wants its
+  memory first, or the notice doesn't come, it stops like this. Which of the two isn't known. Both are in Luma, not in the plugin.
