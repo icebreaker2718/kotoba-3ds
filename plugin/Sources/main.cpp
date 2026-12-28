@@ -4,7 +4,7 @@
 // have their own): the game pauses, the 3DS reads the screen itself (on-device OCR,
 // plugin/Sources/vocr) and shows the text: tap a word (or move with the Circle Pad) and its entry
 // shows over the dimmed game (the layout follows Rubi for Vita's overlay). Saved words go to
-// SD:/3ds/kotoba3ds/mined.tsv with a screenshot; "Make Anki cards" in the Select menu sends them
+// SD:/3ds/kotoba3ds/mined.tsv with a screenshot; "Make Anki cards" in the menu sends them
 // to tools/ocr_server.py on the PC (or tools/mine.py reads them later).
 #include <3ds.h>
 #include <CTRPluginFramework.hpp>
@@ -49,6 +49,7 @@ class SystemImpl {
 public:
     static bool WantsToSleep(void);
     static void ReadyToSleep(void);
+    static u32 RosalinaHotkey;  // the buttons that open Luma's Rosalina menu (0: not known)
 };
 
 // ---------------------------------------------------------------------------
@@ -67,7 +68,10 @@ static const char *kMarkedPath = "/3ds/kotoba3ds/marked.txt";  // words marked k
 // What a read covers. Each has its own hotkey (0 = off).
 enum ReadMode { kReadTop = 0, kReadBottom = 1, kReadBoth = 2, kModes = 3 };
 static const char *const kModeNames[kModes] = {"Read the top screen", "Read the touchscreen", "Read both screens"};
-static u32 g_combo[kModes] = {Key::ZL | Key::ZR, 0, 0};
+// The hotkeys: one for each kind of read, then the menu's, which is never off (nothing could be set any more).
+enum { kMenuKey = kModes, kHotkeys };
+static const char *const kHotkeyNames[kHotkeys] = {kModeNames[0], kModeNames[1], kModeNames[2], "Open this menu"};
+static u32 g_combo[kHotkeys] = {Key::ZL | Key::ZR, 0, 0, Key::Select};
 static bool g_kanjiForm = true;  // saved words in their kanji form (or as the game wrote them)
 static bool g_showKnown = true;  // words the player has already drawn green in lookups
 static bool g_textOnTop = false;  // the touchscreen was read: show its text on the top screen
@@ -192,16 +196,17 @@ static bool ForEachLine(const char *path, F fn) {
     return ok;
 }
 
-// A setting changed in the Select menu is written once, when the menu has closed and the game goes on (ResumeGame): a
+// A setting changed in the menu is written once, when the menu has closed and the game goes on (ResumeGame): a
 // write takes several steps on the SD card, and each change waited for it.
 static bool g_settingsChanged = false;
 
 static void SaveSettings() {
     g_settingsChanged = false;
-    WriteWholeFile(kSettingsPath, Utils::Format("key_top=%lu\nkey_bottom=%lu\nkey_both=%lu\ntext_on_top=%d\nhide=%d\n"
+    WriteWholeFile(kSettingsPath, Utils::Format("key_top=%lu\nkey_bottom=%lu\nkey_both=%lu\nkey_menu=%lu\ntext_on_top=%d\nhide=%d\n"
                                                 "kanji_form=%d\nknown_green=%d\nserver=",
                                                 (unsigned long)g_combo[0], (unsigned long)g_combo[1],
-                                                (unsigned long)g_combo[2], g_textOnTop ? 1 : 0, g_hideMode,
+                                                (unsigned long)g_combo[2], (unsigned long)g_combo[kMenuKey],
+                                                g_textOnTop ? 1 : 0, g_hideMode,
                                                 g_kanjiForm ? 1 : 0, g_showKnown ? 1 : 0) +
                                       g_server + "\n");
 }
@@ -233,9 +238,13 @@ static void LoadSettings() {
                                    Key::Start | Key::Select, 0};
         std::string v = SettingValue(s, "hotkey");
         int h = v.empty() ? 0 : atoi(v.c_str());
-        if (h >= 0 && h < 5) g_combo[0] = kOld[h] & kt::keys::Usable;  // Select is the menu's button
+        if (h >= 0 && h < 5) g_combo[0] = kOld[h] & kt::keys::Usable;
     }
-    std::string v = SettingValue(s, "text_on_top");
+    std::string v = SettingValue(s, "key_menu");  // none in settings from before: Select
+    g_combo[kMenuKey] = kt::menuCombo((u32)strtoul(v.c_str(), nullptr, 10), System::IsNew3DS());
+    for (int m = 0; m < kModes; m++)  // two can't share one hotkey: the menu keeps it
+        if (g_combo[m] == g_combo[kMenuKey]) g_combo[m] = 0;
+    v = SettingValue(s, "text_on_top");
     if (!v.empty()) g_textOnTop = v == "1";
     v = SettingValue(s, "hide");
     if (!v.empty()) g_hideMode = std::max(0, std::min(2, atoi(v.c_str())));
@@ -2159,19 +2168,17 @@ static void OpenLookup(const std::vector<std::string> &blocks, bool textOnTop) {
     DropView();
 }
 
-// Before the game goes on: wait until every button (and the touchscreen) is let go, and a few
-// frames more. Otherwise the B (or A) that closed the plugin still reaches the game as a press
+// Before the game goes on: wait until every button (and the touchscreen) is let go, and stays so for a few
+// frames. Otherwise the B (or A) that closed the plugin still reaches the game as a press
 // and skips the line you were reading.
 static void WaitForRelease() {
     const u64 until = osGetTime() + 3000;  // a button held on purpose doesn't keep the game paused
+    kt::ReleaseWait wait;
     while (osGetTime() < until && !SleepRequested()) {
         Controller::Update();
-        if (!Controller::GetKeysDown(true) && !Touch::IsDown()) break;
+        if (wait.update(Controller::GetKeysDown(true) || Touch::IsDown(), osGetTime())) return;
         Sleep(Milliseconds(10));
     }
-    if (SleepRequested()) return;
-    Sleep(Milliseconds(80));
-    Controller::Update();  // the game's next reading is "nothing pressed"
 }
 
 // The game goes on; if the lid was closed meanwhile, the system's sleep goes ahead now.
@@ -2588,15 +2595,22 @@ static void SavedWords() {
 // ---------------------------------------------------------------------------
 // Hotkeys: hold the buttons, let go
 // ---------------------------------------------------------------------------
-static void RecordHotkey(int mode) {
+static void RecordHotkey(int which) {  // a ReadMode, or kMenuKey
+    const bool menu = which == kMenuKey;
     kt::MenuView m(Text());
-    m.setTitle(kModeNames[mode]);
-    m.setHelp("Hold the button or buttons you want (one works too), then let go.\n\n"
-              "Pick buttons your game doesn't need at that moment: the game sees them as well. "
-              "Select opens this menu, so it can't be used.\n\n"
-              "Tap \"Turn off\" for no hotkey, \"Cancel\" to keep it as it is.");
-    m.setButtons({"Turn off", "Cancel"});
-    const std::string now = "Now: " + kt::keyComboName(g_combo[mode]);
+    m.setTitle(kHotkeyNames[which]);
+    m.setHelp(std::string("Hold the button or buttons you want (one works too), then let go.\n\n"
+              "Pick buttons your game doesn't need at that moment: the game sees them as well.\n\n") +
+              (menu ? "Tap \"Use Select\" to go back to Select, \"Cancel\" to keep it as it is."
+                    : "Tap \"Turn off\" for no hotkey, \"Cancel\" to keep it as it is."));
+    m.setButtons({menu ? "Use Select" : "Turn off", "Cancel"});
+    const std::string now = "Now: " + kt::keyComboName(g_combo[which]);
+    auto keep = [&](u32 combo) {
+        g_combo[which] = combo;
+        for (int o = 0; combo && o < kModes; o++)  // two can't share one hotkey
+            if (o != which && g_combo[o] == combo) g_combo[o] = 0;
+        g_settingsChanged = true;
+    };
     m.setMessage("Hold the buttons...\n\n" + now);
     DrawMenu(m);
     u32 held = 0;
@@ -2605,7 +2619,7 @@ static void RecordHotkey(int mode) {
     while (true) {
         if (SleepRequested()) return;
         Controller::Update();
-        const u32 down = Controller::GetKeysDown() & (kt::keys::Usable | Key::Select);
+        const u32 down = Controller::GetKeysDown() & kt::keys::Usable;
         bool touch = Touch::IsDown();
         if (touch && !touchWas) {
             UIntVector p = Touch::GetPosition();
@@ -2613,8 +2627,7 @@ static void RecordHotkey(int mode) {
             m.tap((int)p.x, (int)p.y, button);
             if (button == 1) return;
             if (button == 0) {
-                g_combo[mode] = 0;
-                g_settingsChanged = true;
+                keep(menu ? (u32)Key::Select : 0);
                 return;
             }
         }
@@ -2628,17 +2641,15 @@ static void RecordHotkey(int mode) {
                 DrawMenu(m);
             }
         } else if (held) {  // all let go: that's the hotkey
-            if (held & Key::Select) {
-                m.setMessage("Select opens this menu: pick other buttons.\n\n" + now);
+            if (!menu && held == g_combo[kMenuKey]) {  // the menu's stays: it is what everything is set with
+                m.setMessage(kt::keyComboName(held) + " opens this menu. Pick other buttons, or change \"" +
+                             kHotkeyNames[kMenuKey] + "\" first.\n\n" + now);
                 m.setStatus("", kInk);
                 DrawMenu(m);
                 held = 0;
                 continue;
             }
-            g_combo[mode] = held;
-            for (int o = 0; o < kModes; o++)  // two modes can't share one hotkey
-                if (o != mode && g_combo[o] == held) g_combo[o] = 0;
-            g_settingsChanged = true;
+            keep(held);
             return;
         }
         Sleep(Milliseconds(16));
@@ -2703,7 +2714,7 @@ static void HowToUse() {
     static const Page kPages[] = {
         {"Reading a screen",
          "Press a hotkey to pause the game and read the screen. No PC or internet needed.\n\n"
-         "Set the hotkeys in the Select menu. The top screen's starts as ZL + ZR."},
+         "Set the hotkeys in this menu. The top screen's starts as ZL + ZR."},
         {"Looking words up",
          "Tap a word, or move with the Circle Pad. Its entry shows on the other screen.\n\n"
          "Up / down: scroll the entry.\n"
@@ -2713,7 +2724,7 @@ static void HowToUse() {
          "B: back to the game."},
         {"Saving words, Anki cards",
          "A: save the word, with its sentence and a screenshot. A again: undo.\n\n"
-         "Make Anki cards in the Select menu sends your saved words to your PC."},
+         "Make Anki cards in this menu sends your saved words to your PC."},
         {"Words you know",
          "Words you saved or have Anki cards for show in green.\n\n"
          "Y: mark a word known without saving it. Y again: undo."},
@@ -2736,7 +2747,7 @@ static void HowToUse() {
 }
 
 // ---------------------------------------------------------------------------
-// The Select menu
+// The menu (Select, unless another hotkey was set)
 // ---------------------------------------------------------------------------
 static const char *const kHideNames[] = {"See-through", "Hidden", "See-through, then hidden"};
 
@@ -2744,7 +2755,7 @@ static void Settings() {
     kt::MenuView m(Text());
     m.setTitle("Kotoba3DS");
     m.setButtons({" Choose", " Close"});
-    enum Row { kKeyTop, kKeyBottom, kKeyBoth, kTextWhere, kHide, kGreen, kSpelling, kArea, kLast, kSaved, kCards,
+    enum Row { kKeyTop, kKeyBottom, kKeyBoth, kKeyMenu, kTextWhere, kHide, kGreen, kSpelling, kArea, kLast, kSaved, kCards,
                kKnown, kPc, kHelp, kRows };
     FinishScreenshot();  // "Make Anki cards" may send it
     LoadAreas();
@@ -2757,15 +2768,16 @@ static void Settings() {
         LoadKnown();
         const int saved = g_savedCount;
         std::vector<kt::MenuItem> items(kRows);
-        static const char *const kKeyHelp[kModes] = {
+        static const char *const kKeyHelp[kHotkeys] = {
             "The button(s) that pause the game and read the top screen.",
             "The button(s) that pause the game and read the touchscreen.",
             "The button(s) that pause the game and read both screens: the top screen's text first.",
+            "The button(s) that open this menu while you play.",
         };
-        for (int mode = 0; mode < kModes; mode++) {
-            items[mode].label = kModeNames[mode];
-            items[mode].value = kt::keyComboName(g_combo[mode]);
-            items[mode].help = kKeyHelp[mode];
+        for (int k = 0; k < kHotkeys; k++) {  // the first rows, in the same order
+            items[k].label = kHotkeyNames[k];
+            items[k].value = kt::keyComboName(g_combo[k]);
+            items[k].help = kKeyHelp[k];
         }
         items[kTextWhere].label = "Touchscreen text shows on";
         items[kTextWhere].value = g_textOnTop ? "the top screen" : "the touchscreen";
@@ -2808,7 +2820,7 @@ static void Settings() {
         const int dir = (ev.key & (Key::DPadLeft | Key::CPadLeft)) ? -1 : (ev.key & (Key::DPadRight | Key::CPadRight)) ? 1 : 0;
         if (dir) row = m.selected();
         if (row < 0) continue;
-        if (row <= kKeyBoth) {
+        if (row <= kKeyMenu) {
             if (!dir) RecordHotkey(row);
         } else if (row == kTextWhere) {
             g_textOnTop = !g_textOnTop;
@@ -2851,16 +2863,13 @@ static void Settings() {
 }
 
 // ---------------------------------------------------------------------------
-// Every frame while the game plays: the hotkeys, and Select (the menu)
+// Every frame while the game plays: the hotkeys (a read, or the menu)
 // ---------------------------------------------------------------------------
-static bool g_openMenu = false;
+static u32 g_heldBefore = ~0u;  // the buttons held at the last look; at the start none count as just pressed
 static kt::HotkeyDispatcher *g_hotkeysPtr = nullptr;
 #define g_hotkeys Leaky(g_hotkeysPtr)
 
-static bool OnMenuOpening() {  // CTRPF's menu key (Select) opens the plugin's own menu instead
-    g_openMenu = true;
-    return false;
-}
+static bool OnMenuOpening() { return false; }  // CTRPF's own menu never opens: the plugin's has its own hotkey
 
 // ---------------------------------------------------------------------------
 // Extended-memory games on an Old 3DS: the plugin's swap version (core/swap_version.hpp says why)
@@ -3037,26 +3046,36 @@ static void TellSwapNews() {
 }
 
 static void Watcher(void) {
+    // Not Controller::GetKeysPressed(): on the frame Select is pressed, CTRPF looks for its own menu key once more,
+    // and nothing counts as just pressed any more.
+    const u32 held = Controller::GetKeysDown(true), pressed = held & ~g_heldBefore;
+    g_heldBefore = held;
     if (SleepRequested()) return;  // the console is going to sleep: not now
     StartScreenshotThread(true);  // one put off by a lid close
     if (g_swapNews != SwapNews::kNone) {
         TellSwapNews();
+        g_heldBefore = Controller::GetKeysDown(true);
         return;
     }
-    if (g_openMenu) {
-        g_openMenu = false;
+    const u32 rosalina = SystemImpl::RosalinaHotkey;
+    if (rosalina && (held & rosalina) == rosalina) {  // L + Down + Select is Luma's, not our Select
+        g_hotkeys.reset();
+        return;
+    }
+    static_assert(kHotkeys <= kt::HotkeyDispatcher::kMax, "a hotkey too many");
+    for (int k = 0; k < kHotkeys; k++) g_hotkeys.set(k, g_combo[k]);
+    const int which = g_hotkeys.update(held, pressed, osGetTime());
+    if (which < 0) return;
+    if (which == kMenuKey) {
         Process::Pause();
         Settings();
-        g_hotkeys.reset();
         WaitForRelease();
         ResumeGame();
-        return;
+    } else {
+        ReadAndLookUp(which);
     }
-    for (int m = 0; m < kModes; m++) g_hotkeys.set(m, g_combo[m]);
-    int mode = g_hotkeys.update(Controller::GetKeysDown(true), Controller::GetKeysPressed(), osGetTime());
-    if (mode < 0) return;
-    ReadAndLookUp(mode);
     g_hotkeys.reset();
+    g_heldBefore = Controller::GetKeysDown(true);  // what is still held now wasn't pressed for us
 }
 
 // ---------------------------------------------------------------------------
@@ -3401,7 +3420,7 @@ int main(void) {
     PluginMenu *menu = new PluginMenu("Kotoba3DS", 1, 3, 0,  // the version: as in Kotoba3DS.plgInfo
                                       "In-game Japanese dictionary that reads the screen and saves words for Anki.");
     menu->SynchronizeWithFrame(true);
-    menu->OnOpening = OnMenuOpening;  // Select: the plugin's own menu, not CTRPF's list
+    menu->OnOpening = OnMenuOpening;
 
     Directory::Create(kRootDir);
     Directory::Create(kShotDir);

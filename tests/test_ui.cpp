@@ -756,6 +756,32 @@ int main(int argc, char **argv) {
                   d.update(keys::ZL, 0, 3300) == 1, "ZL held: ZL after a moment");
         check(d.update(keys::ZL | keys::ZR, keys::ZL | keys::ZR, 4000) == 0, "both at once: the longer one");
         check(d.update(keys::A, keys::A, 5000) == -1, "other buttons: nothing");
+        // the menu's (the fourth) beside a read that contains it, and Select for a read
+        d.set(0, keys::Select | keys::R);
+        d.set(1, 0);
+        d.set(3, keys::Select);
+        check(d.update(keys::Select, keys::Select, 6000) == -1 && d.update(0, 0, 6060) == 3, "Select let go: the menu");
+        check(d.update(keys::Select, keys::Select, 7000) == -1 &&
+                  d.update(keys::Select | keys::R, keys::R, 7100) == 0, "Select + R: the read, not the menu");
+        d.set(0, keys::Select);
+        d.set(3, keys::X);
+        check(d.update(keys::Select, keys::Select, 8000) == 0 && d.update(keys::X, keys::X, 9000) == 3,
+              "Select reads at once, X opens the menu");
+        check((keys::Usable & keys::Select) && keyComboName(keys::Select | keys::R) == "R + Select", "Select may be used");
+    }
+    {   // the menu's hotkey: always one this console has buttons for
+        check(menuCombo(0, true) == keys::Select && menuCombo(1u << 20, true) == keys::Select, "none saved: Select");
+        check(menuCombo(keys::X | keys::L, false) == (keys::X | keys::L), "a saved one is kept");
+        check(menuCombo(keys::ZL, true) == keys::ZL && menuCombo(keys::ZL, false) == keys::Select &&
+                  menuCombo(keys::R | keys::ZR, false) == keys::Select, "ZL / ZR only where the console has them");
+    }
+    {   // the game goes on once everything has been let go for a while, not at the first look that says so
+        ReleaseWait w;
+        check(!w.update(false, 1000) && !w.update(true, 1010), "a button that bounces: not yet");
+        check(!w.update(true, 1100) && !w.update(false, 1110) && !w.update(false, 1180), "let go: a while from then");
+        check(w.update(false, 1190), "...and then the game goes on");
+        ReleaseWait n;
+        check(!n.update(false, 0) && n.update(false, 80), "nothing held at all");
     }
     {   // the menu screens
         MenuView m(tr);
