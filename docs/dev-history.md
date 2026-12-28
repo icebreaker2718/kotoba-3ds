@@ -1284,8 +1284,10 @@ Old 3DS XL, 3d5f156, the same day (20 reads, 4 sessions, no error), against the 
 
 - Nine starts one after another without restarting the console: 大逆転裁判, Bowser's Inside Story DX, Resident Evil Revelations, 逆転裁判123, Mario &
   Luigi RPG 4, nintendogs + cats, Ultra Moon, A Link Between Worlds, Bowser's Inside Story DX. All closed with an "exit:" line; no new ErrDisp or crash
-  dump. Threads: 6 in use at every start, limit 36 -> 48 at the first and 52 -> 48 at the eight after it, so it no longer piles up.
-- Reads and lookups in seven of them. The failed reads have no Japanese on them (Ultra Moon and nintendogs are in English, a film scene without text).
+  dump. Threads: 6 in use at every start, limit 36 -> 48 at the first and 52 -> 48 at the eight after it: CTRPF's 4 more are taken
+  back each time.
+- A read in each of the 8 games, lookups in 6. The failed reads looked at have no Japanese on them (Ultra Moon and nintendogs are in English, a film
+  scene without text).
 - A word saved and taken back (mined.tsv is its header only, no screenshot). "Get them from my PC" with Anki closed gives the PC's message.
 - The giant battle wasn't played again with this build as far as the log shows; `GiveGameItsThreads` is the same as in 281da2f, which was.
 - One screenshot took 16.4 s to write (3 KB, 大逆転裁判, during its opening; the next longest of 23 is 4.0 s). Nothing was lost: the writer has the
