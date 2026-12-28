@@ -1,6 +1,6 @@
-# Kotoba3DS
+# Kotoba3DS: Japanese OCR and dictionary plugin for Nintendo 3DS
 
-An on-device Japanese OCR and dictionary plugin for modded 3DS and 2DS consoles running Luma3DS. Press a hotkey mid-game to pause, read the text on screen, tap words for full dictionary lookups, and save them with their sentence and screenshot. Later, sync your saved words to a PC to generate Anki cards automatically.
+An on-device Japanese OCR and dictionary plugin for modded Nintendo 3DS and 2DS consoles running Luma3DS. Press a hotkey mid-game to pause, read the text on screen, tap words for full dictionary lookups, and save them with their sentence and screenshot. Later, sync your saved words to a PC to generate Anki cards automatically.
 
 No PC or internet connection is needed while playing.
 
