@@ -1272,9 +1272,21 @@ Old 3DS XL, 3d5f156, the same day (20 reads, 4 sessions, no error), against the 
   away). The menu on L + R was kept. "Get them from my PC" worked in 大逆転裁判 (3591 words) and not in Ocarina (error -115, four times: known).
 - **The HOME Menu stopped once** (12:49:58, ErrDisp 0xD8C3FBF3, process "menu"), in Ultra Moon's first start of the day. That start ran the
   copy of 3d5f156 (no "boot: threads" line; it had just updated itself for the next start), so 1.3.1's changes weren't in it. The
-  session's last line is "screenshot written", ~40 s after the console's restart for the game; no "swap: out".
+  session's last line is "screenshot written", ~40 s after the console's restart for the game; no "swap: out". The owner: it stopped
+  right as HOME was pressed; the next start had the updated copy.
 - With the swap version the log has 13 Ultra Moon starts and 17 "swap: out": this is the first failure. Six of the starts that worked had
   also just updated the copy, so that isn't it by itself.
 - From Luma's source (78d2a27): the kernel part tells the loader when the game gets APT's answer to going HOME (SendSyncRequest.c,
   command 3), and only if the loader's state is "running"; the loader then asks the plugin and writes the 5 MB. If the HOME Menu wants its
   memory first, or the notice doesn't come, it stops like this. Which of the two isn't known. Both are in Luma, not in the plugin.
+
+## 2026-12-28: b0ecc4f on the New 3DS
+
+- Nine starts one after another without restarting the console: 大逆転裁判, Bowser's Inside Story DX, Resident Evil Revelations, 逆転裁判123, Mario &
+  Luigi RPG 4, nintendogs + cats, Ultra Moon, A Link Between Worlds, Bowser's Inside Story DX. All closed with an "exit:" line; no new ErrDisp or crash
+  dump. Threads: 6 in use at every start, limit 36 -> 48 at the first and 52 -> 48 at the eight after it, so it no longer piles up.
+- Reads and lookups in seven of them. The failed reads have no Japanese on them (Ultra Moon and nintendogs are in English, a film scene without text).
+- A word saved and taken back (mined.tsv is its header only, no screenshot). "Get them from my PC" with Anki closed gives the PC's message.
+- The giant battle wasn't played again with this build as far as the log shows; `GiveGameItsThreads` is the same as in 281da2f, which was.
+- One screenshot took 16.4 s to write (3 KB, 大逆転裁判, during its opening; the next longest of 23 is 4.0 s). Nothing was lost: the writer has the
+  lowest priority on the game's core. `OnGameExit` waits 8 s for it at most.

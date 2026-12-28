@@ -159,12 +159,12 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 ## Current state (2026-12-28)
 
 - `main` = **1.3.0** (released 2026-12-27; the plugin's code is 3d5f156's: the speed pass and `.ktd` version 4). `alpha` and `test` have
-  on top of it, not yet run on a console: the menu's own hotkey (`key_menu` in settings.txt; Select by default, never off) and Select
+  on top of it: the menu's own hotkey (`key_menu` in settings.txt; Select by default, never off) and Select
   allowed for reads. `test` also has `ReleaseWait` (80 ms with nothing held at all), which `alpha` has taken out again: the owner found the
   game hung while any button was held; `WaitForRelease` now waits for A, B and touches only. Only `alpha` has `GiveGameItsThreads` (Bowser's
-  Inside Story DX no longer stops at its first giant battle; b0ecc4f also run on the Old 3DS XL: Ultra Moon, Ocarina of Time 3D, 大逆転裁判).
+  Inside Story DX no longer stops at its first giant battle).
 - The next version is **1.3.1** (owner, 2026-12-28); its CHANGELOG entry is still to be written by the owner.
-- Both cards have b0ecc4f (`alpha`, 2026-12-28), to be run in several games before it goes to `test`; both with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
+- Both cards have b0ecc4f (`alpha`), run on both consoles on 2026-12-28 (8 games on the New 3DS, 3 on the Old 3DS XL, no crash with it): it waits for the owner's word to go to `test`. Both have alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
 
 ## Open
 
@@ -173,7 +173,7 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
   last 80 ms), the game acting on Select (it sees the press that opens the menu), a button that bounces. Any fix must not make the game
   hang while other buttons are held. To ask: game, console, what the game did.
 - **HOME can still stop the HOME Menu in an extended-memory game on an Old 3DS** (0xD8C3FBF3), rarely: once (Ultra Moon, 2026-12-28, 1.3.0's code),
-  against 17 times it worked. No `swap: out` line: Luma never asked for the memory, or too late. Not from 1.3.1's changes.
+  right as HOME was pressed, against 17 times it worked. No `swap: out` line: Luma never asked for the memory, or too late. Not from 1.3.1's changes.
   `docs/dev-history.md`, 2026-12-28, Old 3DS.
 - **Luma's loader stops (0xD86007F3) starting a game**, sometimes, after closing one and opening it again at once: the plugin was
   never told the first one closed (no "exit:" line). Fix options, for the owner to choose: `docs/dev-history.md`, 2026-12-18.
