@@ -158,11 +158,9 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 
 ## Current state (2026-12-28)
 
-- `main` = **1.3.0** (released 2026-12-27; the plugin's code is 3d5f156's: the speed pass and `.ktd` version 4). `alpha` and `test` have the same
-  code, b0ecc4f's, on top of it: the menu's own hotkey (`key_menu` in settings.txt; Select by default, never off), Select allowed for reads,
-  `WaitForRelease` waiting for A, B and touches only (no other held button keeps the game stopped), and `GiveGameItsThreads` (Bowser's Inside Story
-  DX no longer stops at its first giant battle).
-- The next version is **1.3.1**, on `test` since 2026-12-28. The owner writes its CHANGELOG entry there, and it goes to `main` as soon as that is done (owner, 2026-12-28).
+- `main` = **1.3.1** (merged 2026-12-28, 8449e23). `main`, `test` and `alpha` have the same code, b0ecc4f's. New since 1.3.0: the menu's own hotkey
+  (`key_menu` in settings.txt; Select by default, never off), Select allowed for reads, `WaitForRelease` waiting for A, B and touches only (no other held
+  button keeps the game stopped), and `GiveGameItsThreads` (Bowser's Inside Story DX no longer stops at its first giant battle).
 - Both cards have b0ecc4f, run on both consoles on 2026-12-28 (8 games on the New 3DS, 3 on the Old 3DS XL, no crash with it), and alpha-dev's version 4
   .ktd files. The laptop's `tools/build_dict.py` is in step with it.
 
