@@ -159,7 +159,7 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 - `main` = **1.3.0** (released 2026-12-27; the plugin's code is 3d5f156's: the speed pass and `.ktd` version 4). `alpha` and `test` have
   on top of it, not yet run on a console: the menu's own hotkey (`key_menu` in settings.txt; Select by default, never off), Select
   allowed for reads, and `ReleaseWait` (first point under Open).
-- The next version's number, its CHANGELOG entry and `test`'s "This is the test version of ..." line: the owner's to decide.
+- The next version is **1.3.1** (owner, 2026-12-28); its CHANGELOG entry is still to be written by the owner.
 - Both cards: 3d5f156 with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
 
 ## Open

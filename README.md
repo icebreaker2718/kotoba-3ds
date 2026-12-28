@@ -4,7 +4,7 @@ An on-device Japanese OCR and dictionary plugin for modded Nintendo 3DS and 2DS 
 
 No PC or internet connection is needed while playing.
 
-> **This is the test version of 1.3.0,** which isn't fully released yet. The links below download the test build.
+> **This is the test version of 1.3.1,** which isn't fully released yet. The links below download the test build.
 
 > **Updating from an older version?** Check [UPDATING.md](UPDATING.md). See [CHANGELOG.md](CHANGELOG.md) for what's new.
 

@@ -3417,7 +3417,7 @@ void PatchProcess(FwkSettings &settings) {
 
 
 int main(void) {
-    PluginMenu *menu = new PluginMenu("Kotoba3DS", 1, 3, 0,  // the version: as in Kotoba3DS.plgInfo
+    PluginMenu *menu = new PluginMenu("Kotoba3DS", 1, 3, 1,  // the version: as in Kotoba3DS.plgInfo
                                       "In-game Japanese dictionary that reads the screen and saves words for Anki.");
     menu->SynchronizeWithFrame(true);
     menu->OnOpening = OnMenuOpening;
