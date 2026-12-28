@@ -1243,10 +1243,10 @@ Old 3DS XL, 3d5f156, the same day (20 reads, 4 sessions, no error), against the 
   makes one for its locks (`__sync_init`, called by CTRPF's KeepThreadMain), counted as the game's; the SDK makes the game's first. A
   third fails, and using the handle that wasn't made is "invalid handle". Fits both stubs (both have CTRPF) and the error code; the memory
   theory fits neither well. CTRPF raises the thread limit for itself (`PatchMaxThreads`, +4), not this one.
-- Fix to try: `GiveGameItsArbiters`, before the game's first instruction: limit = 2 + those in use then. For every game.
-- What the log of the test says. "boot: address arbiters: 1 in use (the plugin's), limit 2 -> 3", then "diag ... arbiters 3/3" at the
-  cutscene and no crash: shown. No crash but never 3: something else changed, look again. Crash with arbiters still at 2: the theory is
-  wrong; code_0050409C_N.bin (the last one) holds the code that failed (arm-none-eabi-objdump -b binary -m arm --adjust-vma=<from>).
+- Tried on the console (fcef617, limit raised to 3 before the game's first instruction): **not it**. The same crash, and the game never had more
+  than 2 arbiters in use (17-18 of 36 threads, 5 of 32 events, 3 of 16 shared memory: nothing near a limit). Taken out again.
+- The same run looked at 0x0050409C every frame for ~240 s and never found code there: the module is loaded and fails between two frames.
+- Against "too little memory" as well: the game runs on an Old 3DS with 64 MB in all; with the 2 MiB stub a New 3DS gave it 122.
 - The other way, for memory: Luma reads `/luma/titles/00040000001CA900/exheader.bin` (game patching on); the game's own exheader with the
   New 3DS mode set to 178 MB would give it more than it has without a plugin (178 - 5). Its running exheader can be had from Luma's Loader
   (command 0x102). Not tried.

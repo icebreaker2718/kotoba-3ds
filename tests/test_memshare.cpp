@@ -259,18 +259,8 @@ static void testBudget() {
     CHECK(whyNotRaise(Budget(), want) != nullptr);
 }
 
-static void testArbiters() {
-    CHECK(arbiterLimit(2, 1) == 3);   // the plugin's one on top of the game's two
-    CHECK(arbiterLimit(3, 1) == -1);  // the last game's plugin raised it already
-    CHECK(arbiterLimit(5, 1) == -1);  // never lowered
-    CHECK(arbiterLimit(2, 0) == -1);  // the plugin has none: nothing to make up for
-    CHECK(arbiterLimit(-1, 1) == -1 && arbiterLimit(2, -1) == -1);  // couldn't be read
-    CHECK(arbiterLimit(2, 3) == -1);  // not what is expected before the game runs
-}
-
 int main() {
     testBudget();
-    testArbiters();
     testRelocatable();
     testTrampoline();
     testCountsPlugin();
