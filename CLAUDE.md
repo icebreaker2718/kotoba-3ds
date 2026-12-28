@@ -164,7 +164,7 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
   game hung while any button was held; `WaitForRelease` now waits for A, B and touches only. Only `alpha` has `GiveGameItsThreads` (run on the New 3DS, 2026-12-28: Bowser's
   Inside Story DX no longer stops at its first giant battle).
 - The next version is **1.3.1** (owner, 2026-12-28); its CHANGELOG entry is still to be written by the owner.
-- The New 3DS card has the newest `alpha` (2026-12-28), the Old 3DS XL card 0d41233 (1.3.1 without the thread fix); both with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
+- Both cards have b0ecc4f (`alpha`, 2026-12-28), to be run in several games before it goes to `test`; both with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
 
 ## Open
 
