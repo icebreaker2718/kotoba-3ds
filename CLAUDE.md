@@ -164,9 +164,10 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 
 ## Open
 
-- **B that closes the menu reached the game** (owner, 2026-12-28), though the menu and a lookup close through the same `WaitForRelease`.
-  Likely one look that found nothing held ended the wait (a lookup draws first, which hid it); now it takes 80 ms without a button. To
-  confirm on the console. If it still happens, check whether it is the menu's hotkey: the game sees that press before the pause.
+- **B that closes the menu reached the game**: a tester's report (2026-12-28); the owner couldn't reproduce it, and the menu and a lookup
+  close through the same `WaitForRelease`. Suspects: a second B tapped while backing out of a submenu (the old wait didn't look again in
+  its last 80 ms; `ReleaseWait` does, but a tap after that still gets through), the game acting on Select (it sees the press that opens
+  the menu), a button that bounces, version 1.0.0 (may have no wait). To ask: version, game, console, what the game did.
 - **Luma's loader stops (0xD86007F3) starting a game**, sometimes, after closing one and opening it again at once: the plugin was
   never told the first one closed (no "exit:" line). Fix options, for the owner to choose: `docs/dev-history.md`, 2026-12-18.
 - "Get them from my PC" in a game without a Wi-Fi connection says "could not open a socket (error -115)": it should say so plainly.
