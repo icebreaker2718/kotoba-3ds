@@ -2168,17 +2168,19 @@ static void OpenLookup(const std::vector<std::string> &blocks, bool textOnTop) {
     DropView();
 }
 
-// Before the game goes on: wait until every button (and the touchscreen) is let go, and stays so for a few
-// frames. Otherwise the B (or A) that closed the plugin still reaches the game as a press
-// and skips the line you were reading.
+// Before the game goes on: wait until the button that closed the plugin (B, A or a touch) is let go, and a few
+// frames more. Otherwise it still reaches the game as a press and skips the line you were reading. Only those: the game
+// mustn't hang because the player is already moving again.
 static void WaitForRelease() {
     const u64 until = osGetTime() + 3000;  // a button held on purpose doesn't keep the game paused
-    kt::ReleaseWait wait;
     while (osGetTime() < until && !SleepRequested()) {
         Controller::Update();
-        if (wait.update(Controller::GetKeysDown(true) || Touch::IsDown(), osGetTime())) return;
+        if (!(Controller::GetKeysDown(true) & (Key::A | Key::B)) && !Touch::IsDown()) break;
         Sleep(Milliseconds(10));
     }
+    if (SleepRequested()) return;
+    Sleep(Milliseconds(80));
+    Controller::Update();  // the game's next reading is without it
 }
 
 // The game goes on; if the lid was closed meanwhile, the system's sleep goes ahead now.
@@ -3313,6 +3315,25 @@ static void GiveGameItsMemory() {
     LogOcr("boot: memory answers: " + HookMemoryQuestions(plugin, committed));
 }
 
+// Giving the game back its threads: the system lets a game have 32, and the plugin's (CTRPF's and ours, about ten) count as the
+// game's. CTRPF adds 4 to the limit, fewer than it has. A game that starts many at once (Bowser's Inside Story DX: one for every file
+// a giant battle loads) runs into the limit, and the SDK lets that error pass: the game then waits for a thread that was
+// never made and stops with "invalid handle". Set to one number, not raised by some: CTRPF's 4 are added again at every game's
+// start and nobody takes them back until the console restarts. For the same reason not put back at the exit.
+static void GiveGameItsThreads() {
+    constexpr s64 kGame = 32, kPlugin = 16;  // the plugin's, with some to spare
+    Handle rl = 0;
+    if (R_FAILED(svcGetResourceLimit(&rl, CUR_PROCESS_HANDLE))) return;
+    ResourceLimitType t = RESLIMIT_THREAD;
+    s64 limit = -1, inUse = -1, want = kGame + kPlugin;
+    svcGetResourceLimitLimitValues(&limit, rl, &t, 1);
+    svcGetResourceLimitCurrentValues(&inUse, rl, &t, 1);
+    const Result r = svcSetResourceLimitValues(rl, &t, &want, 1);
+    svcCloseHandle(rl);
+    LogOcr(Utils::Format("boot: threads: %ld in use, limit %ld -> %ld", (long)inUse, (long)limit, (long)want) +
+           (R_SUCCEEDED(r) ? "" : Utils::Format(" FAILED (%08lX)", (unsigned long)r)));
+}
+
 // A screenshot still to write or being written (its thread runs below the game, which may have starved it): let it
 // finish at the game's priority rather than lose the picture mined.tsv names. Nothing freed here: when the game
 // exits, the plugin's memory may already be going away. Luma waits 10 s for the plugin's answer.
@@ -3411,6 +3432,7 @@ void PatchProcess(FwkSettings &settings) {
     if (g_loaderTries < 0) LogOcr("boot: no link to Luma's plugin loader: the plugin won't hear of HOME or the game's exit");
     else if (g_loaderTries > 1) LogOcr(Utils::Format("boot: linked to Luma's plugin loader at try %d", g_loaderTries));
     GiveGameItsMemory();
+    GiveGameItsThreads();
     settings.AllowActionReplay = false;
     settings.AllowSearchEngine = false;
 }

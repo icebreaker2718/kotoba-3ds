@@ -30,6 +30,8 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 
 ## Constraints the code lives under
 
+- **The plugin's kernel objects count as the game's.** A game may have 32 threads; `GiveGameItsThreads` sets the limit to 48 at boot, so the
+  plugin and CTRPF may have 16 between them (11 or so in use). A game that runs into it fails later, somewhere else.
 - **Memory:** the plugin has a 5 MiB block (plgInfo `MemorySize`; Luma takes 2 / 5 / 10 MiB only); the heap is ~3.5 MB
   after code, and ~290-400 KB of it is free after the first read, often in pieces. So what every read needs is taken once at the
   first read and kept: the model + the workers' block (564 KB with 3 workers, also lent to the spotter, the text-box
@@ -156,17 +158,23 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 
 ## Current state (2026-12-28)
 
-- `main` = **1.3.0** (released 2026-12-27; the plugin's code is 3d5f156's: the speed pass and `.ktd` version 4). `alpha` and `test` have
-  on top of it, not yet run on a console: the menu's own hotkey (`key_menu` in settings.txt; Select by default, never off), Select
-  allowed for reads, and `ReleaseWait` (first point under Open).
-- The next version is **1.3.1** (owner, 2026-12-28); its CHANGELOG entry is still to be written by the owner.
-- Both cards: 3d5f156 with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
+- `main` = **1.3.0** (released 2026-12-27; the plugin's code is 3d5f156's: the speed pass and `.ktd` version 4). `alpha` and `test` have the same
+  code, b0ecc4f's, on top of it: the menu's own hotkey (`key_menu` in settings.txt; Select by default, never off), Select allowed for reads,
+  `WaitForRelease` waiting for A, B and touches only (no other held button keeps the game stopped), and `GiveGameItsThreads` (Bowser's Inside Story
+  DX no longer stops at its first giant battle).
+- The next version is **1.3.1**, on `test` since 2026-12-28. The owner writes its CHANGELOG entry there, and it goes to `main` as soon as that is done (owner, 2026-12-28).
+- Both cards have b0ecc4f, run on both consoles on 2026-12-28 (8 games on the New 3DS, 3 on the Old 3DS XL, no crash with it), and alpha-dev's version 4
+  .ktd files. The laptop's `tools/build_dict.py` is in step with it.
 
 ## Open
 
-- **B that closes the menu reached the game** (owner, 2026-12-28), though the menu and a lookup close through the same `WaitForRelease`.
-  Likely one look that found nothing held ended the wait (a lookup draws first, which hid it); now it takes 80 ms without a button. To
-  confirm on the console. If it still happens, check whether it is the menu's hotkey: the game sees that press before the pause.
+- **B that closes the menu reached the game**: a tester's report on 1.3.0 (2026-12-28); the owner couldn't reproduce it, and the menu and a lookup
+  close through the same `WaitForRelease`. Suspects: a second B tapped while backing out of a submenu (nothing looks again in the wait's
+  last 80 ms), the game acting on Select (it sees the press that opens the menu), a button that bounces. Any fix must not make the game
+  hang while other buttons are held. To ask: game, console, what the game did.
+- **HOME can still stop the HOME Menu in an extended-memory game on an Old 3DS** (0xD8C3FBF3), rarely: once (Ultra Moon, 2026-12-28, 1.3.0's code),
+  right as HOME was pressed, against 17 times it worked. No `swap: out` line: Luma never asked for the memory, or too late. Not from 1.3.1's changes. The README says to save first.
+  `docs/dev-history.md`, 2026-12-28, Old 3DS.
 - **Luma's loader stops (0xD86007F3) starting a game**, sometimes, after closing one and opening it again at once: the plugin was
   never told the first one closed (no "exit:" line). Fix options, for the owner to choose: `docs/dev-history.md`, 2026-12-18.
 - "Get them from my PC" in a game without a Wi-Fi connection says "could not open a socket (error -115)": it should say so plainly.

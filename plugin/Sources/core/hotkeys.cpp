@@ -20,18 +20,6 @@ uint32_t menuCombo(uint32_t saved, bool hasZlZr) {
     return saved;
 }
 
-bool ReleaseWait::update(bool anyDown, uint64_t nowMs) {
-    if (anyDown) {
-        quiet_ = false;
-        return false;
-    }
-    if (!quiet_) {
-        quiet_ = true;
-        since_ = nowMs;
-    }
-    return nowMs - since_ >= kQuietMs;
-}
-
 bool HotkeyDispatcher::partOfLonger(int i) const {
     for (int j = 0; j < kMax; j++)
         if (j != i && combo_[j] && (combo_[j] & combo_[i]) == combo_[i] && combo_[j] != combo_[i]) return true;
