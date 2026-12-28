@@ -154,15 +154,19 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 - **Backtest:** every screenshot in both cards' `shots/` (QOI decoded with `mine.py`'s `open_screenshot`; ~670 screens), old vs new CLI,
   diff the `PARAGRAPH` / `FAILED` lines. The quickest way to get them here is one zip the owner makes of `shots/` on the card.
 
-## Current state (2026-12-27)
+## Current state (2026-12-28)
 
-- `main` = **1.2.0**. `test` = **1.3.0**'s test build, up to date with `alpha` (the plugin's code is 3d5f156's: the speed pass of 2026-12-27 and
-  `.ktd` version 4; run on both consoles, nothing read differently on the owner's 630 screenshots).
+- `main` = **1.3.0** (released 2026-12-27; the plugin's code is 3d5f156's: the speed pass and `.ktd` version 4). `alpha` and `test` have
+  on top of it, not yet run on a console: the menu's own hotkey (`key_menu` in settings.txt; Select by default, never off), Select
+  allowed for reads, and `ReleaseWait` (first point under Open).
+- The next version's number, its CHANGELOG entry and `test`'s "This is the test version of ..." line: the owner's to decide.
 - Both cards: 3d5f156 with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
-- 1.3.0 to `main`: after the owner confirms it on hardware and says to merge.
 
 ## Open
 
+- **B that closes the menu reached the game** (owner, 2026-12-28), though the menu and a lookup close through the same `WaitForRelease`.
+  Likely one look that found nothing held ended the wait (a lookup draws first, which hid it); now it takes 80 ms without a button. To
+  confirm on the console. If it still happens, check whether it is the menu's hotkey: the game sees that press before the pause.
 - **Luma's loader stops (0xD86007F3) starting a game**, sometimes, after closing one and opening it again at once: the plugin was
   never told the first one closed (no "exit:" line). Fix options, for the owner to choose: `docs/dev-history.md`, 2026-12-18.
 - "Get them from my PC" in a game without a Wi-Fi connection says "could not open a socket (error -115)": it should say so plainly.

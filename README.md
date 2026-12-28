@@ -56,7 +56,7 @@ Download **Kotoba3DS-SD.zip** from the [test build](../../releases/tag/test-buil
 1. Open the Rosalina menu (**L + D-Pad Down + Select**) and set **Plugin loader: [Enabled]**.
 2. Launch a game and wait a few seconds for the plugin to initialize.
 3. Press **ZL + ZR** when text is on the top screen to run a lookup.
-   - **Old 3DS / 3DS XL / 2DS:** Since these models don't have ZL/ZR, press **Select** first, pick *Read the top screen*, and bind your own hotkey.
+   - **Old 3DS / 3DS XL / 2DS:** Since these models don't have ZL/ZR, press **Select** first to open the menu, pick *Read the top screen*, and bind your own hotkey.
 
 > Luma only loads one `.3gx` plugin at a time, so Kotoba3DS can't run alongside cheat plugins.
 
@@ -85,7 +85,7 @@ Press your lookup hotkey to pause the game and scan the screen. Detected text ap
 By default, Kotoba3DS scans the entire screen. For games with a fixed dialogue box or subtitles, setting a per-game **Reading area** (**Select → Reading area**) is faster and avoids picking up stray UI text—especially helpful on Old 3DS models.
 
 <details>
-<summary>Reading area controls &amp; Select menu reference</summary>
+<summary>Reading area controls &amp; menu reference</summary>
 
 **Reading area controls:**
 - **D-Pad:** Move box (`L + D-Pad` to resize, hold `R` for larger steps)
@@ -94,11 +94,12 @@ By default, Kotoba3DS scans the entire screen. For games with a fixed dialogue b
 
 Leave a small margin around the text so longer lines don't get clipped.
 
-**Select menu:**
+**Menu** (opens with **Select** by default; wherever this page says **Select → ...**, use your own hotkey if you changed it):
 
 | Option | Description |
 |---|---|
 | *Read the top screen / touchscreen / both* | Bind or disable hotkeys |
+| *Open this menu* | Change the menu's hotkey. To read with **Select**, change this one first |
 | *Touchscreen text shows on* | Show touchscreen OCR results on the touchscreen (tap) or top screen |
 | *Hide (X)* | Configure **X**: transparent, hidden, or cycle both |
 | *Known words in green* | Toggle green highlighting for known/saved/Anki words |
