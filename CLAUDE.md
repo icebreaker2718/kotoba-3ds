@@ -159,18 +159,19 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 ## Current state (2026-12-28)
 
 - `main` = **1.3.0** (released 2026-12-27; the plugin's code is 3d5f156's: the speed pass and `.ktd` version 4). `alpha` and `test` have
-  on top of it, not yet run on a console: the menu's own hotkey (`key_menu` in settings.txt; Select by default, never off), Select
-  allowed for reads, and `ReleaseWait` (first point under Open). Only `alpha` has `GiveGameItsThreads` (run on the New 3DS, 2026-12-28: Bowser's
+  on top of it, not yet run on a console: the menu's own hotkey (`key_menu` in settings.txt; Select by default, never off) and Select
+  allowed for reads. `test` also has `ReleaseWait` (80 ms with nothing held at all), which `alpha` has taken out again: the owner found the
+  game hung while any button was held; `WaitForRelease` now waits for A, B and touches only. Only `alpha` has `GiveGameItsThreads` (run on the New 3DS, 2026-12-28: Bowser's
   Inside Story DX no longer stops at its first giant battle).
 - The next version is **1.3.1** (owner, 2026-12-28); its CHANGELOG entry is still to be written by the owner.
-- The New 3DS card has e23a5ca (`alpha`), the Old 3DS XL card 0d41233 (1.3.1 without the thread fix); both with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
+- The New 3DS card has the newest `alpha` (2026-12-28), the Old 3DS XL card 0d41233 (1.3.1 without the thread fix); both with alpha-dev's version 4 .ktd files. The laptop's `tools/build_dict.py` is in step with it.
 
 ## Open
 
 - **B that closes the menu reached the game**: a tester's report on 1.3.0 (2026-12-28); the owner couldn't reproduce it, and the menu and a lookup
-  close through the same `WaitForRelease`. Suspects: a second B tapped while backing out of a submenu (the old wait didn't look again in
-  its last 80 ms; `ReleaseWait` does, but a tap after that still gets through), the game acting on Select (it sees the press that opens
-  the menu), a button that bounces. To ask: game, console, what the game did.
+  close through the same `WaitForRelease`. Suspects: a second B tapped while backing out of a submenu (nothing looks again in the wait's
+  last 80 ms), the game acting on Select (it sees the press that opens the menu), a button that bounces. Any fix must not make the game
+  hang while other buttons are held. To ask: game, console, what the game did.
 - **Luma's loader stops (0xD86007F3) starting a game**, sometimes, after closing one and opening it again at once: the plugin was
   never told the first one closed (no "exit:" line). Fix options, for the owner to choose: `docs/dev-history.md`, 2026-12-18.
 - "Get them from my PC" in a game without a Wi-Fi connection says "could not open a socket (error -115)": it should say so plainly.

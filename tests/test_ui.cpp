@@ -775,14 +775,6 @@ int main(int argc, char **argv) {
         check(menuCombo(keys::ZL, true) == keys::ZL && menuCombo(keys::ZL, false) == keys::Select &&
                   menuCombo(keys::R | keys::ZR, false) == keys::Select, "ZL / ZR only where the console has them");
     }
-    {   // the game goes on once everything has been let go for a while, not at the first look that says so
-        ReleaseWait w;
-        check(!w.update(false, 1000) && !w.update(true, 1010), "a button that bounces: not yet");
-        check(!w.update(true, 1100) && !w.update(false, 1110) && !w.update(false, 1180), "let go: a while from then");
-        check(w.update(false, 1190), "...and then the game goes on");
-        ReleaseWait n;
-        check(!n.update(false, 0) && n.update(false, 80), "nothing held at all");
-    }
     {   // the menu screens
         MenuView m(tr);
         m.setTitle("Kotoba3DS");

@@ -2168,17 +2168,19 @@ static void OpenLookup(const std::vector<std::string> &blocks, bool textOnTop) {
     DropView();
 }
 
-// Before the game goes on: wait until every button (and the touchscreen) is let go, and stays so for a few
-// frames. Otherwise the B (or A) that closed the plugin still reaches the game as a press
-// and skips the line you were reading.
+// Before the game goes on: wait until the button that closed the plugin (B, A or a touch) is let go, and a few
+// frames more. Otherwise it still reaches the game as a press and skips the line you were reading. Only those: the game
+// mustn't hang because the player is already moving again.
 static void WaitForRelease() {
     const u64 until = osGetTime() + 3000;  // a button held on purpose doesn't keep the game paused
-    kt::ReleaseWait wait;
     while (osGetTime() < until && !SleepRequested()) {
         Controller::Update();
-        if (wait.update(Controller::GetKeysDown(true) || Touch::IsDown(), osGetTime())) return;
+        if (!(Controller::GetKeysDown(true) & (Key::A | Key::B)) && !Touch::IsDown()) break;
         Sleep(Milliseconds(10));
     }
+    if (SleepRequested()) return;
+    Sleep(Milliseconds(80));
+    Controller::Update();  // the game's next reading is without it
 }
 
 // The game goes on; if the lid was closed meanwhile, the system's sleep goes ahead now.
