@@ -5,6 +5,7 @@
 **Minor bug fixes/changes**
 - You can now rebind the button that opens the settings menu away from select.
 - Select can now be used as a reading hotkey.
+- The plugin no longer briefly hangs if you close the lookup while holding a shoulder button.
 - Fixed an issue where games that use nearly all their threads could crash abruptly. 
 
 ## 1.3.0
