@@ -1247,6 +1247,14 @@ Old 3DS XL, 3d5f156, the same day (20 reads, 4 sessions, no error), against the 
   than 2 arbiters in use (17-18 of 36 threads, 5 of 32 events, 3 of 16 shared memory: nothing near a limit). Taken out again.
 - The same run looked at 0x0050409C every frame for ~240 s and never found code there: the module is loaded and fails between two frames.
 - Against "too little memory" as well: the game runs on an Old 3DS with 64 MB in all; with the 2 MiB stub a New 3DS gave it 122.
-- The other way, for memory: Luma reads `/luma/titles/00040000001CA900/exheader.bin` (game patching on); the game's own exheader with the
-  New 3DS mode set to 178 MB would give it more than it has without a plugin (178 - 5). Its running exheader can be had from Luma's Loader
-  (command 0x102). Not tried.
+- **The cause** (to be confirmed on the console), from the game's own code (copied from the console once by an alpha build, aaa1e43; not kept in the repo). 0x0050409C is in the module
+  HugeBattle.cro, at 0x8A09C of the file (the only one of its 13 error reports at a ...09C): `CtrThread` waiting for its thread to
+  end, with a handle of 0. The module starts a thread of its own for every file it loads or unpacks (functions at 0xD17B0 and 0x129CB4,
+  used all over). Making one fails with a "status" level error when the limit of threads is reached (0xC860180C), and the SDK's
+  HandleInternalError lets that level pass; waiting for handle 0 is a "permanent" one, and stops the game.
+- The limit is 32 for a game. The plugin's threads count as the game's (17 in use in all at the first frame); CTRPF's
+  `PatchMaxThreads` adds 4, fewer than it makes. A log line per frame showed 18 of 36 at most: the burst and the stop come between two
+  frames. It also explains both stubs, and that the loader off is fine (owner, 2026-12-28: it gets past the cutscene).
+- Fix: `GiveGameItsThreads`, limit 48 before the game's first instruction. CTRPF's 4 pile up from game to game until a restart, so the
+  crash may not have come after several games in a row.
+- To read a game's code again: git show aaa1e43 has `CopyGameCode` and core/game_code.hpp.

@@ -164,10 +164,10 @@ bug was found and options not taken go to `docs/dev-history.md` (search it befor
 
 ## Open
 
-- **Bowser's Inside Story DX (00040000001CA900) stops at its first giant battle on a New 3DS** (0xD8E007F7, invalid handle, at 0x0050409C):
-  dropped in November, taken up again 2026-12-28. Not the address arbiters (tried). The failing code is in a module loaded in that instant;
-  `CopyGameCode` / `DiagModules` (KT_ALPHA_DIAG: compiled on `alpha` only; take them out once it is settled) copy the game's code to
-  `/3ds/kotoba3ds/code/` to find the call that fails. So far: `docs/dev-history.md`, 2026-12-28. Never commit any of that code.
+- **Bowser's Inside Story DX (00040000001CA900) stops at its first giant battle on a New 3DS** (0xD8E007F7, at 0x0050409C). Cause, read from the
+  game's code: it runs into the 32-thread limit, which the plugin's threads count towards. Fix `GiveGameItsThreads` (limit 48), for every
+  game: `alpha` only, to confirm on the console. `DiagThreads` (KT_ALPHA_DIAG: compiled on `alpha` only) logs the most threads there were;
+  take it out once this is settled. How it was found: `docs/dev-history.md`, 2026-12-28.
 - **B that closes the menu reached the game**: a tester's report on 1.3.0 (2026-12-28); the owner couldn't reproduce it, and the menu and a lookup
   close through the same `WaitForRelease`. Suspects: a second B tapped while backing out of a submenu (the old wait didn't look again in
   its last 80 ms; `ReleaseWait` does, but a tap after that still gets through), the game acting on Select (it sees the press that opens
